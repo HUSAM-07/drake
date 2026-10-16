@@ -3,7 +3,7 @@ import { motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { getToken } from "../lib/api";
-import { AsciiDrake } from "../components/AsciiDrake";
+import { DRAKE_MEME, DrakePosting } from "../components/AsciiDrake";
 import { Avatar, GithubIcon, LiquidButton, Logo, SlackIcon } from "../components/ui";
 
 const spring = { type: "spring" as const, stiffness: 260, damping: 30 };
@@ -229,13 +229,13 @@ export function Landing() {
           </div>
 
           <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={{ ...spring, delay: 0.1 }} className="order-first flex min-w-0 flex-col items-center lg:order-none">
-            <AsciiDrake />
+            <DrakePosting nah={DRAKE_MEME.nah} yeah={DRAKE_MEME.yeah} />
             <div className="glass mt-5 inline-flex max-w-full min-w-0 items-center gap-2 overflow-hidden rounded-full px-4 py-2 font-mono text-[12px] whitespace-nowrap sm:text-[13.5px]">
               <span className="relative text-green">drake@cloud</span>
               <span className="relative hidden text-muted sm:inline">~ %</span>
               <span className="relative">uptime</span>
               <span className="relative text-muted">→</span>
-              <span className="relative min-w-0 truncate text-orange">24/7 · 0 naps · 1 smug dragon</span>
+              <span className="relative min-w-0 truncate text-orange">24/7 · 0 naps · started from the bottom</span>
               <span className="cursor-blink relative inline-block h-[1.1em] w-[0.55em] bg-orange" />
             </div>
           </motion.div>
@@ -457,7 +457,7 @@ export function Landing() {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4 px-5 py-8 text-[14px] text-muted">
           <span className="flex items-center gap-2 font-semibold text-text"><Logo size={22} /> Drake</span>
           <span>The always-on agent.</span>
-          <span className="text-[12px]">Dragon art from “Spiked dragon head” by Lorc, <a className="underline" href="https://game-icons.net">game-icons.net</a> (CC BY 3.0)</span>
+          <span className="text-[12px]">ASCII hero is an affectionate caricature; Drake (the agent) isn't affiliated with Drake (the artist).</span>
           <span className="ml-auto flex items-center gap-5">
             <a href="#architecture" className="hover:text-text">Architecture</a>
             <Link to="/login" className="hover:text-text">Log in</Link>

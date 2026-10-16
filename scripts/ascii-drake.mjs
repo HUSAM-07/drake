@@ -1,26 +1,31 @@
 #!/usr/bin/env node
-// Generates the landing-page ASCII dragon from a vector silhouette.
+// Generates the landing-page ASCII art from vector art.
 //
-// Source shape: Font Awesome Free "dragon" icon (CC BY 4.0, https://fontawesome.com/license/free).
-// The path is rasterised in headless Chromium, then each character cell is shaded by
-// coverage, "depth" (a blurred copy of the mask, so thick parts read darker) and a light
-// from the top-left, mapped onto a character ramp.
+// The hero uses scripts/art/drake-{nah,yeah}.svg (original caricatures). The fallback
+// dragon came from game-icons.net "Spiked dragon head" by Lorc (CC BY 3.0). The art is
+// rasterised in headless Chromium, then each character cell is shaded by coverage (or
+// "depth", a blurred copy of the mask so thick parts read darker) and a light from the
+// top-left, mapped onto a character ramp.
 //
-//   node scripts/ascii-drake.mjs <dragon.json> [cols] > out.txt
-// dragon.json = { w, h, d } (viewBox width/height and SVG path data).
+//   node scripts/ascii-drake.mjs <art.svg | shape.json> [cols] [coverage|depth] > out.txt
+// shape.json = { w, h, d } (viewBox width/height and SVG path data).
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? "playwright");
-const shape = JSON.parse(readFileSync(process.argv[2], "utf8"));
+const input = readFileSync(process.argv[2], "utf8");
+// Either { w, h, d } path JSON, or a full SVG document whose grey levels set glyph density.
+const shape = process.argv[2].endsWith(".svg")
+  ? { svg: input, w: Number(input.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/)[1]), h: Number(input.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/)[2]) }
+  : JSON.parse(input);
 const cols = Number(process.argv[3] ?? 92);
 const mode = process.argv[4] ?? "coverage"; // "coverage" keeps fine detail; "depth" adds volume
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium-1194/chrome-linux/chrome" });
 const page = await browser.newPage();
 const art = await page.evaluate(
-  ({ shape, cols, mode }) => {
+  async ({ shape, cols, mode }) => {
     const CW = 8;
     const CH = 17; // monospace cells are ~2.1x taller than wide
     const pad = 0.04;
@@ -43,8 +48,29 @@ const art = await page.evaluate(
       g.fill(new Path2D(shape.d), shape.rule ?? "nonzero");
       return g.getImageData(0, 0, W, H).data;
     };
-    const mask = draw(0);
-    const depth = draw(14);
+    let mask;
+    let depth;
+    if (shape.svg) {
+      const img = new Image();
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(shape.svg)}`;
+      await img.decode();
+      const render = (blur) => {
+        const c = document.createElement("canvas");
+        c.width = W;
+        c.height = H;
+        const g = c.getContext("2d");
+        g.fillStyle = "#000";
+        g.fillRect(0, 0, W, H);
+        if (blur) g.filter = `blur(${blur}px)`;
+        g.drawImage(img, ox, oy, shape.w * scale, shape.h * scale);
+        return g.getImageData(0, 0, W, H).data;
+      };
+      mask = render(0);
+      depth = render(14);
+    } else {
+      mask = draw(0);
+      depth = draw(14);
+    }
     const ramp = " .:-=+*#%@";
     const lines = [];
     for (let r = 0; r < rows; r++) {
