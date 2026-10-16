@@ -188,6 +188,18 @@ The prompt is assembled in a fixed, cache-friendly order:
     resumes where it left off and costs about nothing while idle.
   - **Backstop:** a platform `setInactivityTimeout` stops the container if the alarm
     never fires.
+  - **R2 backup of `/workspace`:** a snapshot only exists after a clean sleep, so a
+    crash, the backstop, or a deploy that changes the image would otherwise lose files.
+    The DO keeps a gzipped tar of `/workspace` in R2
+    (`computers/<do-id>/workspace.tar.gz`). It streams `tar -czf - -C / workspace` out
+    of the container, capped at 50 MB compressed. It writes a backup when the computer
+    sleeps, and while it's awake, 2 minutes after the last command that may have
+    changed files, or at most 10 minutes after the first unsaved change. Reads (`cat`,
+    `ls`) don't count as changes. On wake, if there's no usable snapshot or the backup is
+    newer than the snapshot, the R2 body is piped into `rm -rf /workspace && tar -xzf -
+    -C /`. Concurrent tool calls share one wake, so nothing runs before the restore
+    finishes. The snapshot still carries everything outside `/workspace` (installed
+    packages and so on); R2 only guarantees `/workspace`.
 - **Virtual mode** (no container configured, e.g. `wrangler dev --env dev`): files live
   in the DO's SQLite, and `exec` supports a safe built-in set (`ls`, `cat`, `echo`,
   `pwd`, `mkdir`, `rm`, `wc`, `date`, `touch`, `head`, `tail`). Anything else fails
