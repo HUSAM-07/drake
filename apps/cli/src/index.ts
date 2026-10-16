@@ -1,4 +1,5 @@
 // drake — the Drake CLI.
+import { spawn } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 import { describeCron, type ServerEvent, type ToolCall } from "@drake/core";
 import { Client, configPath, DrakeError, loadConfig, saveConfig } from "./client";
@@ -20,6 +21,10 @@ ${c.bold("Usage")}
   drake login [--server URL]            sign in (approve in the browser)
   drake login --email E --password P    sign in with a password
   drake logout | whoami | status
+  drake key                             your OpenRouter key status
+  drake key set                         save a key (hidden prompt, or pipe it in)
+  drake key connect                     connect via OpenRouter in the browser
+  drake key rm                          disconnect your key
   drake bots                            list bots
   drake bots create <name> [--role ..]  create a bot
   drake send <bot> <message…> [--no-wait]   send and wait for the reply
@@ -81,6 +86,76 @@ async function login(client: Client, flags: Record<string, string | boolean>) {
     if (r.status === "expired") break;
   }
   throw new DrakeError(408, "Login code expired. Run drake login again.");
+}
+
+/** Reads a secret without echoing it: from a pipe when stdin isn't a TTY, else from a masked prompt. */
+async function readSecret(prompt: string): Promise<string> {
+  if (!process.stdin.isTTY) {
+    let data = "";
+    for await (const chunk of process.stdin) data += chunk;
+    return data.trim();
+  }
+  process.stdout.write(prompt);
+  process.stdin.setRawMode(true);
+  process.stdin.resume();
+  process.stdin.setEncoding("utf8");
+  return new Promise((resolve, reject) => {
+    let value = "";
+    const done = (fn: () => void) => {
+      process.stdin.setRawMode(false);
+      process.stdin.pause();
+      process.stdin.off("data", onData);
+      process.stdout.write("\n");
+      fn();
+    };
+    const onData = (s: string) => {
+      for (const ch of s) {
+        if (ch === "\r" || ch === "\n") return done(() => resolve(value.trim()));
+        if (ch === "\u0003") return done(() => reject(new DrakeError(130, "Cancelled.")));
+        if (ch === "\u007f" || ch === "\b") value = value.slice(0, -1);
+        else value += ch;
+      }
+    };
+    process.stdin.on("data", onData);
+  });
+}
+
+function openBrowser(url: string): void {
+  const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open";
+  spawn(cmd, [url], { stdio: "ignore", detached: true }).on("error", () => {}).unref();
+}
+
+async function keyCommand(client: Client, sub: string | undefined) {
+  switch (sub ?? "status") {
+    case "status": {
+      const s = await client.keyStatus();
+      if (s.last4) {
+        const usage = s.usage != null ? ` · $${s.usage.toFixed(4)} used${s.limit != null ? ` of $${s.limit}` : ""}` : "";
+        console.log(`${s.valid === false ? c.red("✗ rejected by OpenRouter") : c.green("✓ connected")}  key …${s.last4}${s.source === "oauth" ? c.dim(" (OpenRouter login)") : ""}${usage}`);
+      } else if (s.sharedKey) console.log(`${c.green("✓")} using the server's shared key ${c.dim("(drake key set to use your own)")}`);
+      else {
+        console.log(`${c.yellow("!")} No OpenRouter key. Your bots can't reply until you add one:`);
+        console.log(`  ${c.bold("drake key connect")}   or   ${c.bold("pbpaste | drake key set")}`);
+      }
+      return;
+    }
+    case "set": {
+      const key = await readSecret("OpenRouter key (input hidden): ");
+      if (!key) throw new DrakeError(2, "No key given.");
+      const s = await client.setKey(key);
+      return console.log(`${c.green("✓")} Saved key …${s.last4}`);
+    }
+    case "connect": {
+      const url = `${client.cfg.server}/app/connect`;
+      openBrowser(url);
+      return console.log(`Opening ${c.bold(url)}, then click ${c.bold("Connect OpenRouter")}. Check with ${c.bold("drake key")}.`);
+    }
+    case "rm":
+      await client.removeKey();
+      return console.log("OpenRouter key removed.");
+    default:
+      throw new DrakeError(2, "Usage: drake key [status|set|connect|rm]");
+  }
 }
 
 function renderCall(call: ToolCall): string {
@@ -158,7 +233,7 @@ async function main() {
     case undefined:
     case "chat": {
       if (!cfg.token) {
-        console.log(`Not logged in. Run ${c.bold("drake login --server <url>")} first.`);
+        console.log(`Not logged in. Run ${c.bold("drake login")} first.`);
         process.exitCode = 1;
         return;
       }
@@ -174,8 +249,11 @@ async function main() {
       return console.log("Logged out.");
     case "whoami": {
       const me = await client.me();
-      return console.log(`${me.email} on ${cfg.server}`);
+      const key = me.openrouter ? (me.openrouter.connected ? c.green(" · OpenRouter connected") : c.yellow(" · no OpenRouter key (drake key)")) : "";
+      return console.log(`${me.email} on ${cfg.server}${key}`);
     }
+    case "key":
+      return keyCommand(client, sub);
     case "status": {
       const h = await client.health();
       const bots = cfg.token ? await client.bots() : [];

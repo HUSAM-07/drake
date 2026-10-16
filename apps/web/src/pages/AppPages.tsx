@@ -1,10 +1,11 @@
 import { ArrowLeft, Check, Copy, File, Folder, Hash, Inbox, KeyRound, MessageCircle, Moon, Plus, RefreshCw, Send, Sparkles, Terminal, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { MemoryItem, Skill } from "@drake/core";
 import { ApprovalCard, Composer } from "../components/Chat";
 import { Avatar, clock, Empty, Field, Markdown, SlackIcon, Thinking } from "../components/ui";
-import { api, type ConnectorInfo } from "../lib/api";
+import { api, type ConnectorInfo, type OpenRouterStatus } from "../lib/api";
+import { startOpenRouterConnect, takeOpenRouterVerifier } from "../lib/openrouter";
 import { actions, toast, useStore } from "../lib/store";
 
 /** iOS-style large title header. */
@@ -350,6 +351,115 @@ function Links({ info, kind, onChange }: { info: ConnectorInfo; kind: string; on
   );
 }
 
+const money = (n: number) => `$${n.toFixed(n < 1 ? 4 : 2)}`;
+
+/** Bring-your-own OpenRouter key: one-click OAuth, or paste a key. */
+function OpenRouterCard() {
+  const [s, setS] = useState<OpenRouterStatus | null>(null);
+  const [key, setKey] = useState("");
+  const [replacing, setReplacing] = useState(false);
+  const [busy, setBusy] = useState("");
+  const load = async () => {
+    setS(await api.openrouterKey());
+    actions.setMe(await api.me());
+  };
+  useEffect(() => {
+    api.openrouterKey().then(setS);
+  }, []);
+  const run = async (k: string, fn: () => Promise<unknown>) => {
+    setBusy(k);
+    try {
+      await fn();
+      await load();
+    } catch (e) {
+      toast((e as Error).message, "err");
+    } finally {
+      setBusy("");
+    }
+  };
+  const own = !!s?.last4;
+  const sub = own
+    ? `Connected · key …${s.last4}${s.source === "oauth" ? " · via OpenRouter login" : ""}`
+    : s?.sharedKey
+      ? "Running on this server's shared key. Connect your own to use your OpenRouter credits."
+      : "Required. Your bots run on your own OpenRouter key, so you pay model providers directly.";
+  return (
+    <section className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
+      <div className="flex items-center gap-3">
+        <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.45)]"><Sparkles size={20} strokeWidth={2.3} /></span>
+        <div className="flex-1">
+          <h2 className="text-[17px] font-semibold tracking-[-0.02em]">OpenRouter</h2>
+          <p className="text-[12.5px] text-muted">{s ? sub : "Model access for your bots."}</p>
+        </div>
+        {own && s.valid !== false && <span className="chip text-ok"><Check size={12} /> connected</span>}
+      </div>
+      {own && s.valid === false && <p className="text-[13px] text-err">OpenRouter no longer accepts this key. Reconnect to wake your bots.</p>}
+      {own && s.usage != null && (
+        <p className="text-[13px] text-text-2">
+          {money(s.usage)} used{s.limit != null ? ` of a ${money(s.limit)} limit` : ""} · manage at{" "}
+          <a className="underline" href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">openrouter.ai/keys</a>
+        </p>
+      )}
+      {s && (!own || replacing) && (
+        <div className="space-y-3">
+          <button className="btn btn-primary h-10 w-full" disabled={busy === "oauth"} onClick={() => { setBusy("oauth"); startOpenRouterConnect(s.authUrl).catch((e) => { toast((e as Error).message, "err"); setBusy(""); }); }}>
+            {own ? "Reconnect with OpenRouter" : "Connect OpenRouter"}
+          </button>
+          <div className="flex gap-2">
+            <input className="input font-mono text-[12.5px]" type="password" autoComplete="off" placeholder="or paste a key: sk-or-…" value={key} onChange={(e) => setKey(e.target.value)} />
+            <button className="btn btn-outline h-10" disabled={!key.trim() || busy === "paste"} onClick={() => run("paste", async () => { await api.setOpenrouterKey(key.trim()); setKey(""); setReplacing(false); toast("OpenRouter key saved"); })}>Save</button>
+          </div>
+          <p className="text-[12px] text-muted">Keys are encrypted at rest and only used for your bots' model calls.</p>
+        </div>
+      )}
+      {own && !replacing && (
+        <div className="flex gap-2">
+          <button className="btn btn-ghost h-8 text-[12.5px]" onClick={() => setReplacing(true)}>Use a different key</button>
+          <button className="btn btn-ghost h-8 text-[12.5px] text-err" onClick={() => run("del", () => api.removeOpenrouterKey())}>Disconnect</button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Where OpenRouter sends the user back after they approve a key. */
+export function OpenRouterCallbackPage() {
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const [error, setError] = useState("");
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return; // the code is single-use; StrictMode would otherwise run this twice
+    started.current = true;
+    const code = params.get("code");
+    const verifier = takeOpenRouterVerifier();
+    if (!code || !verifier) {
+      setError("This sign-in link has expired. Start again from Connect apps.");
+      return;
+    }
+    api
+      .exchangeOpenrouter(code, verifier)
+      .then(async () => {
+        actions.setMe(await api.me());
+        toast("OpenRouter connected");
+        navigate("/app/connect", { replace: true });
+      })
+      .catch((e) => setError((e as Error).message));
+  }, []);
+  return (
+    <div className="flex flex-1 items-center justify-center p-8">
+      {error ? (
+        <Empty icon={<Sparkles size={22} />} title="Couldn't connect OpenRouter">
+          <p className="mb-4 text-[13px] text-muted">{error}</p>
+          <button className="btn btn-primary h-10" onClick={() => navigate("/app/connect", { replace: true })}>Back to Connect apps</button>
+        </Empty>
+      ) : (
+        <Thinking label="Connecting OpenRouter" />
+      )}
+    </div>
+  );
+}
+
 export function ConnectPage() {
   const [info, setInfo] = useState<{ telegram: ConnectorInfo; slack: ConnectorInfo } | null>(null);
   const [tgToken, setTgToken] = useState("");
@@ -373,9 +483,10 @@ export function ConnectPage() {
   };
   return (
     <div className="flex h-full flex-1 flex-col">
-      <PageHeader title="Connect apps" sub="Talk to your bots from where you already are" icon={<KeyRound size={21} strokeWidth={2.2} />} />
+      <PageHeader title="Connect apps" sub="Model access, plus the places you talk to your bots" icon={<KeyRound size={21} strokeWidth={2.2} />} />
       <Page>
         <div className="space-y-5">
+          <OpenRouterCard />
           <section className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
             <div className="flex items-center gap-3">
               <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.45)]"><Send size={20} strokeWidth={2.3} /></span>
@@ -454,7 +565,7 @@ export function ConnectPage() {
                 <p className="text-[12.5px] text-muted">The Drake CLI: an interactive TUI plus scriptable commands.</p>
               </div>
             </div>
-            <pre className="rounded-[14px] bg-surface-2 p-3 font-mono text-[12.5px]">{`npm i -g drake-cli\ndrake login --server ${location.origin}\ndrake            # interactive\ndrake send primary "what's on today?"`}</pre>
+            <pre className="rounded-[14px] bg-surface-2 p-3 font-mono text-[12.5px]">{`npm i -g drake-cli\ndrake login${location.origin === "https://drake.ihusam.tech" ? "" : ` --server ${location.origin}`}\ndrake            # interactive\ndrake send primary "what's on today?"`}</pre>
           </section>
         </div>
       </Page>

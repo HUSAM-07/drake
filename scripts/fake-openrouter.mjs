@@ -75,6 +75,18 @@ const server = http.createServer(async (req, res) => {
     if (method === "auth.test") return json(200, { ok: true, team_id: "T1", user_id: "UDRAKE", team: "Acme", user: "drake" });
     return json(200, { ok: true, ts: String(Date.now() / 1000) });
   }
+  // Bring-your-own-key: key introspection and the OAuth PKCE code exchange.
+  if (url.pathname.endsWith("/key")) {
+    return (req.headers.authorization ?? "").startsWith("Bearer sk-or-")
+      ? json(200, { data: { label: "sk-or-v1-fak...e2e", limit: null, usage: 0.0123 } })
+      : json(401, { error: { message: "Invalid API key" } });
+  }
+  if (url.pathname.endsWith("/auth/keys")) {
+    const b = raw ? JSON.parse(raw) : {};
+    return b.code === "good-code" && b.code_verifier && b.code_challenge_method === "S256"
+      ? json(200, { key: "sk-or-v1-fake-oauth-key-9876" })
+      : json(403, { error: { message: "Invalid code or code_verifier" } });
+  }
   if (url.pathname.endsWith("/chat/completions")) {
     const body = JSON.parse(raw);
     const r = reply(body);

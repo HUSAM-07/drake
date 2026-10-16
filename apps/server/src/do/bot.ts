@@ -36,6 +36,7 @@ import {
   type WakeKind,
 } from "@drake/core";
 import { deliverProactive, deliverReply, notifyApproval } from "../connectors/delivery";
+import { noKeyMessage, resolveOpenRouterKey } from "../connectors/openrouter";
 import { makeEngine } from "../engine";
 import type { Env } from "../env";
 import { browse } from "../browser";
@@ -92,6 +93,8 @@ export class BotAgent extends DurableObject<Env> {
   private pending: Promise<unknown>[] = [];
   private waiters = new Map<string, (v: { decision: "approved" | "rejected" }) => void>();
   private accountCache: { skills: { name: string; description: string }[]; team: { handle: string; name: string; role: string }[]; at: number } | null = null;
+  /** The account's OpenRouter key, cached briefly. A missing key is never cached, so connecting one takes effect on the next step. */
+  private llmKey: { key: string; at: number } | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -346,6 +349,8 @@ export class BotAgent extends DurableObject<Env> {
 
   /** Start a run for the next batch of pending events if nothing is running. */
   private async kick(): Promise<string | null> {
+    // Resolve the key before the check-and-claim below, which must stay free of awaits.
+    const apiKey = await this.openRouterKey();
     if (this.activeRun()) return null;
     const pending = this.sql.exec<InboxRow>(`SELECT * FROM inbox WHERE status = 'pending' ORDER BY received_at`).toArray().map((r) => this.rowToEvent(r));
     const batch = selectBatch(pending);
@@ -373,6 +378,12 @@ export class BotAgent extends DurableObject<Env> {
     for (const e of batch) this.sql.exec(`UPDATE inbox SET status = 'running', run_id = ? WHERE id = ?`, run.id, e.id);
     this.emitNow({ type: "run.status", botId: run.botId, run });
     this.emitNow({ type: "bot.updated", bot: { id: run.botId, status: "working" } });
+    if (!apiKey) {
+      // No model access: a durable run could only fail (after the engine's retries), so finish
+      // straight away through the harness, which posts the note and delivers it to the reply surface.
+      this.ctx.waitUntil(this.step(run.id, "finish-error", { kind: "finish", status: "failed", error: noKeyMessage(this.env) }).catch((err) => console.error("no-key finish failed", err)));
+      return run.id;
+    }
     try {
       if (engine.name === "inline") this.ctx.waitUntil(this.runInline(run.id));
       else await engine.start({ runId: run.id, botId: run.botId, accountId: this.config().accountId });
@@ -462,7 +473,7 @@ export class BotAgent extends DurableObject<Env> {
     if (memo) return JSON.parse(memo.output) as StepOutput;
     await this.loadAccountContext();
     const run = this.getRunSync(runId);
-    const harness = this.harness(run);
+    const harness = this.harness(run, await this.openRouterKey());
     let out: StepOutput;
     try {
       out = await harness.step(runId, input);
@@ -478,10 +489,17 @@ export class BotAgent extends DurableObject<Env> {
     return out;
   }
 
-  private harness(run: RunRecord): Harness {
-    if (!this.env.OPENROUTER_API_KEY) {
-      // Fail loudly and honestly instead of faking a response.
-      const err = new Error("OPENROUTER_API_KEY is not configured on the server.");
+  private async openRouterKey(): Promise<string | null> {
+    if (this.llmKey && Date.now() - this.llmKey.at < 30_000) return this.llmKey.key;
+    const key = await resolveOpenRouterKey(this.env, this.config().accountId);
+    this.llmKey = key ? { key, at: Date.now() } : null;
+    return key;
+  }
+
+  private harness(run: RunRecord, apiKey: string | null): Harness {
+    if (!apiKey) {
+      // Fail loudly and honestly instead of faking a response. The harness posts this to the chat and the reply surface.
+      const err = new Error(noKeyMessage(this.env));
       return new Harness({
         llm: { chat: async () => Promise.reject(err) },
         models: this.models(),
@@ -491,7 +509,7 @@ export class BotAgent extends DurableObject<Env> {
       });
     }
     return new Harness({
-      llm: new OpenRouter({ apiKey: this.env.OPENROUTER_API_KEY, baseUrl: this.env.OPENROUTER_BASE_URL, appUrl: this.env.PUBLIC_URL, appName: "Drake" }),
+      llm: new OpenRouter({ apiKey, baseUrl: this.env.OPENROUTER_BASE_URL, appUrl: this.env.PUBLIC_URL, appName: "Drake" }),
       models: this.models(),
       store: this.store(),
       runtime: this.runtime(run),

@@ -1,0 +1,70 @@
+// Bring-your-own OpenRouter key. Each account stores its own key (encrypted, as the
+// "openrouter" connector); bots on that account run on it. The server-level
+// OPENROUTER_API_KEY is only a fallback for accounts listed in SHARED_KEY_EMAILS.
+import type { Env } from "../env";
+import { getConnector, putConnector } from "./store";
+
+export interface OpenRouterKeyInfo {
+  label: string | null;
+  limit: number | null;
+  usage: number | null;
+}
+
+export interface OpenRouterKeyPublic {
+  last4: string;
+  label: string | null;
+  source: "oauth" | "paste";
+}
+
+const base = (env: Env) => env.OPENROUTER_BASE_URL.replace(/\/$/, "");
+
+/** What a bot says when its account has no key. */
+export const noKeyMessage = (env: Env) => `No OpenRouter key connected. Connect yours in one click: ${env.PUBLIC_URL.replace(/\/$/, "")}/app/connect`;
+
+/** Asks OpenRouter about a key. Returns null when OpenRouter rejects it. */
+export async function checkOpenRouterKey(env: Env, key: string): Promise<OpenRouterKeyInfo | null> {
+  const res = await fetch(`${base(env)}/key`, { headers: { authorization: `Bearer ${key}` } });
+  if (res.status === 401 || res.status === 403) return null;
+  if (!res.ok) throw new Error(`OpenRouter key check failed (${res.status})`);
+  const { data } = (await res.json()) as { data?: Partial<OpenRouterKeyInfo> };
+  return { label: data?.label ?? null, limit: data?.limit ?? null, usage: data?.usage ?? null };
+}
+
+/** Second half of OpenRouter's OAuth PKCE flow: trades the callback code for a user-owned key. */
+export async function exchangeOpenRouterCode(env: Env, code: string, verifier: string): Promise<string> {
+  const res = await fetch(`${base(env)}/auth/keys`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ code, code_verifier: verifier, code_challenge_method: "S256" }),
+  });
+  const json = (await res.json().catch(() => ({}))) as { key?: string; error?: { message?: string } };
+  if (!res.ok || !json.key) throw new Error(json.error?.message ?? `OpenRouter code exchange failed (${res.status})`);
+  return json.key;
+}
+
+export async function saveOpenRouterKey(env: Env, accountId: string, key: string, source: OpenRouterKeyPublic["source"], label: string | null): Promise<OpenRouterKeyPublic> {
+  const pub: OpenRouterKeyPublic = { last4: key.slice(-4), label, source };
+  await putConnector(env, accountId, "openrouter", { key }, { ...pub });
+  return pub;
+}
+
+export async function getOpenRouterKey(env: Env, accountId: string): Promise<{ key: string; public: OpenRouterKeyPublic } | null> {
+  const row = await getConnector<{ key: string }>(env, accountId, "openrouter");
+  return row ? { key: row.config.key, public: row.public as unknown as OpenRouterKeyPublic } : null;
+}
+
+/** Whether this account may fall back to the server's own key. */
+export function sharedKeyAllowed(env: Env, email: string | null | undefined): boolean {
+  if (!env.OPENROUTER_API_KEY || !email) return false;
+  const allowed = (env.SHARED_KEY_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  return allowed.includes(email.toLowerCase());
+}
+
+/** The key a run should use: the account's own, else the shared fallback if allowed, else null. */
+export async function resolveOpenRouterKey(env: Env, accountId: string): Promise<string | null> {
+  const own = await getOpenRouterKey(env, accountId);
+  if (own) return own.key;
+  if (!env.SHARED_KEY_EMAILS || !env.OPENROUTER_API_KEY) return null;
+  const acct = await env.DB.prepare(`SELECT email FROM accounts WHERE id = ?`).bind(accountId).first<{ email: string }>();
+  return sharedKeyAllowed(env, acct?.email) ? env.OPENROUTER_API_KEY : null;
+}

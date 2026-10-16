@@ -57,13 +57,19 @@ web · cli · telegram · slack ──► app server ──► BotAgent DO ─�
 
 ```bash
 pnpm install
-cp apps/server/.dev.vars.example apps/server/.dev.vars   # add OPENROUTER_API_KEY
+cp apps/server/.dev.vars.example apps/server/.dev.vars   # optional shared key; see below
 pnpm --filter @drake/server db:migrate:local
 pnpm --filter @drake/web build                           # builds the SPA into apps/server/public
 pnpm --filter @drake/server dev                          # http://localhost:8787
 ```
 
 Open http://localhost:8787 and sign up. Your first bot, **Primary**, is already there.
+
+Drake is bring-your-own-key: each account connects its own OpenRouter key under
+*Connect apps*, either through OpenRouter's one-click login or by pasting a key. Bots on
+accounts without a key reply with a link to connect one. The server's
+`OPENROUTER_API_KEY` is only a fallback for accounts whose email is listed in
+`SHARED_KEY_EMAILS`.
 For live UI development, run `pnpm --filter @drake/web dev` (port 5173; it proxies
 `/api` to 8787).
 
@@ -81,7 +87,7 @@ node apps/cli/dist/index.js send primary "what's on today?"
 node apps/cli/dist/index.js approvals | approve <id> | routines primary
 ```
 
-Once published: `npm i -g drake-cli`, then `drake`.
+From npm: `npm i -g drake-cli`, then `drake login` (it defaults to https://drake.ihusam.tech) and `drake key connect`.
 
 ### Temporal engine
 

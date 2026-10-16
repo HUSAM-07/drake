@@ -28,7 +28,8 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
           ? await api.signup({ ...form, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })
           : await api.login({ email: form.email, password: form.password });
       setToken(r.token);
-      navigate(params.get("next") ?? "/app", { replace: true });
+      // New accounts start by connecting an OpenRouter key; bots can't run without one.
+      navigate(params.get("next") ?? (mode === "signup" ? "/app/connect" : "/app"), { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? MESSAGES[err.code] ?? err.detail ?? err.code : "Couldn't reach the server.");
     } finally {

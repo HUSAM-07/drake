@@ -420,7 +420,7 @@ export function Landing() {
                   "One Durable Object per bot holds its transcript, inbox, runs, memory and routines",
                   "Runs execute on Cloudflare Workflows or Temporal",
                   "Per-account computer on Cloudflare Containers, snapshotted to sleep",
-                  "Inference through OpenRouter: pick any model per bot",
+                  "Bring your own OpenRouter key: pick any model per bot, pay providers directly",
                   "D1 for accounts, skills and connectors · R2 for files",
                 ].map((t) => (
                   <li key={t} className="flex gap-3 border-t border-line py-3.5 text-[15px] text-text-2 first:border-t-0">

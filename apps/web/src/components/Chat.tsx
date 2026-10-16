@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import type { Approval, BotSummary, ToolCall } from "@drake/core";
 import type { Entry } from "../lib/api";
 import { api } from "../lib/api";
@@ -338,6 +339,7 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
   const entries = useStore((s) => s.messages[bot.id]);
   const approvals = useStore((s) => s.approvals);
   const activity = useStore((s) => s.activity[bot.id]);
+  const needsKey = useStore((s) => s.me?.openrouter && !s.me.openrouter.connected);
   const scroller = useRef<HTMLDivElement>(null);
   const [stick, setStick] = useState(true);
 
@@ -433,6 +435,14 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
           </AnimatePresence>
         </div>
       </div>
+      {needsKey && (
+        <div className="mx-auto w-full max-w-[780px] px-4">
+          <Link to="/app/connect" className="flex items-center justify-between gap-3 rounded-[16px] bg-surface px-4 py-2.5 text-[13px] shadow-[0_0_0_0.5px_var(--line)] hover:bg-surface-2">
+            <span>Connect your OpenRouter key so {bot.name} can reply.</span>
+            <span className="font-medium">Connect →</span>
+          </Link>
+        </div>
+      )}
       <Composer key={bot.id} placeholder={`Message ${bot.name}`} onSend={(t) => actions.send(bot.id, t)} hint={working ? "Working — new messages join the current run" : undefined} />
     </div>
   );

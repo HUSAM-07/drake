@@ -10,7 +10,7 @@ import { Thinking } from "../components/ui";
 import { morphSpring } from "../lib/liquid";
 import { api, getToken, setToken } from "../lib/api";
 import { actions, disconnect, useStore } from "../lib/store";
-import { CliApprovePage, ComputerPage, ConnectPage, GroupPage, InboxPage, SettingsPage, SkillsPage } from "./AppPages";
+import { CliApprovePage, ComputerPage, ConnectPage, GroupPage, InboxPage, OpenRouterCallbackPage, SettingsPage, SkillsPage } from "./AppPages";
 
 function BotRoute({ panelOpen, setPanelOpen }: { panelOpen: boolean; setPanelOpen: (v: boolean) => void }) {
   const { id = "" } = useParams();
@@ -120,6 +120,7 @@ export function AppShell() {
           <Route path="computer" element={<ComputerPage />} />
           <Route path="skills" element={<SkillsPage />} />
           <Route path="connect" element={<ConnectPage />} />
+          <Route path="connect/openrouter" element={<OpenRouterCallbackPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="cli" element={<CliApprovePage />} />
           <Route path="*" element={<Navigate to="/app" replace />} />

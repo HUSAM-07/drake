@@ -11,8 +11,13 @@ export interface Env {
   BROWSER?: Fetcher;
 
   PUBLIC_URL: string;
+  /** Server key: only a fallback for accounts whose email is in SHARED_KEY_EMAILS. Everyone else brings their own. */
   OPENROUTER_API_KEY?: string;
   OPENROUTER_BASE_URL: string;
+  /** Where the web app sends users to authorize an OpenRouter key (PKCE). */
+  OPENROUTER_AUTH_URL?: string;
+  /** Comma-separated account emails allowed to use OPENROUTER_API_KEY. */
+  SHARED_KEY_EMAILS?: string;
   DEFAULT_MODEL: string;
   FAST_MODEL: string;
   REVIEW_MODEL: string;

@@ -96,6 +96,27 @@ async function main() {
   ok(bots.length === 1 && bots[0].handle === "primary", "signup creates the Primary bot");
   const primary = bots[0];
 
+  console.log("openrouter key (bring your own)");
+  ok(me.json.openrouter?.connected === false, "new account has no OpenRouter key");
+  await say(primary.id, "hello before a key");
+  await waitIdle(primary.id, "no-key run");
+  const note = await until(async () => {
+    const { json } = await api("GET", `/api/bots/${primary.id}/messages?limit=20`);
+    return json.find((e) => e.kind === "system_note" && /No OpenRouter key connected/.test(e.text));
+  }, "no-key note");
+  ok(/\/app\/connect/.test(note.text), "without a key the bot replies with a link to connect one");
+  const badKey = await api("PUT", "/api/keys/openrouter", { key: "not-a-real-key" });
+  ok(badKey.status === 400 && badKey.json.error === "invalid_openrouter_key", "a key OpenRouter rejects is refused");
+  const badCode = await api("POST", "/api/keys/openrouter/exchange", { code: "bad-code", verifier: "v".repeat(43) });
+  ok(badCode.status === 400 && badCode.json.error === "openrouter_exchange_failed", "a bad OAuth code is refused");
+  const oauth = await api("POST", "/api/keys/openrouter/exchange", { code: "good-code", verifier: "v".repeat(43) });
+  ok(oauth.status === 200 && oauth.json.source === "oauth" && oauth.json.last4 === "9876", "OAuth code exchange stores the user's key");
+  const st = await api("GET", "/api/keys/openrouter");
+  ok(st.json.connected && st.json.last4 === "9876" && st.json.valid === true && st.json.usage === 0.0123 && !("key" in st.json), "status shows last4 + usage, never the key");
+  ok((await api("DELETE", "/api/keys/openrouter")).status === 200 && (await api("GET", "/api/me")).json.openrouter.connected === false, "disconnect removes the key");
+  const pasted = await api("PUT", "/api/keys/openrouter", { key: "sk-or-v1-e2e-pasted-1234" });
+  ok(pasted.status === 200 && pasted.json.source === "paste" && pasted.json.last4 === "1234", "pasting a valid key connects it");
+
   console.log("chat");
   await say(primary.id, "hello there");
   await waitIdle(primary.id, "hello run");

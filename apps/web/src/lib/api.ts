@@ -52,6 +52,20 @@ export interface Me {
   email: string;
   name: string;
   settings: { timezone?: string; quietHours?: { start: number; end: number } | null; proactive?: { telegram?: boolean; slack?: boolean } };
+  openrouter: { connected: boolean; last4: string | null };
+}
+
+export interface OpenRouterStatus {
+  connected: boolean;
+  /** True when this account runs on the server's own key instead of one it brought. */
+  sharedKey: boolean;
+  authUrl: string;
+  last4?: string;
+  label?: string | null;
+  source?: "oauth" | "paste";
+  valid?: boolean;
+  usage?: number | null;
+  limit?: number | null;
 }
 
 export interface ConnectorInfo {
@@ -113,6 +127,11 @@ export const api = {
   files: (path: string) => req<{ name: string; type: "file" | "dir"; size?: number }[]>("GET", `/api/computer/files?path=${encodeURIComponent(path)}`),
   file: (path: string) => req<{ path: string; content: string }>("GET", `/api/computer/file?path=${encodeURIComponent(path)}`),
   sleepComputer: () => req("POST", "/api/computer/sleep"),
+
+  openrouterKey: () => req<OpenRouterStatus>("GET", "/api/keys/openrouter"),
+  setOpenrouterKey: (key: string) => req("PUT", "/api/keys/openrouter", { key }),
+  exchangeOpenrouter: (code: string, verifier: string) => req("POST", "/api/keys/openrouter/exchange", { code, verifier }),
+  removeOpenrouterKey: () => req("DELETE", "/api/keys/openrouter"),
 
   connectors: () => req<{ telegram: ConnectorInfo; slack: ConnectorInfo }>("GET", "/api/connectors"),
   setupTelegram: (botToken: string) => req<{ username: string; linkUrl: string; code: string }>("PUT", "/api/connectors/telegram", { botToken }),

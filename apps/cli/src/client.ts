@@ -12,8 +12,11 @@ export interface Config {
 
 const CONFIG_PATH = process.env.DRAKE_CONFIG ?? join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "drake", "config.json");
 
+/** The hosted Drake. Point elsewhere with `drake login --server <url>` or DRAKE_URL. */
+export const DEFAULT_SERVER = "https://drake.ihusam.tech";
+
 export function loadConfig(): Config {
-  let cfg: Config = { server: "http://127.0.0.1:8787" };
+  let cfg: Config = { server: DEFAULT_SERVER };
   try {
     cfg = { ...cfg, ...JSON.parse(readFileSync(CONFIG_PATH, "utf8")) };
   } catch {
@@ -31,6 +34,16 @@ export function saveConfig(cfg: Config): void {
 }
 
 export const configPath = CONFIG_PATH;
+
+export interface KeyStatus {
+  connected: boolean;
+  sharedKey?: boolean;
+  last4?: string;
+  source?: "oauth" | "paste";
+  valid?: boolean;
+  usage?: number | null;
+  limit?: number | null;
+}
 
 export class DrakeError extends Error {
   constructor(
@@ -78,7 +91,10 @@ export class Client {
   routines = (botId: string) => this.req<Routine[]>("GET", `/api/bots/${botId}/routines`);
   addRoutine = (botId: string, b: { name: string; cron: string; prompt: string; tz?: string }) => this.req<Routine>("POST", `/api/bots/${botId}/routines`, b);
   deleteRoutine = (botId: string, rid: string) => this.req("DELETE", `/api/bots/${botId}/routines/${rid}`);
-  me = () => this.req<{ id: string; email: string; name: string }>("GET", "/api/me");
+  me = () => this.req<{ id: string; email: string; name: string; openrouter?: { connected: boolean; last4: string | null } }>("GET", "/api/me");
+  keyStatus = () => this.req<KeyStatus>("GET", "/api/keys/openrouter");
+  setKey = (key: string) => this.req<KeyStatus>("PUT", "/api/keys/openrouter", { key });
+  removeKey = () => this.req("DELETE", "/api/keys/openrouter");
   health = () => this.req<{ ok: boolean; engine: string; llm: string }>("GET", "/api/health");
 
   async resolveBot(ref: string | undefined): Promise<BotSummary> {

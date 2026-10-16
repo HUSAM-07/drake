@@ -27,6 +27,7 @@ import {
 } from "./auth";
 import { randomToken, timingSafeEqual } from "./crypto";
 import { handleSlackEvent, handleSlackInteractive, setupSlack, verifySlack, type SlackConfig } from "./connectors/slack";
+import { checkOpenRouterKey, exchangeOpenRouterCode, getOpenRouterKey, saveOpenRouterKey, sharedKeyAllowed } from "./connectors/openrouter";
 import { firstSeen, getConnector, putConnector } from "./connectors/store";
 import { createLinkCode, handleTelegramUpdate, setupTelegram, type TelegramConfig } from "./connectors/telegram";
 import type { AccountSettings, BotRow, Env } from "./env";
@@ -125,7 +126,7 @@ export async function createBot(env: Env, accountId: string, input: Partial<{ na
 
 // =================================================================== public
 
-app.get("/api/health", (c) => c.json({ ok: true, name: "drake", engine: c.env.RUN_ENGINE, llm: c.env.OPENROUTER_API_KEY ? "openrouter" : "not-configured", at: Date.now() }));
+app.get("/api/health", (c) => c.json({ ok: true, name: "drake", engine: c.env.RUN_ENGINE, llm: "byok", at: Date.now() }));
 
 app.post("/api/auth/signup", async (c) => {
   const b = await body<{ email: string; password: string; name: string; timezone: string }>(c);
@@ -176,7 +177,9 @@ api.use("*", requireAuth);
 
 api.get("/me", async (c) => {
   const a = c.get("account");
-  return c.json({ id: a.id, email: a.email, name: a.name, settings: JSON.parse(a.settings || "{}") });
+  const key = await getOpenRouterKey(c.env, a.id);
+  const openrouter = { connected: !!key || sharedKeyAllowed(c.env, a.email), last4: key?.public.last4 ?? null };
+  return c.json({ id: a.id, email: a.email, name: a.name, settings: JSON.parse(a.settings || "{}"), openrouter });
 });
 
 api.post("/auth/logout", async (c) => {
@@ -202,6 +205,44 @@ api.patch("/settings", async (c) => {
   const next = { ...cur, ...(await body<AccountSettings>(c)) };
   await c.env.DB.prepare(`UPDATE accounts SET settings = ? WHERE id = ?`).bind(JSON.stringify(next), c.get("account").id).run();
   return c.json(next);
+});
+
+// ---------------------------------------------------------------- OpenRouter key (bring your own)
+
+api.get("/keys/openrouter", async (c) => {
+  const a = c.get("account");
+  const key = await getOpenRouterKey(c.env, a.id);
+  const sharedKey = sharedKeyAllowed(c.env, a.email);
+  const authUrl = c.env.OPENROUTER_AUTH_URL ?? "https://openrouter.ai/auth";
+  if (!key) return c.json({ connected: sharedKey, sharedKey, authUrl });
+  const info = await checkOpenRouterKey(c.env, key.key).catch(() => null);
+  return c.json({ connected: true, sharedKey, authUrl, ...key.public, valid: !!info, usage: info?.usage ?? null, limit: info?.limit ?? null });
+});
+
+api.put("/keys/openrouter", async (c) => {
+  const key = (await body<{ key: string }>(c)).key?.trim();
+  if (!key) return c.json({ error: "missing_key" }, 400);
+  const info = await checkOpenRouterKey(c.env, key);
+  if (!info) return c.json({ error: "invalid_openrouter_key", detail: "OpenRouter didn't accept that key." }, 400);
+  return c.json({ connected: true, ...(await saveOpenRouterKey(c.env, c.get("account").id, key, "paste", info.label)) });
+});
+
+api.post("/keys/openrouter/exchange", async (c) => {
+  const b = await body<{ code: string; verifier: string }>(c);
+  if (!b.code || !b.verifier) return c.json({ error: "bad_request" }, 400);
+  let key: string;
+  try {
+    key = await exchangeOpenRouterCode(c.env, b.code, b.verifier);
+  } catch (err) {
+    return c.json({ error: "openrouter_exchange_failed", detail: (err as Error).message }, 400);
+  }
+  const info = await checkOpenRouterKey(c.env, key).catch(() => null);
+  return c.json({ connected: true, ...(await saveOpenRouterKey(c.env, c.get("account").id, key, "oauth", info?.label ?? null)) });
+});
+
+api.delete("/keys/openrouter", async (c) => {
+  await c.env.DB.prepare(`DELETE FROM connectors WHERE account_id = ? AND kind = 'openrouter'`).bind(c.get("account").id).run();
+  return c.json({ ok: true });
 });
 
 // ---------------------------------------------------------------- bots

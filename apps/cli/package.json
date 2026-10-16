@@ -2,10 +2,27 @@
   "name": "drake-cli",
   "version": "0.1.0",
   "description": "Drake in your terminal: talk to your always-on bots, approve actions, manage routines.",
+  "homepage": "https://drake.ihusam.tech",
+  "keywords": [
+    "drake",
+    "ai",
+    "agents",
+    "always-on",
+    "cli",
+    "tui",
+    "openrouter"
+  ],
   "type": "module",
-  "bin": { "drake": "dist/index.js" },
-  "files": ["dist"],
-  "engines": { "node": ">=22" },
+  "bin": {
+    "drake": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "build": "tsup",
     "dev": "tsup --watch",
