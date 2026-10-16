@@ -1,4 +1,5 @@
-import { Blocks, Cpu, Hash, Inbox, Plus, Search, Settings, Sparkles } from "lucide-react";
+import { Blocks, Check, Cpu, Hash, Inbox, Plus, Search, Settings, Sparkles } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { BOT_EMOJIS } from "@drake/core";
@@ -7,10 +8,10 @@ import { actions, toast, useStore } from "../lib/store";
 import { Avatar, Field, Modal } from "./ui";
 
 const TEMPLATES = [
-  { name: "Researcher", emoji: "🦉", role: "Deep research specialist. Investigate questions thoroughly using the web and your computer, cite sources, and deliver crisp written briefs. Delegate parallel threads to sub-agents." },
-  { name: "Inbox Triage", emoji: "🐝", role: "Watch incoming events and webhooks. Ignore noise. When something needs the human, send one short message with the decision they need to make." },
-  { name: "Engineer", emoji: "🦖", role: "Software engineer with a Linux computer. Clone repos, write and run code, run tests, and report what changed. Ask before pushing or deploying." },
-  { name: "Chief of Staff", emoji: "🦊", role: "Keep the human organised: daily briefings, follow-ups on open loops, reminders, and coordination with the other bots on the team." },
+  { name: "Researcher", emoji: "🦉", color: "#af52de", role: "Deep research specialist. Investigate questions thoroughly using the web and your computer, cite sources, and deliver crisp written briefs. Delegate parallel threads to sub-agents." },
+  { name: "Inbox Triage", emoji: "🐝", color: "#ffcc00", role: "Watch incoming events and webhooks. Ignore noise. When something needs the human, send one short message with the decision they need to make." },
+  { name: "Engineer", emoji: "🦖", color: "#34c759", role: "Software engineer with a Linux computer. Clone repos, write and run code, run tests, and report what changed. Ask before pushing or deploying." },
+  { name: "Chief of Staff", emoji: "🦊", color: "#ff9500", role: "Keep the human organised: daily briefings, follow-ups on open loops, reminders, and coordination with the other bots on the team." },
 ];
 
 export function NewBotDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -44,10 +45,10 @@ export function NewBotDialog({ open, onClose }: { open: boolean; onClose: () => 
               <button
                 key={t.name}
                 onClick={() => setForm({ name: t.name, role: t.role, emoji: t.emoji })}
-                className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-[13px] transition-colors ${form.name === t.name ? "border-line-2 bg-surface-3" : "border-line hover:border-line-2"}`}
+                className={`squircle flex items-center gap-3 rounded-[18px] px-3 py-3 text-left text-[15px] transition-all duration-300 ${form.name === t.name ? "bg-accent-soft shadow-[0_0_0_2px_var(--sys-blue)]" : "bg-surface-2 hover:bg-surface-3"}`}
               >
-                <span className="text-lg">{t.emoji}</span>
-                <span className="font-medium">{t.name}</span>
+                <Avatar emoji={t.emoji} color={t.color} size={34} />
+                <span className="font-semibold tracking-[-0.015em]">{t.name}</span>
               </button>
             ))}
           </div>
@@ -116,10 +117,10 @@ export function NewGroupDialog({ open, onClose }: { open: boolean; onClose: () =
             {bots.map((b) => {
               const on = picked.includes(b.id);
               return (
-                <button key={b.id} onClick={() => setPicked(on ? picked.filter((x) => x !== b.id) : picked.length < 6 ? [...picked, b.id] : picked)} className={`flex w-full items-center gap-2.5 rounded-xl border px-3 py-2 text-left text-[13.5px] ${on ? "border-line-2 bg-surface-3" : "border-line hover:border-line-2"}`}>
+                <button key={b.id} onClick={() => setPicked(on ? picked.filter((x) => x !== b.id) : picked.length < 6 ? [...picked, b.id] : picked)} className={`flex w-full items-center gap-3 rounded-[16px] px-3 py-2.5 text-left text-[15px] transition-colors ${on ? "bg-accent-soft" : "hover:bg-surface-2"}`}>
                   <Avatar emoji={b.emoji} color={b.color} size={24} />
                   <span className="flex-1">{b.name}</span>
-                  <span className={`h-4 w-4 rounded-full border ${on ? "border-accent bg-accent" : "border-line-2"}`} />
+                  <span className={`flex h-[22px] w-[22px] items-center justify-center rounded-full border-2 transition-colors ${on ? "border-blue bg-blue text-white" : "border-line-2"}`}>{on && <Check size={13} strokeWidth={3.2} />}</span>
                 </button>
               );
             })}
@@ -168,41 +169,58 @@ export function CommandPalette({ open, onClose, onNewBot }: { open: boolean; onC
     onClose();
     it.go();
   };
-  if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-4 pt-[14vh] backdrop-blur-[2px]" onMouseDown={onClose}>
-      <div className="panel rise w-full max-w-lg overflow-hidden" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="flex items-center gap-2.5 border-b border-line px-4">
-          <Search size={16} className="text-muted" />
-          <input
-            autoFocus
-            className="h-12 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted focus-visible:outline-none"
-            placeholder="Jump to a bot, group or page…"
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              setI(0);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "ArrowDown") setI((v) => Math.min(items.length - 1, v + 1));
-              else if (e.key === "ArrowUp") setI((v) => Math.max(0, v - 1));
-              else if (e.key === "Enter") run(i);
-              else if (e.key === "Escape") onClose();
-            }}
-          />
-          <span className="kbd">esc</span>
-        </div>
-        <div className="max-h-80 overflow-y-auto p-1.5">
-          {items.map((it, k) => (
-            <button key={it.id} onMouseEnter={() => setI(k)} onClick={() => run(k)} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[13.5px] ${k === i ? "bg-surface-3" : ""}`}>
-              <span className="flex w-6 justify-center text-muted">{it.icon}</span>
-              <span className="flex-1">{it.label}</span>
-              <span className="text-[12px] text-muted">{it.sub}</span>
-            </button>
-          ))}
-          {items.length === 0 && <div className="px-3 py-6 text-center text-sm text-muted">No matches</div>}
-        </div>
-      </div>
-    </div>
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          className="fixed inset-0 z-50 flex items-start justify-center bg-black/20 p-4 pt-[16vh] backdrop-blur-[2px]"
+          onMouseDown={onClose}
+        >
+          <motion.div
+            initial={{ opacity: 0, y: -10, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -8, scale: 0.97 }}
+            transition={{ type: "spring", stiffness: 460, damping: 34 }}
+            className="w-full max-w-[640px]"
+            onMouseDown={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-label="Search"
+          >
+            <div className="glass glass-strong lens flex items-center gap-3 rounded-full px-5">
+              <Search size={22} strokeWidth={2.2} className="relative text-muted" />
+              <input
+                autoFocus
+                className="relative h-[60px] flex-1 bg-transparent text-[22px] font-normal tracking-[-0.02em] outline-none placeholder:text-faint focus-visible:outline-none"
+                placeholder="Drake Search"
+                value={q}
+                onChange={(e) => {
+                  setQ(e.target.value);
+                  setI(0);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown") setI((v) => Math.min(items.length - 1, v + 1));
+                  else if (e.key === "ArrowUp") setI((v) => Math.max(0, v - 1));
+                  else if (e.key === "Enter") run(i);
+                  else if (e.key === "Escape") onClose();
+                }}
+              />
+            </div>
+            <div className="glass glass-strong mt-2.5 max-h-[50vh] overflow-y-auto rounded-[var(--radius-2xl)] p-2">
+              {items.map((it, k) => (
+                <button key={it.id} onMouseEnter={() => setI(k)} onClick={() => run(k)} className={`relative flex w-full items-center gap-3 rounded-[16px] px-3 py-2.5 text-left text-[15px] transition-colors ${k === i ? "bg-blue text-white" : ""}`}>
+                  <span className={`flex w-7 justify-center ${k === i ? "text-white" : "text-blue"}`}>{it.icon}</span>
+                  <span className="flex-1 font-medium tracking-[-0.015em]">{it.label}</span>
+                  <span className={`text-[13px] ${k === i ? "text-white/75" : "text-muted"}`}>{it.sub}</span>
+                </button>
+              ))}
+              {items.length === 0 && <div className="relative px-3 py-8 text-center text-[15px] text-muted">No results</div>}
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

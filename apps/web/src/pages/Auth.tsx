@@ -1,6 +1,7 @@
+import { motion } from "motion/react";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Logo } from "../components/ui";
+import { Avatar, LiquidButton, Logo } from "../components/ui";
 import { api, ApiError, setToken } from "../lib/api";
 
 const MESSAGES: Record<string, string> = {
@@ -36,42 +37,57 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
   };
 
   return (
-    <div className="grid min-h-full lg:grid-cols-2">
-      <div className="flex flex-col justify-center px-6 py-12 sm:px-12">
-        <div className="mx-auto w-full max-w-sm">
-          <Link to="/" className="inline-flex items-center gap-2.5">
-            <Logo size={28} />
-            <span className="text-lg font-semibold tracking-tight">Drake</span>
-          </Link>
-          <h1 className="mt-10 text-[28px] leading-tight font-semibold tracking-tight">{mode === "signup" ? "Hire your first bot" : "Welcome back"}</h1>
-          <p className="mt-2 text-sm text-muted">{mode === "signup" ? "It gets its own computer, memory and schedule. Free while you try it." : "Your bots kept working while you were away."}</p>
-          <form onSubmit={submit} className="mt-8 space-y-3">
-            {mode === "signup" && <input className="input h-11" placeholder="Your name" autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}
-            <input className="input h-11" type="email" placeholder="Email" autoComplete="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-            <input className="input h-11" type="password" placeholder="Password" autoComplete={mode === "signup" ? "new-password" : "current-password"} required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
-            {error && <p className="text-sm text-err">{error}</p>}
-            <button className="btn btn-primary h-11 w-full" disabled={busy}>
-              {busy ? "One moment…" : mode === "signup" ? "Create account" : "Log in"}
-            </button>
+    <div className="relative isolate flex min-h-full items-center justify-center overflow-hidden px-4 py-12">
+      <div className="pointer-events-none absolute inset-0 -z-10 bg-bg">
+        <motion.div animate={{ x: [0, 40, 0], y: [0, -30, 0] }} transition={{ duration: 20, repeat: Infinity, ease: "easeInOut" }} className="absolute top-[-15%] left-[-10%] h-[620px] w-[620px] rounded-full bg-[#ff9500] opacity-50 blur-[110px]" />
+        <motion.div animate={{ x: [0, -40, 0], y: [0, 30, 0] }} transition={{ duration: 24, repeat: Infinity, ease: "easeInOut" }} className="absolute right-[-12%] bottom-[-15%] h-[680px] w-[680px] rounded-full bg-[#007aff] opacity-45 blur-[120px]" />
+        <motion.div animate={{ x: [0, 30, 0], y: [0, 40, 0] }} transition={{ duration: 28, repeat: Infinity, ease: "easeInOut" }} className="absolute top-[30%] left-[40%] h-[420px] w-[420px] rounded-full bg-[#af52de] opacity-35 blur-[110px]" />
+      </div>
+
+      <motion.div initial={{ opacity: 0, y: 20, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: "spring", stiffness: 200, damping: 24 }} className="w-full max-w-[420px]">
+        <div className="glass glass-strong rounded-[40px] px-7 pt-9 pb-7 sm:px-9">
+          <div className="relative flex flex-col items-center text-center">
+            <Link to="/">
+              <motion.span whileHover={{ rotate: -6, scale: 1.06 }} transition={{ type: "spring", stiffness: 400, damping: 14 }} className="inline-block drop-shadow-[0_14px_24px_rgb(255_120_0/0.35)]">
+                <Logo size={72} />
+              </motion.span>
+            </Link>
+            <h1 className="mt-6 text-[28px] leading-[34px] font-bold tracking-[-0.03em]">{mode === "signup" ? "Hire your first bot" : "Sign in to Drake"}</h1>
+            <p className="mt-2 text-[15px] text-muted">{mode === "signup" ? "It gets its own computer, memory and schedule." : "Your bots kept working while you were away."}</p>
+          </div>
+          <form onSubmit={submit} className="relative mt-8">
+            <div className="grouped bg-surface-2">
+              {mode === "signup" && (
+                <input className="h-12 w-full bg-transparent px-4 text-[17px] tracking-[-0.02em] outline-none placeholder:text-faint" placeholder="Name" autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              )}
+              <input className="h-12 w-full bg-transparent px-4 text-[17px] tracking-[-0.02em] outline-none placeholder:text-faint" type="email" placeholder="Email" autoComplete="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+              <input className="h-12 w-full bg-transparent px-4 text-[17px] tracking-[-0.02em] outline-none placeholder:text-faint" type="password" placeholder="Password" autoComplete={mode === "signup" ? "new-password" : "current-password"} required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+            </div>
+            {error && (
+              <motion.p initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="mt-3 px-1 text-[14px] text-red">
+                {error}
+              </motion.p>
+            )}
+            <LiquidButton type="submit" disabled={busy} className="btn-primary mt-5 h-[50px] w-full text-[17px]">
+              {busy ? "One moment…" : mode === "signup" ? "Create Account" : "Continue"}
+            </LiquidButton>
           </form>
-          <p className="mt-6 text-sm text-muted">
+          <p className="relative mt-6 text-center text-[15px] text-muted">
             {mode === "signup" ? "Already have an account? " : "New to Drake? "}
-            <Link className="font-medium text-text underline underline-offset-4" to={mode === "signup" ? `/login${location.search}` : `/signup${location.search}`}>
-              {mode === "signup" ? "Log in" : "Create an account"}
+            <Link className="font-semibold text-blue hover:underline" to={mode === "signup" ? `/login${location.search}` : `/signup${location.search}`}>
+              {mode === "signup" ? "Sign in" : "Create one"}
             </Link>
           </p>
         </div>
-      </div>
-      <div className="relative hidden overflow-hidden border-l border-line bg-bg-2 lg:block">
-        <div className="grain absolute inset-0 opacity-60" />
-        <div className="absolute inset-0" style={{ background: "radial-gradient(60% 50% at 70% 30%, var(--accent-soft), transparent 70%)" }} />
-        <div className="relative flex h-full flex-col justify-end p-12">
-          <blockquote className="font-serif text-[40px] leading-[1.05] tracking-tight">
-            An agent should be <em className="text-accent">persistent</em>. It should have its own computer, and it should tell you only what matters.
-          </blockquote>
-          <p className="mt-4 text-sm text-muted">The idea Drake is built on.</p>
+        <div className="mt-6 flex items-center justify-center gap-2 text-[13px] text-text-2">
+          <span className="flex -space-x-2">
+            {[["🐉", "#ff9500"], ["🦉", "#af52de"], ["🦖", "#34c759"]].map(([e, c]) => (
+              <span key={e} className="rounded-full ring-2 ring-bg"><Avatar emoji={e} color={c} size={24} /></span>
+            ))}
+          </span>
+          Your Primary bot is ready the moment you sign up.
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

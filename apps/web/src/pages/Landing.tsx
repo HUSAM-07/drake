@@ -1,351 +1,440 @@
-import { ArrowRight, Bell, Bot, Brain, Check, Clock, Copy, Cpu, MessageCircle, Repeat, ShieldCheck, Terminal, Users, Webhook, Wrench, X, Zap } from "lucide-react";
+import { ArrowRight, Bell, Bot, Brain, Check, Clock, Copy, Cpu, Globe, MessageCircle, Repeat, Send, ShieldCheck, Terminal, Users, Webhook, X, Zap } from "lucide-react";
+import { motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { getToken } from "../lib/api";
-import { GithubIcon, Logo, SlackIcon } from "../components/ui";
+import { Avatar, GithubIcon, LiquidButton, Logo, SlackIcon } from "../components/ui";
 
-function InstallPill() {
+const spring = { type: "spring" as const, stiffness: 260, damping: 30 };
+const reveal = {
+  initial: { opacity: 0, y: 24 },
+  whileInView: { opacity: 1, y: 0 },
+  viewport: { once: true, margin: "-60px" },
+  transition: { type: "spring" as const, stiffness: 120, damping: 22 },
+};
+
+function InstallPill({ light }: { light?: boolean }) {
   const [copied, setCopied] = useState(false);
   const cmd = "npm i -g drake-cli";
   return (
-    <button
+    <motion.button
+      whileTap={{ scale: 0.96 }}
       onClick={() => navigator.clipboard?.writeText(cmd).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}
-      className="group inline-flex h-11 items-center gap-3 rounded-full border border-line-2 bg-surface px-4 font-mono text-[13px] text-text-2 transition-colors hover:text-text"
+      className={`${light ? "glass-clear" : "btn-glass"} inline-flex h-12 items-center gap-3 rounded-full px-5 font-mono text-[14px]`}
     >
-      <span className="text-muted">$</span> {cmd}
-      {copied ? <Check size={14} className="text-ok" /> : <Copy size={14} className="text-muted group-hover:text-text" />}
-    </button>
+      <span className="opacity-50">$</span> {cmd}
+      {copied ? <Check size={15} className="text-green" /> : <Copy size={15} className="opacity-60" />}
+    </motion.button>
   );
 }
 
-function Pill({ children }: { children: ReactNode }) {
-  return <span className="inline-flex items-center gap-1.5 rounded-full border border-line-2 bg-surface/60 px-3 py-1 text-[12px] text-text-2 backdrop-blur">{children}</span>;
+/** App-icon style squircle with a gradient body and glass highlight. */
+function AppIcon({ from, to, children, size = 52 }: { from: string; to: string; children: ReactNode; size?: number }) {
+  return (
+    <span
+      className="avatar-shape relative inline-flex shrink-0 items-center justify-center text-white"
+      style={{ width: size, height: size, background: `linear-gradient(180deg, ${from}, ${to})`, boxShadow: `inset 0 1px 0 rgb(255 255 255 / .45), inset 0 -2px 8px rgb(0 0 0 / .12), 0 10px 24px -12px ${to}` }}
+    >
+      {children}
+    </span>
+  );
 }
 
-// A static, faithful miniature of the real app UI.
+// A faithful, static miniature of the real app UI, presented on Clear glass.
 function ProductShot() {
+  const row = (e: string, n: string, s: string, c: string, st: string, active = false) => (
+    <div key={n} className={`flex items-center gap-2.5 rounded-[12px] px-2 py-1.5 ${active ? "bg-white/80 shadow-sm dark:bg-white/12" : ""}`}>
+      <Avatar emoji={e} color={c} size={26} status={(st || undefined) as any} />
+      <span className="min-w-0">
+        <span className="block text-[12.5px] font-semibold">{n}</span>
+        <span className={`block truncate text-[11px] ${st === "working" ? "text-blue" : st === "waiting" ? "text-orange" : "text-muted"}`}>{s}</span>
+      </span>
+    </div>
+  );
   return (
-    <div className="panel relative overflow-hidden rounded-[22px] text-left" style={{ boxShadow: "0 40px 120px -40px rgb(0 0 0 / .65), 0 0 0 1px var(--line)" }}>
-      <div className="flex h-9 items-center gap-1.5 border-b border-line bg-bg-2 px-4">
-        <span className="h-2.5 w-2.5 rounded-full bg-[#ff5f57]" />
-        <span className="h-2.5 w-2.5 rounded-full bg-[#febc2e]" />
-        <span className="h-2.5 w-2.5 rounded-full bg-[#28c840]" />
-        <span className="mx-auto font-mono text-[11px] text-muted">drake.app/app/bot/primary</span>
-      </div>
-      <div className="grid grid-cols-[200px_1fr] max-sm:grid-cols-1">
-        <div className="space-y-1 border-r border-line bg-bg-2 p-3 max-sm:hidden">
-          <div className="mb-3 flex items-center gap-2 px-1 text-[13px] font-semibold"><Logo size={18} /> Drake</div>
-          {[
-            ["🐉", "Primary", "Briefing sent", "#f97316", "", true],
-            ["🦉", "Researcher", "Using web_fetch…", "#a855f7", "working", false],
-            ["🦖", "Engineer", "Waiting for you", "#22c55e", "waiting", false],
-            ["🐝", "Inbox Triage", "Nothing urgent", "#eab308", "", false],
-          ].map(([e, n, s, c, st, active]) => (
-            <div key={n as string} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 ${active ? "bg-surface-3" : ""}`}>
-              <span className="relative flex h-6 w-6 items-center justify-center rounded-[30%] text-[13px]" style={{ background: `color-mix(in oklab, ${c} 18%, transparent)` }}>
-                {e}
-                {st && <span className="absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full border border-bg-2" style={{ background: st === "working" ? "var(--accent)" : "var(--warn)" }} />}
-              </span>
-              <span className="min-w-0">
-                <span className="block text-[12px] font-medium">{n}</span>
-                <span className="block truncate text-[10.5px] text-muted">{s}</span>
-              </span>
-            </div>
-          ))}
+    <div className="glass overflow-hidden rounded-[var(--radius-2xl)] p-2 text-left text-text">
+      <div className="relative grid grid-cols-[220px_1fr] gap-2 max-sm:grid-cols-1">
+        <div className="glass space-y-0.5 rounded-[26px] p-2.5 max-sm:hidden">
+          <div className="mb-2 flex items-center gap-2 px-1 pt-1 text-[14px] font-bold tracking-tight"><Logo size={22} /> Drake</div>
+          {row("🐉", "Primary", "Briefing sent", "#ff9500", "", true)}
+          {row("🦉", "Researcher", "Using web_fetch…", "#af52de", "working")}
+          {row("🦖", "Engineer", "Waiting for you", "#34c759", "waiting")}
+          {row("🐝", "Inbox Triage", "Nothing urgent", "#ffcc00", "")}
         </div>
-        <div className="flex min-h-[380px] flex-col">
-          <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
-            <span className="flex h-6 w-6 items-center justify-center rounded-[30%] bg-[#f97316]/20 text-[13px]">🐉</span>
-            <span className="text-[13px] font-semibold">Primary</span>
-            <span className="text-[11px] text-muted">· Idle</span>
+        <div className="relative flex min-h-[400px] flex-col rounded-[26px] bg-bg-2/70">
+          <div className="flex items-center gap-2 p-3">
+            <span className="glass flex items-center gap-2 rounded-full py-1 pr-3 pl-1">
+              <Avatar emoji="🐉" color="#ff9500" size={24} />
+              <span className="relative text-[12.5px] font-semibold">Primary</span>
+            </span>
           </div>
-          <div className="flex-1 space-y-3.5 p-4 text-[12.5px]">
-            <div className="flex items-center gap-2 text-[11px] text-muted"><Clock size={11} /> <span className="font-medium text-text-2">Routine fired</span> Morning briefing · 8:00</div>
-            <div className="pl-8 text-[11px] text-muted">
-              <div className="flex items-center gap-2"><Wrench size={11} /> <span className="font-medium text-text-2">Read a web page</span> <span className="font-mono">news.ycombinator.com</span></div>
-              <div className="mt-1 flex items-center gap-2"><Wrench size={11} /> <span className="font-medium text-text-2">Delegated to a sub-agent</span> <span className="font-mono">summarise 3 threads</span></div>
+          <div className="flex-1 space-y-3 px-4 pb-3 text-[12.5px]">
+            <div className="flex justify-center">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-2 py-0.5 pr-2.5 pl-0.5 text-[11px]">
+                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-orange text-white"><Clock size={9} strokeWidth={3} /></span>
+                <b>Routine fired</b> <span className="text-muted">Morning briefing · 8:00</span>
+              </span>
             </div>
             <div className="flex gap-2.5">
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[30%] bg-[#f97316]/20 text-[13px]">🐉</span>
-              <div>
-                <div className="mb-0.5 flex items-center gap-1.5 text-[11px]"><span className="font-semibold">Primary</span><span className="rounded-full px-1.5 text-[9.5px]" style={{ background: "var(--accent-soft)", color: "var(--accent)" }}>sent to you</span></div>
-                <p className="text-text-2">Good morning. 3 things: your 10:00 moved to 10:30, the deploy from last night is green, and the Q3 doc has 4 new comments needing you.</p>
+              <Avatar emoji="🐉" color="#ff9500" size={24} />
+              <div className="min-w-0">
+                <div className="mb-1 flex items-center gap-1.5 text-[11px]"><b>Primary</b><span className="rounded-full bg-accent-soft px-1.5 text-[10px] font-semibold text-blue">Sent to you</span></div>
+                <div className="bubble-them px-3 py-2 text-[12.5px] leading-snug">Good morning. Your 10:00 moved to 10:30, last night's deploy is green, and the Q3 doc has 4 comments waiting on you.</div>
               </div>
             </div>
-            <div className="flex justify-end"><div className="rounded-2xl rounded-br-md bg-surface-3 px-3 py-2">Ship the fix to staging</div></div>
-            <div className="overflow-hidden rounded-xl border" style={{ borderColor: "color-mix(in oklab, var(--warn) 35%, var(--line))", background: "color-mix(in oklab, var(--warn) 5%, var(--surface))" }}>
-              <div className="p-3">
-                <div className="text-[11.5px] font-semibold">Approval needed <span className="ml-1 rounded-full border border-line px-1.5 font-mono text-[10px] font-normal">shell</span></div>
-                <div className="mt-1.5 rounded-md border border-line bg-bg-2 px-2 py-1 font-mono text-[10.5px] text-text-2">wrangler deploy --env staging</div>
-                <div className="mt-1.5 text-[10.5px] text-muted"><span className="font-medium text-text-2">Auto Review:</span> externally visible deploy</div>
+            <div className="flex justify-end"><div className="bubble-me px-3 py-2">Ship the fix to staging</div></div>
+            <div className="squircle ml-8 overflow-hidden rounded-[20px] bg-surface p-3 shadow-[0_0_0_0.5px_var(--line-2),0_10px_24px_-12px_rgb(0_0_0/0.25)]">
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-orange text-white"><Bell size={12} strokeWidth={2.6} /></span>
+                <b className="text-[12.5px]">Allow Engineer to run a command?</b>
               </div>
-              <div className="flex justify-end gap-1.5 border-t border-line px-3 py-1.5">
-                <span className="rounded-md px-2 py-0.5 text-[10.5px] text-muted">Reject</span>
-                <span className="rounded-md bg-text px-2 py-0.5 text-[10.5px] text-bg">Approve</span>
+              <div className="mt-2 rounded-[10px] bg-surface-2 px-2.5 py-1.5 font-mono text-[11px]">wrangler deploy --env staging</div>
+              <div className="mt-2 grid grid-cols-2 gap-1.5 text-[11.5px] font-semibold">
+                <span className="rounded-full bg-surface-2 py-1.5 text-center">Don't Allow</span>
+                <span className="rounded-full bg-blue py-1.5 text-center text-white">Allow</span>
               </div>
             </div>
           </div>
-          <div className="m-3 mt-0 rounded-2xl border border-line bg-surface-2 px-3 py-2 text-[12px] text-muted">Message Primary</div>
+          <div className="glass m-3 mt-0 flex items-center rounded-full py-1 pr-1 pl-4 text-[12.5px] text-faint">
+            <span className="relative flex-1">Message Primary</span>
+            <span className="relative flex h-7 w-7 items-center justify-center rounded-full bg-blue text-white"><ArrowRight size={14} className="-rotate-90" strokeWidth={3} /></span>
+          </div>
         </div>
       </div>
     </div>
+  );
+}
+
+function Notification({ icon, app, title, body, time, className = "", delay = 0 }: { icon: ReactNode; app: string; title: string; body: string; time: string; className?: string; delay?: number }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: -16, scale: 0.92 }}
+      animate={{ opacity: 1, y: [0, -6, 0], scale: 1 }}
+      transition={{ opacity: { delay, duration: 0.6 }, scale: { delay, ...spring }, y: { delay: delay + 0.6, duration: 6, repeat: Infinity, ease: "easeInOut" } }}
+      className={`glass lens absolute w-[300px] rounded-[26px] p-3 text-text ${className}`}
+    >
+      <div className="relative flex gap-3">
+        {icon}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between text-[12px] font-medium text-muted">
+            <span>{app}</span>
+            <span>{time}</span>
+          </div>
+          <div className="text-[14px] leading-tight font-semibold">{title}</div>
+          <div className="text-[13px] leading-snug opacity-90">{body}</div>
+        </div>
+      </div>
+    </motion.div>
   );
 }
 
 const STEPS = [
-  { n: "01", title: "Something wakes it", icon: <Bell size={16} />, body: "A message from you, a routine on its schedule, a webhook, or a teammate bot. Every wake lands in the bot's inbox." },
-  { n: "02", title: "The router decides", icon: <Repeat size={16} />, body: "Duplicates are dropped, humans jump the queue, bursts merge into one turn. Background noise hits a cheap model first, so idle bots cost almost nothing." },
-  { n: "03", title: "It works, durably", icon: <Cpu size={16} />, body: "Each turn is a durable workflow on Temporal or Cloudflare Workflows. It survives crashes and deploys, and can wait hours for your approval." },
-  { n: "04", title: "It reaches you, once", icon: <MessageCircle size={16} />, body: "Background work stays quiet. When there's something worth your time, one send_to_user lands on the web, in your terminal, Telegram or Slack." },
+  { n: "1", title: "Something wakes it", icon: <Bell size={20} strokeWidth={2.4} />, from: "#ffb340", to: "#ff9500", body: "A message from you, a routine on its schedule, a webhook, or a teammate bot. Every wake lands in the bot's inbox." },
+  { n: "2", title: "The router decides", icon: <Repeat size={20} strokeWidth={2.4} />, from: "#7a78ff", to: "#5856d6", body: "Duplicates are dropped, humans jump the queue, and bursts merge into one turn. Background noise goes to a cheap model first." },
+  { n: "3", title: "It works, durably", icon: <Cpu size={20} strokeWidth={2.4} />, from: "#40a9ff", to: "#007aff", body: "Each turn is a durable workflow on Temporal or Cloudflare Workflows. It survives crashes and deploys, and can wait hours for you." },
+  { n: "4", title: "It reaches you, once", icon: <Send size={20} strokeWidth={2.4} />, from: "#5be37d", to: "#34c759", body: "Background work stays quiet. When there's something worth your time, one message lands wherever you are." },
 ];
 
-function Bento({ className = "", title, body, icon, children }: { className?: string; title: string; body: string; icon: ReactNode; children?: ReactNode }) {
+function Tile({ className = "", title, body, icon, children, from, to }: { className?: string; title: string; body: string; icon: ReactNode; children?: ReactNode; from: string; to: string }) {
   return (
-    <div className={`panel flex flex-col overflow-hidden p-6 ${className}`}>
-      <div className="flex items-center gap-2 text-accent">{icon}</div>
-      <h3 className="mt-4 text-[17px] font-semibold tracking-tight">{title}</h3>
-      <p className="mt-1.5 text-[14px] leading-relaxed text-muted">{body}</p>
-      {children && <div className="mt-5 flex-1">{children}</div>}
-    </div>
+    <motion.div {...reveal} className={`squircle flex flex-col overflow-hidden rounded-[var(--radius-2xl)] bg-surface p-7 shadow-[0_0_0_0.5px_var(--line),0_20px_50px_-30px_rgb(0_0_0/0.35)] ${className}`}>
+      <AppIcon from={from} to={to} size={46}>{icon}</AppIcon>
+      <h3 className="mt-5 text-[24px] leading-[1.15] font-bold tracking-[-0.03em]">{title}</h3>
+      <p className="mt-2 text-[17px] leading-[1.45] tracking-[-0.015em] text-muted">{body}</p>
+      {children && <div className="mt-6 flex-1">{children}</div>}
+    </motion.div>
   );
 }
 
 export function Landing() {
   const authed = !!getToken();
   return (
-    <div className="min-h-full overflow-x-hidden">
-      {/* nav */}
-      <nav className="sticky top-0 z-40 border-b border-line bg-bg/75 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-4 sm:px-6">
-          <Link to="/" className="flex items-center gap-2.5">
-            <Logo size={26} />
-            <span className="text-[16px] font-semibold tracking-tight">Drake</span>
+    <div className="min-h-full overflow-x-hidden bg-bg">
+      {/* floating glass nav capsule */}
+      <div className="fixed inset-x-0 top-3 z-40 flex justify-center px-3">
+        <nav className="glass lens flex h-14 w-full max-w-[880px] items-center gap-5 rounded-full pr-2 pl-4">
+          <Link to="/" className="relative flex items-center gap-2.5">
+            <Logo size={30} />
+            <span className="text-[18px] font-bold tracking-[-0.03em]">Drake</span>
           </Link>
-          <div className="hidden items-center gap-6 text-[13.5px] text-muted md:flex">
+          <div className="relative hidden items-center gap-6 text-[14px] font-medium text-text-2 md:flex">
             <a href="#how" className="hover:text-text">How it works</a>
             <a href="#features" className="hover:text-text">Features</a>
             <a href="#surfaces" className="hover:text-text">Surfaces</a>
             <a href="#architecture" className="hover:text-text">Architecture</a>
           </div>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="relative ml-auto flex items-center gap-1.5">
             {authed ? (
-              <Link to="/app" className="btn btn-primary">Open app <ArrowRight size={15} /></Link>
+              <Link to="/app" className="btn btn-primary h-10 px-5">Open Drake</Link>
             ) : (
               <>
-                <Link to="/login" className="btn btn-ghost max-sm:hidden">Log in</Link>
-                <Link to="/signup" className="btn btn-primary">Get started</Link>
+                <Link to="/login" className="btn btn-ghost h-10 max-sm:hidden">Log in</Link>
+                <Link to="/signup" className="btn btn-primary h-10 px-5">Get started</Link>
               </>
             )}
           </div>
-        </div>
-      </nav>
+        </nav>
+      </div>
 
-      {/* hero */}
-      <header className="relative">
-        <div className="pointer-events-none absolute inset-0 -z-10" style={{ background: "radial-gradient(50% 45% at 50% 0%, var(--accent-soft), transparent 70%)" }} />
-        <div className="grain pointer-events-none absolute inset-0 -z-10 opacity-50" />
-        <div className="mx-auto max-w-6xl px-4 pt-16 pb-10 text-center sm:px-6 sm:pt-24">
-          <Pill><span className="h-1.5 w-1.5 rounded-full bg-accent" /> Always-on agents · runs on Cloudflare · any model via OpenRouter</Pill>
-          <h1 className="mx-auto mt-7 max-w-4xl text-[44px] leading-[0.98] font-semibold tracking-[-0.035em] sm:text-[76px]">
-            Teammates that <span className="font-serif font-normal tracking-[-0.02em] text-accent italic">never</span> clock out.
-          </h1>
-          <p className="mx-auto mt-6 max-w-2xl text-[17px] leading-relaxed text-muted sm:text-[19px]">
-            Drake bots have their own computer, their own memory and their own schedule. Give one a job, close your laptop, and hear back only when it matters — on the web, in your terminal, on Telegram or in Slack.
-          </p>
-          <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
-            <Link to={authed ? "/app" : "/signup"} className="btn btn-accent h-11 rounded-full px-6 text-[15px]">
-              Hire your first bot <ArrowRight size={16} />
+      {/* hero over a vivid aurora (the "media" that Clear glass sits on) */}
+      <header className="relative isolate overflow-hidden pt-32 pb-24">
+        <div className="pointer-events-none absolute inset-0 -z-10">
+          <motion.div animate={{ x: [0, 40, -20, 0], y: [0, -30, 20, 0] }} transition={{ duration: 22, repeat: Infinity, ease: "easeInOut" }} className="absolute top-[-10%] left-[-8%] h-[620px] w-[620px] rounded-full bg-[#ff9500] opacity-55 blur-[110px] dark:opacity-45" />
+          <motion.div animate={{ x: [0, -50, 30, 0], y: [0, 40, -10, 0] }} transition={{ duration: 26, repeat: Infinity, ease: "easeInOut" }} className="absolute top-[5%] right-[-10%] h-[680px] w-[680px] rounded-full bg-[#007aff] opacity-45 blur-[120px] dark:opacity-45" />
+          <motion.div animate={{ x: [0, 30, -40, 0], y: [0, 20, 40, 0] }} transition={{ duration: 30, repeat: Infinity, ease: "easeInOut" }} className="absolute top-[38%] left-[22%] h-[560px] w-[560px] rounded-full bg-[#af52de] opacity-40 blur-[120px] dark:opacity-40" />
+          <div className="absolute inset-x-0 bottom-0 h-56 bg-gradient-to-b from-transparent to-bg" />
+        </div>
+
+        <div className="mx-auto max-w-6xl px-5 text-center">
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="inline-flex">
+            <span className="glass inline-flex items-center gap-2 rounded-full py-1.5 pr-4 pl-1.5 text-[13px] font-medium">
+              <span className="relative rounded-full bg-blue px-2 py-0.5 text-[11px] font-bold text-white">NEW</span>
+              <span className="relative">Always-on agents · Cloudflare · any model via OpenRouter</span>
+            </span>
+          </motion.div>
+          <motion.h1
+            initial={{ opacity: 0, y: 20, filter: "blur(8px)" }}
+            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+            transition={{ ...spring, delay: 0.05 }}
+            className="mx-auto mt-7 max-w-5xl text-[52px] leading-[1.02] font-bold tracking-[-0.045em] sm:text-[96px]"
+          >
+            Teammates that{" "}
+            <span className="bg-gradient-to-b from-[#ffb340] via-[#ff7a1a] to-[#ff3b30] bg-clip-text font-serif font-normal tracking-[-0.03em] text-transparent italic">never</span>{" "}
+            clock out.
+          </motion.h1>
+          <motion.p initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.12 }} className="mx-auto mt-7 max-w-[680px] text-[19px] leading-[1.45] tracking-[-0.02em] text-text-2 sm:text-[22px]">
+            Drake bots have their own computer, memory and schedule. Give one a job, close your laptop, and hear back only when it matters.
+          </motion.p>
+          <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.2 }} className="mt-10 flex flex-wrap items-center justify-center gap-3">
+            <Link to={authed ? "/app" : "/signup"}>
+              <LiquidButton shimmer className="btn-primary h-12 px-7 text-[17px]">
+                Hire your first bot <ArrowRight size={18} strokeWidth={2.6} />
+              </LiquidButton>
             </Link>
             <InstallPill />
-          </div>
+          </motion.div>
         </div>
-        <div className="mx-auto max-w-5xl px-4 pb-20 sm:px-6">
-          <div className="relative">
+
+        <div className="relative mx-auto mt-16 max-w-[1040px] px-5">
+          <motion.div initial={{ opacity: 0, y: 40, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: "spring", stiffness: 90, damping: 20, delay: 0.25 }}>
             <ProductShot />
-            <div className="panel absolute -bottom-8 -left-6 hidden w-64 rotate-[-2deg] p-3 lg:block">
-              <div className="mb-2 flex items-center gap-2 text-[11px] text-muted"><MessageCircle size={12} className="text-[#229ED9]" /> Telegram · Drake</div>
-              <div className="rounded-2xl rounded-tl-md bg-surface-3 px-3 py-2 text-[12px]">🦖 Engineer: staging deploy is green. 14/14 checks passed.</div>
-            </div>
-            <div className="panel absolute -right-6 -bottom-10 hidden w-72 rotate-[1.5deg] p-0 lg:block">
-              <div className="border-b border-line px-3 py-1.5 font-mono text-[10.5px] text-muted">~ drake</div>
-              <pre className="px-3 py-2.5 font-mono text-[11px] leading-relaxed text-text-2">{`› researcher
-  Using web_fetch…
-  ● Found 3 sources. Brief saved
-    to /workspace/brief.md`}</pre>
-            </div>
-          </div>
+          </motion.div>
+          <Notification
+            className="-top-10 -left-12 hidden lg:block"
+            delay={0.9}
+            app="TELEGRAM"
+            time="now"
+            title="🦖 Engineer"
+            body="Staging deploy is green. 14/14 checks passed."
+            icon={<AppIcon from="#5ac8fa" to="#229ed9" size={38}><Send size={18} strokeWidth={2.4} /></AppIcon>}
+          />
+          <Notification
+            className="-right-10 -bottom-8 hidden lg:block"
+            delay={1.3}
+            app="SLACK · #launch"
+            time="2m ago"
+            title="🦉 Researcher"
+            body="Brief is ready: 3 sources, 2 risks, 1 recommendation."
+            icon={<AppIcon from="#7a2a6e" to="#4a154b" size={38}><SlackIcon size={18} /></AppIcon>}
+          />
         </div>
       </header>
 
       {/* wakes strip */}
-      <section className="border-y border-line bg-bg-2">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-10 gap-y-3 px-4 py-6 text-[13.5px] text-muted sm:px-6">
-          <span className="text-[11px] font-medium tracking-[0.14em] uppercase">Wakes on</span>
-          <span className="flex items-center gap-2"><MessageCircle size={15} /> Your messages</span>
-          <span className="flex items-center gap-2"><Clock size={15} /> Schedules</span>
-          <span className="flex items-center gap-2"><Webhook size={15} /> Webhooks</span>
-          <span className="flex items-center gap-2"><Bot size={15} /> Other bots</span>
-          <span className="flex items-center gap-2"><ShieldCheck size={15} /> Your approvals</span>
-        </div>
+      <section className="mx-auto max-w-5xl px-5 pb-6">
+        <motion.div {...reveal} className="flex flex-wrap items-center justify-center gap-2">
+          <span className="mr-2 text-[13px] font-semibold tracking-[0.06em] text-muted uppercase">Wakes on</span>
+          {[
+            [<MessageCircle size={15} key="a" />, "Your messages", "var(--sys-blue)"],
+            [<Clock size={15} key="b" />, "Schedules", "var(--sys-orange)"],
+            [<Webhook size={15} key="c" />, "Webhooks", "var(--sys-indigo)"],
+            [<Bot size={15} key="d" />, "Other bots", "var(--sys-purple)"],
+            [<ShieldCheck size={15} key="e" />, "Your approvals", "var(--sys-green)"],
+          ].map(([icon, label, tint]) => (
+            <span key={label as string} className="inline-flex items-center gap-2 rounded-full bg-surface py-1.5 pr-4 pl-1.5 text-[15px] font-medium shadow-[0_0_0_0.5px_var(--line)]">
+              <span className="flex h-7 w-7 items-center justify-center rounded-full text-white" style={{ background: tint as string }}>{icon}</span>
+              {label}
+            </span>
+          ))}
+        </motion.div>
       </section>
 
       {/* how it works */}
-      <section id="how" className="mx-auto max-w-6xl px-4 py-24 sm:px-6">
-        <div className="max-w-2xl">
-          <p className="text-[12px] font-medium tracking-[0.14em] text-accent uppercase">How it works</p>
-          <h2 className="mt-3 text-[34px] leading-tight font-semibold tracking-[-0.025em] sm:text-[44px]">Asleep when idle. <span className="text-muted">Relentless when there's work.</span></h2>
-        </div>
-        <div className="mt-12 grid gap-px overflow-hidden rounded-[22px] border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
-          {STEPS.map((s) => (
-            <div key={s.n} className="bg-surface p-6">
+      <section id="how" className="mx-auto max-w-6xl px-5 py-24">
+        <motion.div {...reveal} className="max-w-3xl">
+          <h2 className="text-[40px] leading-[1.05] font-bold tracking-[-0.04em] sm:text-[56px]">
+            Asleep when idle.
+            <br />
+            <span className="text-muted">Relentless when there's work.</span>
+          </h2>
+        </motion.div>
+        <div className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {STEPS.map((s, i) => (
+            <motion.div key={s.n} {...reveal} transition={{ ...reveal.transition, delay: i * 0.06 }} className="squircle rounded-[var(--radius-2xl)] bg-surface p-6 shadow-[0_0_0_0.5px_var(--line),0_20px_50px_-30px_rgb(0_0_0/0.35)]">
               <div className="flex items-center justify-between">
-                <span className="font-mono text-[12px] text-muted">{s.n}</span>
-                <span className="text-accent">{s.icon}</span>
+                <AppIcon from={s.from} to={s.to} size={44}>{s.icon}</AppIcon>
+                <span className="text-[44px] leading-none font-bold tracking-[-0.05em] text-faint">{s.n}</span>
               </div>
-              <h3 className="mt-8 text-[16px] font-semibold">{s.title}</h3>
-              <p className="mt-2 text-[13.5px] leading-relaxed text-muted">{s.body}</p>
-            </div>
+              <h3 className="mt-8 text-[20px] font-bold tracking-[-0.025em]">{s.title}</h3>
+              <p className="mt-2 text-[15px] leading-[1.5] tracking-[-0.01em] text-muted">{s.body}</p>
+            </motion.div>
           ))}
         </div>
       </section>
 
       {/* features */}
-      <section id="features" className="mx-auto max-w-6xl px-4 pb-24 sm:px-6">
+      <section id="features" className="mx-auto max-w-6xl px-5 pb-24">
         <div className="grid gap-4 md:grid-cols-6">
-          <Bento className="md:col-span-4" icon={<Terminal size={18} />} title="Its own computer" body="A persistent Linux machine per account, shared by your bots: terminal, files and browser. It sleeps when idle and wakes on the next task, right where it left off.">
-            <pre className="rounded-xl border border-line bg-bg-2 p-4 font-mono text-[12px] leading-relaxed text-text-2">{`$ git clone github.com/acme/api && cd api
-$ npm test
-  ✓ 214 passed (3.1s)
-$ echo "all green" > /workspace/report.md`}</pre>
-          </Bento>
-          <Bento className="md:col-span-2" icon={<ShieldCheck size={18} />} title="Auto Review" body="An independent model checks every sensitive action: allow, ask you, or deny. Unattended approvals expire in 10 minutes.">
-            <div className="flex gap-2">
-              <span className="chip text-ok"><Check size={12} /> allow</span>
-              <span className="chip text-warn">ask</span>
-              <span className="chip text-err"><X size={12} /> deny</span>
+          <Tile className="md:col-span-4" from="#3a3a3c" to="#1c1c1e" icon={<Terminal size={22} strokeWidth={2.4} />} title="Its own computer" body="A persistent Linux machine per account, shared by your bots: terminal, files and browser. It sleeps when idle and wakes on the next task, right where it left off.">
+            <pre className="rounded-[22px] bg-[#1c1c1e] p-5 font-mono text-[13px] leading-relaxed text-[#ebebf5]">
+              <span className="text-[#30d158]">$</span> git clone github.com/acme/api && cd api{"\n"}
+              <span className="text-[#30d158]">$</span> npm test{"\n"}
+              {"  "}<span className="text-[#30d158]">✓</span> 214 passed <span className="opacity-50">(3.1s)</span>{"\n"}
+              <span className="text-[#30d158]">$</span> echo "all green" &gt; /workspace/report.md
+            </pre>
+          </Tile>
+          <Tile className="md:col-span-2" from="#5be37d" to="#28a745" icon={<ShieldCheck size={22} strokeWidth={2.4} />} title="Auto Review" body="An independent model checks every sensitive action. Unattended approvals expire in 10 minutes.">
+            <div className="flex flex-wrap gap-2 text-[14px] font-semibold">
+              <span className="inline-flex items-center gap-1 rounded-full bg-green/15 px-3 py-1 text-green"><Check size={14} strokeWidth={3} /> Allow</span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-orange/15 px-3 py-1 text-orange">Ask</span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-red/15 px-3 py-1 text-red"><X size={14} strokeWidth={3} /> Deny</span>
             </div>
-          </Bento>
-          <Bento className="md:col-span-2" icon={<Brain size={18} />} title="Memory you can see" body="Core facts in every prompt, long-term notes searched on demand, shared facts for the whole team. Every write shows up, and you can edit any of it.">
-            <div className="space-y-1.5 text-[12px]">
-              <div className="rounded-lg border border-line bg-surface-2 px-2.5 py-1.5">Prefers concise answers <span className="text-muted">· core</span></div>
-              <div className="rounded-lg border border-line bg-surface-2 px-2.5 py-1.5">Staging is on Cloudflare <span className="text-muted">· shared</span></div>
+          </Tile>
+          <Tile className="md:col-span-2" from="#ff6b8b" to="#ff2d55" icon={<Brain size={22} strokeWidth={2.4} />} title="Memory you can see" body="Core facts in every prompt, notes searched on demand, shared facts for the team. Every write shows up, and you can edit any of it.">
+            <div className="grouped bg-surface-2 text-[14px]">
+              <div className="px-4 py-2.5">Prefers concise answers <span className="text-muted">· core</span></div>
+              <div className="px-4 py-2.5">Staging is on Cloudflare <span className="text-muted">· shared</span></div>
             </div>
-          </Bento>
-          <Bento className="md:col-span-2" icon={<Clock size={18} />} title="Routines" body="Schedules in plain cron, in your timezone. Bots can set their own. “Every weekday at 9, brief me.”">
-            <div className="flex flex-wrap gap-1.5 font-mono text-[11.5px]">
-              <span className="chip">0 9 * * 1-5</span>
-              <span className="chip">@daily</span>
-              <span className="chip">*/30 * * * *</span>
+          </Tile>
+          <Tile className="md:col-span-2" from="#ffb340" to="#ff9500" icon={<Clock size={22} strokeWidth={2.4} />} title="Routines" body="Schedules in plain cron, in your timezone. Bots can set their own: “every weekday at 9, brief me.”">
+            <div className="flex flex-wrap gap-1.5 font-mono text-[13px]">
+              <span className="chip h-7 px-3">0 9 * * 1-5</span>
+              <span className="chip h-7 px-3">@daily</span>
+              <span className="chip h-7 px-3">*/30 * * * *</span>
             </div>
-          </Bento>
-          <Bento className="md:col-span-2" icon={<Users size={18} />} title="Teams of bots" body="Named bots with jobs. They message each other, share skills, and work together in group rooms.">
-            <div className="flex -space-x-2">
-              {["🐉", "🦉", "🦖", "🐝", "🦊"].map((e) => (
-                <span key={e} className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-surface bg-surface-3 text-[16px]">{e}</span>
+          </Tile>
+          <Tile className="md:col-span-2" from="#d07cf0" to="#af52de" icon={<Users size={22} strokeWidth={2.4} />} title="Teams of bots" body="Named bots with jobs. They message each other, share skills, and work together in group rooms.">
+            <div className="flex -space-x-2.5">
+              {[["🐉", "#ff9500"], ["🦉", "#af52de"], ["🦖", "#34c759"], ["🐝", "#ffcc00"], ["🦊", "#ff3b30"]].map(([e, c]) => (
+                <span key={e} className="rounded-full ring-4 ring-surface"><Avatar emoji={e} color={c} size={44} /></span>
               ))}
             </div>
-          </Bento>
-          <Bento className="md:col-span-3" icon={<Zap size={18} />} title="Cheapest step first" body="Prompts are kept cache-stable, tools load only when needed, context compacts itself, and sub-agents start fresh. A background wake goes to a small model first and only becomes a full turn when it's worth one." />
-          <Bento className="md:col-span-3" icon={<Repeat size={18} />} title="Durable by default" body="The same run plan runs on Temporal or Cloudflare Workflows. Every model call and tool call is a memoised step, so retries never send a message twice." />
+          </Tile>
+          <Tile className="md:col-span-3" from="#7a78ff" to="#5856d6" icon={<Zap size={22} strokeWidth={2.4} />} title="Cheapest step first" body="Prompts stay cache-stable, tools load only when needed, context compacts itself, and sub-agents start fresh. A background wake goes to a small model first and only becomes a full turn when it's worth one." />
+          <Tile className="md:col-span-3" from="#40a9ff" to="#007aff" icon={<Repeat size={22} strokeWidth={2.4} />} title="Durable by default" body="The same run plan runs on Temporal or Cloudflare Workflows. Every model call and tool call is a memoised step, so retries never send a message twice." />
         </div>
       </section>
 
       {/* surfaces */}
-      <section id="surfaces" className="border-y border-line bg-bg-2">
-        <div className="mx-auto max-w-6xl px-4 py-24 sm:px-6">
-          <div className="max-w-2xl">
-            <p className="text-[12px] font-medium tracking-[0.14em] text-accent uppercase">Surfaces</p>
-            <h2 className="mt-3 text-[34px] leading-tight font-semibold tracking-[-0.025em] sm:text-[44px]">One brain. Four doors.</h2>
-            <p className="mt-4 text-[16px] text-muted">Every surface is a thin client to one central app server. Start a task in approve it from Telegram, watch it finish in your terminal.</p>
-          </div>
+      <section id="surfaces" className="relative isolate overflow-hidden py-24">
+        <div className="pointer-events-none absolute inset-0 -z-10 bg-surface-2" />
+        <div className="mx-auto max-w-6xl px-5">
+          <motion.div {...reveal} className="max-w-2xl">
+            <h2 className="text-[40px] leading-[1.05] font-bold tracking-[-0.04em] sm:text-[56px]">One brain. Four doors.</h2>
+            <p className="mt-4 text-[19px] leading-[1.45] tracking-[-0.02em] text-muted">Every surface is a thin client to one central app server. Start a task in Slack, approve it from Telegram, watch it finish in your terminal.</p>
+          </motion.div>
           <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
-              { icon: <Bot size={18} />, name: "Web", body: "The full app: bots, groups, approvals, memory, routines, and the computer's files." },
-              { icon: <Terminal size={18} />, name: "CLI", body: "drake: an interactive terminal UI, plus scriptable send, approve and routine commands." },
-              { icon: <MessageCircle size={18} />, name: "Telegram", body: "Your own Telegram bot. Switch bots with /use, and approve actions with inline buttons." },
-              { icon: <SlackIcon size={18} />, name: "Slack", body: "Team bots in channels and DMs. Bind a bot to a channel and approve from the thread." },
-            ].map((s) => (
-              <div key={s.name} className="panel p-5">
-                <span className="text-accent">{s.icon}</span>
-                <h3 className="mt-4 font-semibold">{s.name}</h3>
-                <p className="mt-1.5 text-[13.5px] leading-relaxed text-muted">{s.body}</p>
-              </div>
+              { icon: <Globe size={26} strokeWidth={2.2} />, from: "#40a9ff", to: "#007aff", name: "Web", body: "The full app: bots, groups, approvals, memory, routines, and the computer's files." },
+              { icon: <Terminal size={26} strokeWidth={2.2} />, from: "#3a3a3c", to: "#1c1c1e", name: "Terminal", body: "drake: an interactive TUI, plus scriptable send, approve and routine commands." },
+              { icon: <Send size={24} strokeWidth={2.2} />, from: "#5ac8fa", to: "#229ed9", name: "Telegram", body: "Your own Telegram bot. Switch bots with /use, and approve actions with buttons." },
+              { icon: <SlackIcon size={24} />, from: "#7a2a6e", to: "#4a154b", name: "Slack", body: "Team bots in channels and DMs. Bind a bot to a channel, approve in the thread." },
+            ].map((s, i) => (
+              <motion.div key={s.name} {...reveal} transition={{ ...reveal.transition, delay: i * 0.06 }} className="squircle rounded-[var(--radius-2xl)] bg-surface p-6 shadow-[0_0_0_0.5px_var(--line),0_20px_50px_-30px_rgb(0_0_0/0.35)]">
+                <AppIcon from={s.from} to={s.to} size={60}>{s.icon}</AppIcon>
+                <h3 className="mt-5 text-[20px] font-bold tracking-[-0.025em]">{s.name}</h3>
+                <p className="mt-1.5 text-[15px] leading-[1.5] text-muted">{s.body}</p>
+              </motion.div>
             ))}
           </div>
         </div>
       </section>
 
       {/* architecture */}
-      <section id="architecture" className="mx-auto max-w-6xl px-4 py-24 sm:px-6">
-        <div className="grid items-center gap-12 lg:grid-cols-[1fr_1.2fr]">
-          <div>
-            <p className="text-[12px] font-medium tracking-[0.14em] text-accent uppercase">Architecture</p>
-            <h2 className="mt-3 text-[34px] leading-tight font-semibold tracking-[-0.025em] sm:text-[44px]">Thin clients. <span className="text-muted">A thick, durable server.</span></h2>
-            <ul className="mt-6 space-y-3 text-[14.5px] text-text-2">
+      <section id="architecture" className="mx-auto max-w-6xl px-5 py-24">
+        <div className="grid items-center gap-12 lg:grid-cols-[1fr_1.15fr]">
+          <motion.div {...reveal}>
+            <h2 className="text-[40px] leading-[1.05] font-bold tracking-[-0.04em] sm:text-[52px]">
+              Thin clients.
+              <br />
+              <span className="text-muted">A thick, durable server.</span>
+            </h2>
+            <ul className="mt-8 space-y-3.5 text-[17px] tracking-[-0.015em] text-text-2">
               {[
                 "One Durable Object per bot holds its transcript, inbox, runs, memory and routines",
-                "Runs execute on Cloudflare Workflows or Temporal (hosted on Cloudflare Containers)",
+                "Runs execute on Cloudflare Workflows or Temporal",
                 "Per-account computer on Cloudflare Containers, snapshotted to sleep",
                 "Inference through OpenRouter: pick any model per bot",
                 "D1 for accounts, skills and connectors · R2 for files",
               ].map((t) => (
-                <li key={t} className="flex gap-2.5"><Check size={16} className="mt-0.5 shrink-0 text-accent" /> {t}</li>
+                <li key={t} className="flex gap-3">
+                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue text-white"><Check size={14} strokeWidth={3} /></span> {t}
+                </li>
               ))}
             </ul>
-          </div>
-          <div className="panel p-5 font-mono text-[11.5px] sm:p-7">
-            <div className="grid grid-cols-4 gap-2 text-center">
+          </motion.div>
+          <motion.div {...reveal} className="squircle rounded-[var(--radius-2xl)] bg-surface p-5 text-[13px] shadow-[0_0_0_0.5px_var(--line),0_20px_50px_-30px_rgb(0_0_0/0.35)] sm:p-7">
+            <div className="grid grid-cols-4 gap-2 text-center font-semibold">
               {["Web", "CLI", "Telegram", "Slack"].map((s) => (
-                <div key={s} className="rounded-lg border border-line bg-surface-2 py-2 text-text-2">{s}</div>
+                <div key={s} className="rounded-full bg-surface-2 py-2">{s}</div>
               ))}
             </div>
-            <div className="my-2 text-center text-muted">↓ one tool: send message ↓</div>
-            <div className="rounded-xl border border-line-2 bg-surface-2 p-3 text-center">
-              <div className="font-semibold text-text">App server · Worker</div>
-              <div className="mt-1 text-muted">auth · REST · realtime hub · connectors</div>
+            <div className="my-2.5 text-center text-[12px] text-muted">↓ one tool: send message ↓</div>
+            <div className="rounded-[22px] bg-surface-2 p-4 text-center">
+              <div className="text-[15px] font-bold">App server · Worker</div>
+              <div className="mt-0.5 text-muted">auth · REST · realtime hub · connectors</div>
             </div>
-            <div className="my-2 text-center text-muted">↓</div>
+            <div className="my-2.5 text-center text-muted">↓</div>
             <div className="grid grid-cols-2 gap-2">
-              <div className="rounded-xl border p-3" style={{ borderColor: "color-mix(in oklab, var(--accent) 40%, var(--line))", background: "var(--accent-soft)" }}>
-                <div className="font-semibold text-text">BotAgent DO</div>
-                <div className="mt-1 text-muted">router · inbox · memory · routines</div>
+              <div className="rounded-[22px] bg-gradient-to-b from-[#40a9ff] to-[#007aff] p-4 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.35)]">
+                <div className="text-[15px] font-bold">BotAgent DO</div>
+                <div className="mt-0.5 opacity-80">router · inbox · memory · routines</div>
               </div>
-              <div className="rounded-xl border border-line bg-surface-2 p-3">
-                <div className="font-semibold text-text">Run engine</div>
-                <div className="mt-1 text-muted">Workflows | Temporal</div>
+              <div className="rounded-[22px] bg-surface-2 p-4">
+                <div className="text-[15px] font-bold">Run engine</div>
+                <div className="mt-0.5 text-muted">Workflows | Temporal</div>
               </div>
             </div>
-            <div className="my-2 text-center text-muted">↓ harness: model ⇄ tools · Auto Review ↓</div>
-            <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="rounded-lg border border-line bg-surface-2 py-2">Computer</div>
-              <div className="rounded-lg border border-line bg-surface-2 py-2">OpenRouter</div>
-              <div className="rounded-lg border border-line bg-surface-2 py-2">D1 · R2</div>
+            <div className="my-2.5 text-center text-[12px] text-muted">↓ harness: model ⇄ tools · Auto Review ↓</div>
+            <div className="grid grid-cols-3 gap-2 text-center font-semibold">
+              {["Computer", "OpenRouter", "D1 · R2"].map((s) => (
+                <div key={s} className="rounded-full bg-surface-2 py-2">{s}</div>
+              ))}
             </div>
-          </div>
+          </motion.div>
         </div>
       </section>
 
-      {/* CTA */}
-      <section className="mx-auto max-w-6xl px-4 pb-24 sm:px-6">
-        <div className="relative overflow-hidden rounded-[28px] border border-line bg-surface px-6 py-16 text-center sm:px-12">
-          <div className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(60% 80% at 50% 120%, var(--accent-soft), transparent 70%)" }} />
-          <h2 className="relative text-[34px] leading-tight font-semibold tracking-[-0.025em] sm:text-[48px]">Give it a job. <span className="font-serif font-normal text-accent italic">Close the laptop.</span></h2>
-          <p className="relative mx-auto mt-4 max-w-xl text-[16px] text-muted">Your first bot, Primary, is ready the moment you sign up.</p>
-          <div className="relative mt-8 flex flex-wrap justify-center gap-3">
-            <Link to={authed ? "/app" : "/signup"} className="btn btn-primary h-11 rounded-full px-6 text-[15px]">Get started <ArrowRight size={16} /></Link>
-            <InstallPill />
+      {/* CTA on clear glass */}
+      <section className="mx-auto max-w-6xl px-5 pb-24">
+        <motion.div {...reveal} className="relative isolate overflow-hidden rounded-[44px] px-6 py-20 text-center sm:px-12">
+          <div className="absolute inset-0 -z-20 bg-gradient-to-br from-[#ff9500] via-[#ff2d55] to-[#5856d6]" />
+          <motion.div animate={{ rotate: 360 }} transition={{ duration: 60, repeat: Infinity, ease: "linear" }} className="absolute top-1/2 left-1/2 -z-10 h-[900px] w-[900px] -translate-x-1/2 -translate-y-1/2 bg-[conic-gradient(from_0deg,transparent,rgb(255_255_255/0.25),transparent_30%)]" />
+          <div className="mx-auto max-w-2xl">
+            <h2 className="text-[40px] leading-[1.05] font-bold tracking-[-0.04em] text-white sm:text-[60px]">
+              Give it a job. <span className="font-serif font-normal italic">Close the laptop.</span>
+            </h2>
+            <p className="mx-auto mt-4 max-w-xl text-[19px] text-white/85">Your first bot, Primary, is ready the moment you sign up.</p>
+            <div className="mt-9 flex flex-wrap justify-center gap-3">
+              <Link to={authed ? "/app" : "/signup"}>
+                <LiquidButton shimmer className="h-12 bg-white px-7 text-[17px] text-black shadow-[0_10px_30px_-10px_rgb(0_0_0/0.5)]">
+                  Get started <ArrowRight size={18} strokeWidth={2.6} />
+                </LiquidButton>
+              </Link>
+              <InstallPill light />
+            </div>
           </div>
-        </div>
+        </motion.div>
       </section>
 
       <footer className="border-t border-line">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4 px-4 py-8 text-[13px] text-muted sm:px-6">
-          <span className="flex items-center gap-2"><Logo size={18} /> Drake</span>
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4 px-5 py-8 text-[14px] text-muted">
+          <span className="flex items-center gap-2 font-semibold text-text"><Logo size={22} /> Drake</span>
           <span>Always-on agents.</span>
           <span className="ml-auto flex items-center gap-5">
             <a href="#architecture" className="hover:text-text">Architecture</a>
             <Link to="/login" className="hover:text-text">Log in</Link>
-            <a href="https://github.com/husam-07/drake" className="flex items-center gap-1.5 hover:text-text"><GithubIcon size={14} /> Source</a>
+            <a href="https://github.com/husam-07/drake" className="flex items-center gap-1.5 hover:text-text"><GithubIcon size={15} /> Source</a>
           </span>
         </div>
       </footer>

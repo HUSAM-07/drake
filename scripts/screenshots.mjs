@@ -54,6 +54,16 @@ async function shoot(name, url, { width = 1440, height = 900, full = false, them
   await page.goto(BASE + url, { waitUntil: "networkidle" });
   await page.waitForTimeout(900);
   if (before) await before(page);
+  if (full) {
+    // Scroll through so scroll-triggered reveals play before a full-page capture.
+    const h = await page.evaluate(() => document.body.scrollHeight);
+    for (let y = 0; y < h; y += 500) {
+      await page.evaluate((yy) => window.scrollTo(0, yy), y);
+      await page.waitForTimeout(120);
+    }
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(600);
+  }
   await page.screenshot({ path: path.join(out, `${name}.png`), fullPage: full });
   await ctx.close();
   console.log("  ✓", name);
@@ -69,14 +79,14 @@ await shoot("app-approval", `/app/bot/${engineer.id}`);
 await shoot("app-panel-memory", `/app/bot/${primary.id}`, {
   before: async (p) => {
     await p.getByLabel("Bot details").click();
-    await p.getByRole("button", { name: "Memory", exact: true }).click();
+    await p.getByRole("tab", { name: "Memory", exact: true }).click();
     await p.waitForTimeout(500);
   },
 });
 await shoot("app-panel-routines", `/app/bot/${primary.id}`, {
   before: async (p) => {
     await p.getByLabel("Bot details").click();
-    await p.getByRole("button", { name: "Routines", exact: true }).click();
+    await p.getByRole("tab", { name: "Routines", exact: true }).click();
     await p.waitForTimeout(500);
   },
 });

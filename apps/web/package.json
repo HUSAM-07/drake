@@ -14,7 +14,9 @@
     "@drake/core": "workspace:*",
     "lucide-react": "1.58.0",
     "marked": "18.1.1",
+    "motion": "14.3.0",
     "react": "19.3.1",
+    "react-aria-components": "1.22.1",
     "react-dom": "19.3.1",
     "react-router-dom": "7.18.4"
   },

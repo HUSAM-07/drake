@@ -6,7 +6,7 @@ import { Client, configPath, DrakeError, loadConfig, saveConfig } from "./client
 const c = {
   dim: (s: string) => `\x1b[2m${s}\x1b[22m`,
   bold: (s: string) => `\x1b[1m${s}\x1b[22m`,
-  orange: (s: string) => `\x1b[38;2;255;106;26m${s}\x1b[39m`,
+  orange: (s: string) => `\x1b[38;2;255;149;0m${s}\x1b[39m`,
   green: (s: string) => `\x1b[32m${s}\x1b[39m`,
   red: (s: string) => `\x1b[31m${s}\x1b[39m`,
   yellow: (s: string) => `\x1b[33m${s}\x1b[39m`,

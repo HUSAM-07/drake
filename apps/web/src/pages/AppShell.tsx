@@ -1,4 +1,5 @@
 import { Menu } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { BotPanel } from "../components/BotPanel";
@@ -17,11 +18,20 @@ function BotRoute({ panelOpen, setPanelOpen }: { panelOpen: boolean; setPanelOpe
   return (
     <>
       <ChatView bot={bot} panelOpen={panelOpen} onTogglePanel={() => setPanelOpen(!panelOpen)} />
-      {panelOpen && (
-        <div className="fixed inset-y-0 right-0 z-30 w-full max-w-[380px] shadow-panel lg:static lg:z-auto lg:w-[360px] lg:shadow-none">
-          <BotPanel bot={bot} onClose={() => setPanelOpen(false)} />
-        </div>
-      )}
+      <AnimatePresence>
+        {panelOpen && (
+          <motion.div
+            key="panel"
+            initial={{ opacity: 0, x: 24, scale: 0.98 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: 24, scale: 0.98 }}
+            transition={{ type: "spring", stiffness: 380, damping: 34 }}
+            className="fixed inset-y-0 right-0 z-30 w-full max-w-[400px] p-2.5 lg:static lg:z-auto lg:w-[380px] lg:pl-0"
+          >
+            <BotPanel bot={bot} onClose={() => setPanelOpen(false)} />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </>
   );
 }
@@ -84,22 +94,22 @@ export function AppShell() {
 
   if (!ready) {
     return (
-      <div className="flex h-full items-center justify-center">
+      <div className="wallpaper flex h-full items-center justify-center">
         <Thinking label="Waking your bots" />
       </div>
     );
   }
 
   return (
-    <div className="flex h-full overflow-hidden">
-      <div className={`fixed inset-y-0 left-0 z-40 w-[284px] border-r border-line transition-transform md:static md:translate-x-0 ${drawer ? "translate-x-0" : "-translate-x-full"}`}>
+    <div className="wallpaper flex h-full overflow-hidden">
+      <div className={`fixed inset-y-0 left-0 z-40 w-[312px] p-2.5 transition-transform duration-500 ease-[var(--ease-spring)] md:static md:translate-x-0 md:pr-0 ${drawer ? "translate-x-0" : "-translate-x-[105%]"}`}>
         <Sidebar onNew={() => setNewBot(true)} onNewGroup={() => setNewGroup(true)} onSearch={() => setPalette(true)} onLogout={logout} onNavigate={() => setDrawer(false)} />
       </div>
-      {drawer && <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setDrawer(false)} />}
-      <button className="btn btn-ghost fixed top-3 left-3 z-20 h-8 w-8 p-0 md:hidden" onClick={() => setDrawer(true)} aria-label="Open sidebar">
-        <Menu size={18} />
+      {drawer && <div className="fixed inset-0 z-30 bg-black/25 backdrop-blur-[2px] md:hidden" onClick={() => setDrawer(false)} />}
+      <button className="btn btn-glass btn-icon fixed top-3 left-3 z-30 h-11 w-11 md:hidden" onClick={() => setDrawer(true)} aria-label="Open sidebar">
+        <Menu size={19} />
       </button>
-      <main className="relative flex min-w-0 flex-1">
+      <main className="relative flex min-w-0 flex-1 bg-[color-mix(in_oklab,var(--bg-2)_55%,transparent)]">
         <Routes>
           <Route index element={<Home />} />
           <Route path="bot/:id" element={<BotRoute panelOpen={panelOpen} setPanelOpen={setPanelOpen} />} />

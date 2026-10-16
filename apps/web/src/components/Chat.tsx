@@ -1,4 +1,27 @@
-import { ArrowUp, Bell, Bot as BotIcon, Check, ChevronRight, Clock, PanelRight, Send, Square, Webhook, Wrench, X } from "lucide-react";
+import {
+  ArrowUp,
+  Bell,
+  Bot as BotIcon,
+  Brain,
+  CalendarClock,
+  Check,
+  ChevronRight,
+  Clock,
+  FileText,
+  FolderOpen,
+  Globe,
+  PanelRight,
+  Search,
+  Send,
+  Sparkles,
+  Square,
+  Terminal,
+  Users,
+  Webhook,
+  Wrench,
+  X,
+} from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Approval, BotSummary, ToolCall } from "@drake/core";
 import type { Entry } from "../lib/api";
@@ -16,25 +39,26 @@ function args(c: ToolCall): Record<string, any> {
   }
 }
 
-const TOOL_LABEL: Record<string, string> = {
-  shell: "Ran a command",
-  read_file: "Read a file",
-  write_file: "Wrote a file",
-  list_files: "Listed files",
-  web_fetch: "Read a web page",
-  browser: "Used the browser",
-  http_request: "Called an API",
-  memory_search: "Searched memory",
-  memory_write: "Saved to memory",
-  tool_search: "Found tools",
-  spawn_subagent: "Delegated to a sub-agent",
-  send_to_bot: "Messaged a teammate",
-  create_routine: "Scheduled a routine",
-  list_routines: "Checked routines",
-  delete_routine: "Removed a routine",
-  save_skill: "Saved a skill",
-  load_skill: "Loaded a skill",
+const TOOL: Record<string, { label: string; verb: string; icon: ReactNode; tint: string }> = {
+  shell: { label: "Ran a command", verb: "run a command", icon: <Terminal size={13} strokeWidth={2.6} />, tint: "var(--sys-gray)" },
+  read_file: { label: "Read a file", verb: "read a file", icon: <FileText size={13} />, tint: "var(--sys-teal)" },
+  write_file: { label: "Wrote a file", verb: "write a file", icon: <FileText size={13} />, tint: "var(--sys-teal)" },
+  list_files: { label: "Listed files", verb: "list files", icon: <FolderOpen size={13} />, tint: "var(--sys-teal)" },
+  web_fetch: { label: "Read a web page", verb: "read a web page", icon: <Globe size={13} />, tint: "var(--sys-blue)" },
+  browser: { label: "Used the browser", verb: "use the browser", icon: <Globe size={13} />, tint: "var(--sys-blue)" },
+  http_request: { label: "Called an API", verb: "call an API", icon: <Globe size={13} />, tint: "var(--sys-blue)" },
+  memory_search: { label: "Searched memory", verb: "search memory", icon: <Brain size={13} />, tint: "var(--sys-pink)" },
+  memory_write: { label: "Saved to memory", verb: "save to memory", icon: <Brain size={13} />, tint: "var(--sys-pink)" },
+  tool_search: { label: "Found tools", verb: "find tools", icon: <Search size={13} />, tint: "var(--sys-indigo)" },
+  spawn_subagent: { label: "Delegated to a sub-agent", verb: "delegate to a sub-agent", icon: <Users size={13} />, tint: "var(--sys-purple)" },
+  send_to_bot: { label: "Messaged a teammate", verb: "message a teammate", icon: <BotIcon size={13} />, tint: "var(--sys-purple)" },
+  create_routine: { label: "Scheduled a routine", verb: "schedule a routine", icon: <CalendarClock size={13} />, tint: "var(--sys-orange)" },
+  list_routines: { label: "Checked routines", verb: "check routines", icon: <CalendarClock size={13} />, tint: "var(--sys-orange)" },
+  delete_routine: { label: "Removed a routine", verb: "remove a routine", icon: <CalendarClock size={13} />, tint: "var(--sys-orange)" },
+  save_skill: { label: "Saved a skill", verb: "save a skill", icon: <Sparkles size={13} />, tint: "var(--sys-yellow)" },
+  load_skill: { label: "Loaded a skill", verb: "load a skill", icon: <Sparkles size={13} />, tint: "var(--sys-yellow)" },
 };
+const toolMeta = (name: string) => TOOL[name] ?? { label: name, verb: `use ${name}`, icon: <Wrench size={13} />, tint: "var(--sys-gray)" };
 
 function toolSummary(c: ToolCall): string {
   const a = args(c);
@@ -65,36 +89,43 @@ function toolSummary(c: ToolCall): string {
   }
 }
 
-const WAKE_ICON: Record<string, ReactNode> = {
-  routine: <Clock size={13} />,
-  webhook: <Webhook size={13} />,
-  bot_message: <BotIcon size={13} />,
-  heartbeat: <Bell size={13} />,
+const WAKE: Record<string, { icon: ReactNode; label: (e: Entry) => string; tint: string }> = {
+  routine: { icon: <Clock size={12} strokeWidth={2.5} />, label: () => "Routine fired", tint: "var(--sys-orange)" },
+  webhook: { icon: <Webhook size={12} strokeWidth={2.5} />, label: () => "Webhook received", tint: "var(--sys-indigo)" },
+  bot_message: { icon: <BotIcon size={12} strokeWidth={2.5} />, label: (e) => `Message from @${e.author}`, tint: "var(--sys-purple)" },
+  heartbeat: { icon: <Bell size={12} strokeWidth={2.5} />, label: () => "Heartbeat", tint: "var(--sys-gray)" },
 };
 
 const SURFACE_LABEL: Record<string, string> = { telegram: "Telegram", slack: "Slack", cli: "Terminal", api: "API" };
 
+const spring = { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.8 };
+
 // ---------------------------------------------------------------- pieces
 
-function ToolChip({ call, result, approval }: { call: ToolCall; result?: Entry; approval?: Approval }) {
+function ToolChip({ call, result }: { call: ToolCall; result?: Entry }) {
   const [open, setOpen] = useState(false);
-  const pending = !result && !approval;
+  const meta = toolMeta(call.function.name);
+  const pending = !result;
   return (
-    <div className="rise">
-      <button onClick={() => setOpen((v) => !v)} className="group flex max-w-full items-center gap-2 rounded-lg py-1 pr-2 text-left text-[12.5px] text-muted hover:text-text-2">
-        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-line bg-surface-2">
-          {pending ? <span className="spin block h-2.5 w-2.5 rounded-full border border-muted border-t-transparent" /> : <Wrench size={11} />}
+    <div>
+      <button onClick={() => setOpen((v) => !v)} className="group inline-flex max-w-full items-center gap-2 rounded-full bg-surface-2 py-1 pr-2.5 pl-1 text-left text-[13px] transition-colors hover:bg-surface-3">
+        <span className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-white" style={{ background: meta.tint }}>
+          {pending ? <span className="spin block h-2.5 w-2.5 rounded-full border-[1.5px] border-white border-t-transparent" /> : meta.icon}
         </span>
-        <span className="shrink-0 font-medium text-text-2">{TOOL_LABEL[call.function.name] ?? call.function.name}</span>
-        <span className="truncate font-mono text-[11.5px]">{toolSummary(call)}</span>
-        <ChevronRight size={13} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
+        <span className="shrink-0 font-medium tracking-[-0.015em]">{meta.label}</span>
+        <span className="truncate font-mono text-[12px] text-muted">{toolSummary(call)}</span>
+        <ChevronRight size={14} className={`shrink-0 text-faint transition-transform duration-300 ${open ? "rotate-90" : ""}`} />
       </button>
-      {open && (
-        <div className="mt-1 mb-2 ml-7 space-y-2">
-          <pre className="max-h-48 overflow-auto rounded-lg border border-line bg-bg-2 p-2.5 font-mono text-[11.5px] whitespace-pre-wrap text-text-2">{JSON.stringify(args(call), null, 2)}</pre>
-          {result && <pre className="max-h-64 overflow-auto rounded-lg border border-line bg-bg-2 p-2.5 font-mono text-[11.5px] whitespace-pre-wrap text-muted">{result.text}</pre>}
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
+            <div className="grouped mt-2 mb-1 ml-1">
+              <pre className="max-h-48 overflow-auto p-3 font-mono text-[12px] whitespace-pre-wrap text-text-2">{JSON.stringify(args(call), null, 2)}</pre>
+              {result && <pre className="max-h-64 overflow-auto p-3 font-mono text-[12px] whitespace-pre-wrap text-muted">{result.text}</pre>}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -111,33 +142,43 @@ export function ApprovalCard({ approval, compact }: { approval: Approval; compac
       setBusy(null);
     }
   };
+  const meta = toolMeta(approval.tool);
   return (
-    <div className="rise overflow-hidden rounded-2xl border" style={{ borderColor: "color-mix(in oklab, var(--warn) 35%, var(--line))", background: "color-mix(in oklab, var(--warn) 5%, var(--surface))" }}>
-      <div className="flex items-start gap-3 p-4">
-        {!compact && bot && <Avatar emoji={bot.emoji} color={bot.color} size={30} />}
+    <motion.div layout initial={{ opacity: 0, scale: 0.97, y: 6 }} animate={{ opacity: 1, scale: 1, y: 0 }} transition={spring} className="squircle overflow-hidden rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line-2),0_10px_30px_-14px_rgb(0_0_0/0.25)]">
+      <div className="flex items-start gap-3 p-4 pb-3">
+        {compact || !bot ? (
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-orange text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.35)]">
+            <Bell size={17} strokeWidth={2.4} />
+          </span>
+        ) : (
+          <Avatar emoji={bot.emoji} color={bot.color} size={36} />
+        )}
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-x-2 text-[13.5px]">
-            <span className="font-semibold">{compact ? "Approval needed" : `${bot?.name ?? "A bot"} wants to ${TOOL_LABEL[approval.tool]?.toLowerCase().replace(/^ran/, "run").replace(/^wrote/, "write").replace(/^used/, "use").replace(/^called/, "call") ?? `use ${approval.tool}`}`}</span>
-            <span className="chip font-mono">{approval.tool}</span>
-            {approval.unattended && <span className="text-[11.5px] text-muted">expires in {Math.ceil(remaining / 60000)}m</span>}
+          <div className="text-[16px] leading-tight font-semibold tracking-[-0.02em]">{compact ? `Allow ${bot?.name ?? "this bot"} to ${meta.verb}?` : `${bot?.name ?? "A bot"} wants to ${meta.verb}`}</div>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[13px] text-muted">
+            <span className="chip h-5 font-mono text-[11px]">{approval.tool}</span>
+            {approval.unattended && <span>Expires in {Math.ceil(remaining / 60000)} min</span>}
           </div>
-          <pre className="mt-2 max-h-40 overflow-auto rounded-lg border border-line bg-bg-2 p-2.5 font-mono text-[11.5px] whitespace-pre-wrap text-text-2">
+          <pre className="mt-3 max-h-40 overflow-auto rounded-[12px] bg-surface-2 p-3 font-mono text-[12.5px] whitespace-pre-wrap">
             {approval.tool === "shell" ? String(approval.args.command) : JSON.stringify(approval.args, null, 2)}
           </pre>
-          <p className="mt-2 text-[12.5px] text-muted">
-            <span className="font-medium text-text-2">Auto Review:</span> {approval.reason}
+          <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-muted">
+            <Sparkles size={13} className="mt-0.5 shrink-0 text-indigo" />
+            <span>
+              <span className="font-semibold text-text-2">Auto Review</span> · {approval.reason}
+            </span>
           </p>
         </div>
       </div>
-      <div className="flex justify-end gap-2 border-t border-line px-4 py-2.5">
-        <button className="btn btn-ghost h-8" disabled={!!busy} onClick={() => decide("reject")}>
-          <X size={14} /> Reject
+      <div className="grid grid-cols-2 gap-2 px-4 pb-4">
+        <button className="btn btn-outline h-10" disabled={!!busy} onClick={() => decide("reject")}>
+          <X size={16} strokeWidth={2.5} /> Don't Allow
         </button>
-        <button className="btn btn-primary h-8" disabled={!!busy} onClick={() => decide("approve")}>
-          <Check size={14} /> {busy === "approve" ? "Approving…" : "Approve"}
+        <button className="btn btn-primary h-10" disabled={!!busy} onClick={() => decide("approve")}>
+          <Check size={16} strokeWidth={2.5} /> {busy === "approve" ? "Allowing…" : "Allow"}
         </button>
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -145,26 +186,36 @@ function BotHeader({ bot, onTogglePanel, panelOpen }: { bot: BotSummary; onToggl
   const run = useStore((s) => s.runs[bot.id]);
   const active = run && ["queued", "running", "waiting_approval"].includes(run.status);
   return (
-    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-4 pl-14 md:pl-5">
-      <Avatar emoji={bot.emoji} color={bot.color} size={30} />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <h1 className="truncate text-[15px] font-semibold tracking-tight">{bot.name}</h1>
-          <span className="hidden text-[12px] text-muted sm:inline">@{bot.handle}</span>
-        </div>
-        <div className="flex items-center gap-1.5 text-[11.5px] text-muted">
-          <span className="h-1.5 w-1.5 rounded-full" style={{ background: statusColor(bot.status) }} />
-          {statusLabel(bot.status)}
-          {run?.usage?.cost ? <span className="hidden sm:inline">· last run ${run.usage.cost.toFixed(4)}</span> : null}
+    <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start gap-2 p-3 pl-14 md:pl-4">
+      <div className="glass lens pointer-events-auto flex min-w-0 items-center gap-2.5 rounded-full py-1.5 pr-4 pl-1.5">
+        <Avatar emoji={bot.emoji} color={bot.color} size={32} />
+        <div className="relative min-w-0">
+          <h1 className="truncate text-[15px] leading-tight font-semibold tracking-[-0.02em]">{bot.name}</h1>
+          <div className="flex items-center gap-1.5 text-[12px] leading-tight text-muted">
+            <span className={`h-1.5 w-1.5 rounded-full ${bot.status === "working" ? "orb-pulse" : ""}`} style={{ background: statusColor(bot.status), color: statusColor(bot.status) }} />
+            {statusLabel(bot.status)}
+            {run?.usage?.cost ? <span className="hidden sm:inline">· ${run.usage.cost.toFixed(4)}</span> : null}
+          </div>
         </div>
       </div>
-      {active && (
-        <button className="btn btn-ghost h-8 text-[12.5px]" onClick={() => api.cancelRun(bot.id, run.id)} title="Stop the current run">
-          <Square size={12} /> Stop
-        </button>
-      )}
-      <button className={`btn h-8 w-8 p-0 ${panelOpen ? "btn-outline" : "btn-ghost"}`} onClick={onTogglePanel} aria-label="Bot details" title="Bot details">
-        <PanelRight size={16} />
+      <div className="flex-1" />
+      <AnimatePresence>
+        {active && (
+          <motion.button
+            initial={{ opacity: 0, scale: 0.7 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.7 }}
+            transition={spring}
+            className="btn btn-glass pointer-events-auto h-11 px-4 text-[14px]"
+            onClick={() => api.cancelRun(bot.id, run.id)}
+            title="Stop the current run"
+          >
+            <Square size={12} fill="currentColor" /> Stop
+          </motion.button>
+        )}
+      </AnimatePresence>
+      <button className={`btn btn-glass btn-icon pointer-events-auto h-11 w-11 ${panelOpen ? "text-blue" : ""}`} onClick={onTogglePanel} aria-label="Bot details" title="Bot details">
+        <PanelRight size={18} />
       </button>
     </header>
   );
@@ -177,7 +228,7 @@ type Row =
   | { kind: "wake"; entry: Entry }
   | { kind: "assistant"; entry: Entry; bot: BotSummary }
   | { kind: "send"; entry: Entry; text: string; bot: BotSummary }
-  | { kind: "tools"; calls: { call: ToolCall; result?: Entry; approval?: Approval }[] }
+  | { kind: "tools"; key: string; calls: { call: ToolCall; result?: Entry; approval?: Approval }[] }
   | { kind: "note"; entry: Entry };
 
 function buildRows(entries: Entry[], bot: BotSummary, approvals: Approval[]): Row[] {
@@ -197,7 +248,7 @@ function buildRows(entries: Entry[], bot: BotSummary, approvals: Approval[]): Ro
         const last = rows[rows.length - 1];
         const items = calls.map((c) => ({ call: c, result: results.get(c.id), approval: approvals.find((a) => a.toolCallId === c.id) }));
         if (last?.kind === "tools") last.calls.push(...items);
-        else rows.push({ kind: "tools", calls: items });
+        else rows.push({ kind: "tools", key: e.id, calls: items });
       }
       for (const c of e.toolCalls ?? []) if (c.function.name === "send_to_user") rows.push({ kind: "send", entry: e, text: String(args(c).text ?? ""), bot });
     } else if (e.kind === "system_note") rows.push({ kind: "note", entry: e });
@@ -205,67 +256,88 @@ function buildRows(entries: Entry[], bot: BotSummary, approvals: Approval[]): Ro
   return rows;
 }
 
+const rowKey = (r: Row) => (r.kind === "tools" ? r.key : r.kind === "send" ? `${r.entry.id}-send` : r.entry.id);
+
 function RowView({ row }: { row: Row }) {
   switch (row.kind) {
     case "user":
       return (
-        <div className="rise flex justify-end">
-          <div className="max-w-[min(85%,640px)]">
-            <div className="rounded-[18px] rounded-br-md bg-surface-3 px-4 py-2.5 text-[14.5px] leading-relaxed whitespace-pre-wrap">{row.entry.text}</div>
-            <div className="mt-1 pr-1 text-right text-[10.5px] text-muted">
+        <div className="flex justify-end">
+          <div className="flex max-w-[min(82%,600px)] flex-col items-end">
+            <div className="bubble-me px-4 py-2.5 text-[16px] leading-[1.38] tracking-[-0.018em] whitespace-pre-wrap">{row.entry.text}</div>
+            <div className="mt-1 pr-2 text-[11px] font-medium text-muted">
               {row.entry.surface && SURFACE_LABEL[row.entry.surface] ? `via ${SURFACE_LABEL[row.entry.surface]} · ` : ""}
               {clock(row.entry.createdAt)}
             </div>
           </div>
         </div>
       );
-    case "wake":
+    case "wake": {
+      const w = WAKE[row.entry.wake!.kind] ?? WAKE.heartbeat;
       return (
-        <div className="rise flex items-center gap-2 text-[12px] text-muted">
-          <span className="flex h-5 w-5 items-center justify-center rounded-md border border-line bg-surface-2">{WAKE_ICON[row.entry.wake!.kind] ?? <Bell size={12} />}</span>
-          <span className="font-medium text-text-2">
-            {row.entry.wake!.kind === "routine" ? "Routine fired" : row.entry.wake!.kind === "webhook" ? "Webhook received" : row.entry.wake!.kind === "bot_message" ? `Message from @${row.entry.author}` : "Heartbeat"}
-          </span>
-          <span className="truncate">{row.entry.text.replace(/^Routine "[^"]+" fired\.\s*/, "").split("\n")[0]}</span>
-          <span className="ml-auto shrink-0">{clock(row.entry.createdAt)}</span>
+        <div className="flex justify-center">
+          <div className="inline-flex max-w-full items-center gap-2 rounded-full bg-surface-2 py-1 pr-3 pl-1 text-[12.5px]">
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white" style={{ background: w.tint }}>
+              {w.icon}
+            </span>
+            <span className="shrink-0 font-semibold">{w.label(row.entry)}</span>
+            <span className="truncate text-muted">{row.entry.text.replace(/^Routine "[^"]+" fired\.\s*/, "").split("\n")[0]}</span>
+            <span className="shrink-0 text-faint">{clock(row.entry.createdAt)}</span>
+          </div>
         </div>
       );
+    }
     case "assistant":
     case "send":
       return (
-        <div className="rise flex gap-3">
-          <Avatar emoji={row.bot.emoji} color={row.bot.color} size={28} />
+        <div className="flex gap-3">
+          <Avatar emoji={row.bot.emoji} color={row.bot.color} size={30} />
           <div className="min-w-0 flex-1 pt-0.5">
-            <div className="mb-1 flex items-center gap-2 text-[12px]">
-              <span className="font-semibold text-text">{row.bot.name}</span>
+            <div className="mb-1 flex items-center gap-2 text-[13px]">
+              <span className="font-semibold tracking-[-0.015em]">{row.bot.name}</span>
               {row.kind === "send" && (
-                <span className="chip h-5 gap-1 border-transparent text-[10.5px]" style={{ background: "var(--accent-soft)", color: "var(--accent)" }}>
-                  <Send size={10} /> sent to you
+                <span className="inline-flex h-5 items-center gap-1 rounded-full bg-accent-soft px-2 text-[11px] font-semibold text-blue">
+                  <Send size={10} strokeWidth={2.6} /> Sent to you
                 </span>
               )}
-              <span className="text-muted">{clock(row.entry.createdAt)}</span>
+              <span className="text-[12px] text-faint">{clock(row.entry.createdAt)}</span>
             </div>
-            <Markdown text={row.kind === "send" ? row.text : row.entry.text} className={row.kind === "assistant" && !row.entry.visible ? "text-text-2 opacity-70" : ""} />
+            {row.kind === "send" ? (
+              <div className="bubble-them inline-block max-w-full px-4 py-2.5">
+                <Markdown text={row.text} />
+              </div>
+            ) : (
+              <Markdown text={row.entry.text} className={!row.entry.visible ? "opacity-60" : ""} />
+            )}
           </div>
         </div>
       );
     case "tools":
       return (
-        <div className="space-y-0.5 pl-10">
+        <div className="space-y-1.5 pl-[42px]">
           {row.calls.map((c) => (
             <div key={c.call.id}>
-              <ToolChip call={c.call} result={c.result} approval={c.approval} />
-              {c.approval && <div className="my-2"><ApprovalCard approval={c.approval} compact /></div>}
+              <ToolChip call={c.call} result={c.result} />
+              {c.approval && (
+                <div className="my-3 max-w-[560px]">
+                  <ApprovalCard approval={c.approval} compact />
+                </div>
+              )}
             </div>
           ))}
         </div>
       );
     case "note":
-      return <div className="rise mx-auto max-w-md rounded-xl border border-line bg-surface-2 px-3 py-2 text-center text-[12.5px] text-muted">{row.entry.text}</div>;
+      return <div className="mx-auto max-w-md rounded-[16px] bg-surface-2 px-4 py-2.5 text-center text-[13px] text-muted">{row.entry.text}</div>;
   }
 }
 
-const SUGGESTIONS = ["What can you do for me?", "Every weekday at 9am, send me a short briefing", "Research the best note-taking apps and summarise", "Remember that I prefer concise answers"];
+const SUGGESTIONS = [
+  { icon: <Sparkles size={15} />, tint: "var(--sys-purple)", text: "What can you do for me?" },
+  { icon: <CalendarClock size={15} />, tint: "var(--sys-orange)", text: "Every weekday at 9am, send me a short briefing" },
+  { icon: <Globe size={15} />, tint: "var(--sys-blue)", text: "Research the best note-taking apps and summarise" },
+  { icon: <Brain size={15} />, tint: "var(--sys-pink)", text: "Remember that I prefer concise answers" },
+];
 
 export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; panelOpen: boolean; onTogglePanel: () => void }) {
   const entries = useStore((s) => s.messages[bot.id]);
@@ -301,47 +373,77 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
   };
 
   const working = bot.status === "working";
-  const stepLabel = activity?.step === "tool" ? `Using ${activity.detail}` : activity?.step === "reviewing" ? `Auto Review is checking ${activity.detail}` : activity?.step === "subagent" ? "Sub-agent working" : activity?.step === "compacted" ? "Compacting context" : "Thinking";
+  const stepLabel =
+    activity?.step === "tool"
+      ? `Using ${activity.detail}`
+      : activity?.step === "reviewing"
+        ? `Auto Review is checking ${activity.detail}`
+        : activity?.step === "subagent"
+          ? "A sub-agent is working"
+          : activity?.step === "compacted"
+            ? "Tidying up its memory"
+            : undefined;
 
   return (
-    <div className="flex h-full min-w-0 flex-1 flex-col">
+    <div className="relative flex h-full min-w-0 flex-1 flex-col">
       <BotHeader bot={bot} onTogglePanel={onTogglePanel} panelOpen={panelOpen} />
-      <div ref={scroller} onScroll={onScroll} className="flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-[760px] space-y-5 px-4 py-6 sm:px-6">
+      <div ref={scroller} onScroll={onScroll} className="scroll-edge flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-[760px] space-y-5 px-4 pt-24 pb-40 sm:px-6">
           {entries && rows.length === 0 && (
-            <div className="flex flex-col items-center pt-[10vh] text-center">
-              <Avatar emoji={bot.emoji} color={bot.color} size={64} />
-              <h2 className="mt-5 text-2xl font-semibold tracking-tight">{bot.name}</h2>
-              <p className="mt-2 max-w-md text-sm whitespace-pre-line text-muted">{bot.role.split("\n")[0] || "Your always-on teammate. Give it a job and it keeps working after you close the tab."}</p>
-              <div className="mt-8 grid w-full max-w-lg gap-2 sm:grid-cols-2">
+            <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="flex flex-col items-center pt-[6vh] text-center">
+              <Avatar emoji={bot.emoji} color={bot.color} size={88} />
+              <h2 className="mt-6 text-[34px] leading-[41px] font-bold tracking-[-0.03em]">{bot.name}</h2>
+              <p className="mt-2 max-w-md text-[17px] leading-[22px] text-muted">{bot.role.split("\n")[0] || "Your always-on teammate. Give it a job and it keeps working after you close the tab."}</p>
+              <div className="mt-9 grid w-full max-w-xl gap-2.5 sm:grid-cols-2">
                 {SUGGESTIONS.map((s) => (
-                  <button key={s} onClick={() => actions.send(bot.id, s)} className="rounded-xl border border-line bg-surface px-3.5 py-3 text-left text-[13px] text-text-2 transition-colors hover:border-line-2 hover:text-text">
-                    {s}
-                  </button>
+                  <motion.button
+                    key={s.text}
+                    whileHover={{ y: -2 }}
+                    whileTap={{ scale: 0.97 }}
+                    transition={spring}
+                    onClick={() => actions.send(bot.id, s.text)}
+                    className="squircle flex items-start gap-3 rounded-[20px] bg-surface p-3.5 text-left text-[15px] leading-snug tracking-[-0.015em] shadow-[0_0_0_0.5px_var(--line),0_6px_20px_-12px_rgb(0_0_0/0.2)]"
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white" style={{ background: s.tint }}>
+                      {s.icon}
+                    </span>
+                    <span className="pt-1">{s.text}</span>
+                  </motion.button>
                 ))}
               </div>
+            </motion.div>
+          )}
+          {!entries && (
+            <div className="pt-20 text-center">
+              <Thinking />
             </div>
           )}
-          {!entries && <div className="pt-20 text-center"><Thinking label="Loading" /></div>}
-          {rows.map((r, i) => (
-            <RowView key={i} row={r} />
-          ))}
+          <AnimatePresence initial={false}>
+            {rows.map((r) => (
+              <motion.div key={rowKey(r)} layout="position" initial={{ opacity: 0, y: 10, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={spring}>
+                <RowView row={r} />
+              </motion.div>
+            ))}
+          </AnimatePresence>
           {orphanApprovals.map((a) => (
             <ApprovalCard key={a.id} approval={a} />
           ))}
-          {working && (
-            <div className="flex items-center gap-3 pl-0.5">
-              <Avatar emoji={bot.emoji} color={bot.color} size={28} />
-              <Thinking label={stepLabel} />
-            </div>
-          )}
+          <AnimatePresence>
+            {working && (
+              <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={spring} className="flex items-center gap-3">
+                <Avatar emoji={bot.emoji} color={bot.color} size={30} />
+                <Thinking label={stepLabel} />
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
-      <Composer key={bot.id} placeholder={`Message ${bot.name}`} onSend={(t) => actions.send(bot.id, t)} hint={working ? "It's working — new messages are folded into the current run." : undefined} />
+      <Composer key={bot.id} placeholder={`Message ${bot.name}`} onSend={(t) => actions.send(bot.id, t)} hint={working ? "Working — new messages join the current run" : undefined} />
     </div>
   );
 }
 
+/** Floating glass composer. */
 export function Composer({ placeholder, onSend, hint }: { placeholder: string; onSend: (text: string) => void; hint?: string }) {
   const [text, setText] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -358,10 +460,18 @@ export function Composer({ placeholder, onSend, hint }: { placeholder: string; o
     onSend(t);
     setText("");
   };
+  const ready = !!text.trim();
   return (
-    <div className="shrink-0 px-3 pb-3 sm:px-6 sm:pb-5">
-      <div className="mx-auto w-full max-w-[760px]">
-        <div className="panel flex items-end gap-2 rounded-[20px] p-2 pl-4 focus-within:border-line-2">
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-3 pb-3 sm:px-6 sm:pb-5">
+      <div className="pointer-events-auto mx-auto w-full max-w-[760px]">
+        <AnimatePresence>
+          {hint && (
+            <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} className="mb-2 flex justify-center">
+              <span className="glass rounded-full px-3 py-1 text-[12px] font-medium text-text-2">{hint}</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <div className="glass lens flex items-end gap-2 rounded-[28px] p-1.5 pl-5">
           <textarea
             ref={ref}
             rows={1}
@@ -375,14 +485,19 @@ export function Composer({ placeholder, onSend, hint }: { placeholder: string; o
             }}
             placeholder={placeholder}
             aria-label={placeholder}
-            className="max-h-[220px] flex-1 resize-none bg-transparent py-2 text-[14.5px] leading-relaxed outline-none placeholder:text-muted focus-visible:outline-none"
+            className="relative max-h-[220px] flex-1 resize-none bg-transparent py-2.5 text-[16px] leading-[1.38] tracking-[-0.018em] outline-none placeholder:text-faint focus-visible:outline-none"
           />
-          <button className="btn btn-primary h-9 w-9 shrink-0 rounded-full p-0 disabled:opacity-30" disabled={!text.trim()} onClick={submit} aria-label="Send">
-            <ArrowUp size={17} />
-          </button>
-        </div>
-        <div className="mt-1.5 flex items-center justify-between px-2 text-[11px] text-muted">
-          <span>{hint ?? "Enter to send · Shift+Enter for a new line"}</span>
+          <motion.button
+            animate={{ scale: ready ? 1 : 0.86, opacity: ready ? 1 : 0.45 }}
+            whileTap={{ scale: 0.88 }}
+            transition={spring}
+            className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.3),0_6px_14px_-6px_var(--sys-blue)]"
+            disabled={!ready}
+            onClick={submit}
+            aria-label="Send"
+          >
+            <ArrowUp size={20} strokeWidth={2.8} />
+          </motion.button>
         </div>
       </div>
     </div>

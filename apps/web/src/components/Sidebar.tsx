@@ -1,60 +1,71 @@
-import { Blocks, ChevronDown, Command, Cpu, EyeOff, Hash, Inbox, LogOut, Moon, Plus, Search, Settings, Sparkles, Sun, Users } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Blocks, ChevronDown, Cpu, EyeOff, Hash, Inbox, LogOut, Moon, Plus, Search, Settings, Sparkles, Sun, Users } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import type { BotSummary } from "@drake/core";
 import { useStore } from "../lib/store";
 import { Avatar, Logo, timeAgo } from "./ui";
 
-export function useTheme(): [string, () => void] {
-  const [theme, setTheme] = useState(() => {
-    try {
-      return localStorage.getItem("drake.theme") ?? "system";
-    } catch {
-      return "system";
-    }
-  });
+export function useTheme(): [boolean, () => void] {
+  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark");
   const toggle = () => {
-    const isDark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
-    const next = isDark ? "light" : "dark";
+    const next = dark ? "light" : "dark";
     document.documentElement.dataset.theme = next;
     try {
       localStorage.setItem("drake.theme", next);
     } catch {
       // ignore
     }
-    setTheme(next);
+    setDark(!dark);
   };
-  return [theme, toggle];
+  return [dark, toggle];
 }
+
+const rowClass = (active: boolean) =>
+  `group relative flex items-center gap-2.5 rounded-[14px] px-2 py-[7px] transition-[background,box-shadow] duration-200 ${
+    active
+      ? "bg-white/80 shadow-[0_1px_2px_rgb(0_0_0/0.06),0_4px_14px_-6px_rgb(0_0_0/0.18)] dark:bg-white/[0.12] dark:shadow-none"
+      : "hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+  }`;
 
 function BotRow({ bot, onNavigate }: { bot: BotSummary; onNavigate?: () => void }) {
   const activity = useStore((s) => s.activity[bot.id]);
+  const sub =
+    bot.status === "working"
+      ? activity?.detail
+        ? `Using ${activity.detail}…`
+        : "Working…"
+      : bot.status === "waiting"
+        ? "Waiting for you"
+        : bot.lastMessage?.text?.replace(/\s+/g, " ") || `@${bot.handle}`;
   return (
-    <NavLink
-      to={`/app/bot/${bot.id}`}
-      onClick={onNavigate}
-      className={({ isActive }) =>
-        `group flex items-center gap-2.5 rounded-[10px] px-2 py-1.5 transition-colors ${isActive ? "bg-surface-3 text-text" : "text-text-2 hover:bg-surface-2 hover:text-text"}`
-      }
-    >
-      <Avatar emoji={bot.emoji} color={bot.color} size={26} status={bot.status} />
+    <NavLink to={`/app/bot/${bot.id}`} onClick={onNavigate} className={({ isActive }) => rowClass(isActive)}>
+      <Avatar emoji={bot.emoji} color={bot.color} size={34} status={bot.status} />
       <span className="min-w-0 flex-1">
+        <span className="flex items-baseline gap-1.5">
+          <span className={`truncate text-[15px] tracking-[-0.02em] ${bot.unread ? "font-semibold" : "font-medium"}`}>{bot.name}</span>
+          {bot.lastMessage && <span className="ml-auto shrink-0 text-[12px] text-muted">{timeAgo(bot.lastMessage.at)}</span>}
+        </span>
         <span className="flex items-center gap-1.5">
-          <span className={`truncate text-[13.5px] ${bot.unread ? "font-semibold text-text" : "font-medium"}`}>{bot.name}</span>
+          <span className={`truncate text-[13px] ${bot.status === "working" ? "text-blue" : bot.status === "waiting" ? "text-orange" : "text-muted"}`}>{sub}</span>
+          {bot.attention > 0 ? (
+            <span className="ml-auto flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-orange px-1 text-[11px] font-semibold text-white">{bot.attention}</span>
+          ) : bot.unread > 0 ? (
+            <span className="ml-auto flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-blue px-1 text-[11px] font-semibold text-white" aria-label={`${bot.unread} unread`}>
+              {bot.unread}
+            </span>
+          ) : null}
         </span>
-        <span className="block truncate text-[11.5px] text-muted">
-          {bot.status === "working" ? (activity?.detail ? `Using ${activity.detail}…` : "Working…") : bot.status === "waiting" ? "Waiting for you" : bot.lastMessage?.text?.replace(/\s+/g, " ") || `@${bot.handle}`}
-        </span>
-      </span>
-      <span className="flex shrink-0 flex-col items-end gap-1">
-        {bot.lastMessage && <span className="text-[10.5px] text-muted">{timeAgo(bot.lastMessage.at)}</span>}
-        {bot.attention > 0 ? (
-          <span className="rounded-full bg-warn px-1.5 text-[10px] leading-4 font-semibold text-black">{bot.attention}</span>
-        ) : bot.unread > 0 ? (
-          <span className="h-2 w-2 rounded-full bg-accent" aria-label={`${bot.unread} unread`} />
-        ) : null}
       </span>
     </NavLink>
+  );
+}
+
+function SectionLabel({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="mt-4 mb-1 flex items-center justify-between px-2.5 text-[12px] font-semibold tracking-[-0.005em] text-muted first:mt-1">
+      <span>{children}</span>
+      {action}
+    </div>
   );
 }
 
@@ -65,7 +76,7 @@ export function Sidebar({ onNew, onNewGroup, onSearch, onLogout, onNavigate }: {
   const me = useStore((s) => s.me);
   const connected = useStore((s) => s.connected);
   const [showHidden, setShowHidden] = useState(false);
-  const [theme, toggleTheme] = useTheme();
+  const [dark, toggleTheme] = useTheme();
   const navigate = useNavigate();
 
   const { pinned, sections, unsectioned, hidden } = useMemo(() => {
@@ -81,46 +92,38 @@ export function Sidebar({ onNew, onNewGroup, onSearch, onLogout, onNavigate }: {
     };
   }, [bots]);
 
-  const nav = (to: string, icon: React.ReactNode, label: string, badge?: number) => (
-    <NavLink
-      to={to}
-      onClick={onNavigate}
-      className={({ isActive }) => `flex items-center gap-2.5 rounded-[10px] px-2.5 py-1.5 text-[13.5px] transition-colors ${isActive ? "bg-surface-3 text-text" : "text-text-2 hover:bg-surface-2 hover:text-text"}`}
-    >
-      <span className="text-muted">{icon}</span>
+  const nav = (to: string, icon: ReactNode, label: string, badge?: number) => (
+    <NavLink to={to} onClick={onNavigate} className={({ isActive }) => `${rowClass(isActive)} px-2.5 py-2 text-[15px] font-medium tracking-[-0.02em]`}>
+      <span className="flex h-7 w-7 items-center justify-center text-blue">{icon}</span>
       <span className="flex-1">{label}</span>
-      {badge ? <span className="rounded-full bg-warn px-1.5 text-[10px] leading-4 font-semibold text-black">{badge}</span> : null}
+      {badge ? <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-orange px-1 text-[11px] font-semibold text-white">{badge}</span> : null}
     </NavLink>
   );
 
-  const isDark = theme === "dark" || (theme === "system" && typeof matchMedia !== "undefined" && matchMedia("(prefers-color-scheme: dark)").matches);
+  const iconBtn = "flex h-8 w-8 items-center justify-center rounded-full text-text-2 transition-colors hover:bg-black/[0.05] hover:text-text dark:hover:bg-white/[0.08]";
 
   return (
-    <aside className="flex h-full w-full flex-col bg-bg-2">
-      <div className="flex items-center gap-2.5 px-4 pt-4 pb-3">
-        <Logo size={24} />
-        <span className="text-[15px] font-semibold tracking-tight">Drake</span>
-        <span className={`ml-auto h-1.5 w-1.5 rounded-full ${connected ? "bg-ok" : "bg-muted"}`} title={connected ? "Live" : "Reconnecting…"} />
-      </div>
-
-      <div className="flex gap-2 px-3 pb-3">
-        <button className="btn btn-outline h-9 flex-1 justify-start gap-2 px-3 text-text-2" onClick={onSearch}>
-          <Search size={15} />
-          <span className="flex-1 text-left text-[13px] text-muted">Search</span>
-          <span className="kbd flex items-center gap-0.5">
-            <Command size={10} />K
-          </span>
-        </button>
-        <button className="btn btn-primary h-9 w-9 p-0" onClick={onNew} aria-label="New bot" title="New bot">
-          <Plus size={17} />
+    <aside className="glass flex h-full w-full flex-col overflow-hidden rounded-[var(--radius-2xl)]">
+      <div className="relative flex items-center gap-2.5 px-4 pt-4 pb-3">
+        <Logo size={30} />
+        <span className="text-[19px] font-bold tracking-[-0.03em]">Drake</span>
+        <span className={`ml-1 h-2 w-2 rounded-full ${connected ? "bg-green" : "bg-faint"}`} title={connected ? "Live" : "Reconnecting…"} />
+        <button className={`${iconBtn} ml-auto`} onClick={onNew} aria-label="New bot" title="New bot">
+          <Plus size={19} strokeWidth={2.2} />
         </button>
       </div>
 
-      <nav className="space-y-0.5 px-2">
-        {nav("/app/inbox", <Inbox size={16} />, "Inbox", approvals)}
-      </nav>
+      <div className="relative px-3 pb-2">
+        <button onClick={onSearch} className="flex h-9 w-full items-center gap-2 rounded-[12px] bg-black/[0.05] px-3 text-left text-[15px] text-muted transition-colors hover:bg-black/[0.07] dark:bg-white/[0.07] dark:hover:bg-white/[0.1]">
+          <Search size={16} strokeWidth={2.2} />
+          <span className="flex-1">Search</span>
+          <span className="kbd bg-transparent">⌘K</span>
+        </button>
+      </div>
 
-      <div className="mt-3 flex-1 overflow-y-auto px-2 pb-2">
+      <nav className="relative space-y-0.5 px-2">{nav("/app/inbox", <Inbox size={19} strokeWidth={2} />, "Inbox", approvals)}</nav>
+
+      <div className="relative flex-1 overflow-y-auto px-2 pb-2">
         {pinned.length > 0 && (
           <>
             <SectionLabel>Pinned</SectionLabel>
@@ -129,7 +132,7 @@ export function Sidebar({ onNew, onNewGroup, onSearch, onLogout, onNavigate }: {
             ))}
           </>
         )}
-        <SectionLabel action={<button className="text-muted hover:text-text" onClick={onNew} aria-label="New bot"><Plus size={13} /></button>}>Bots</SectionLabel>
+        <SectionLabel action={<button className="text-blue hover:opacity-70" onClick={onNew} aria-label="New bot"><Plus size={16} strokeWidth={2.4} /></button>}>Bots</SectionLabel>
         {unsectioned.map((b) => (
           <BotRow key={b.id} bot={b} onNavigate={onNavigate} />
         ))}
@@ -142,67 +145,60 @@ export function Sidebar({ onNew, onNewGroup, onSearch, onLogout, onNavigate }: {
           </div>
         ))}
 
-        <SectionLabel action={<button className="text-muted hover:text-text" onClick={onNewGroup} aria-label="New group"><Plus size={13} /></button>}>Groups</SectionLabel>
+        <SectionLabel action={<button className="text-blue hover:opacity-70" onClick={onNewGroup} aria-label="New group"><Plus size={16} strokeWidth={2.4} /></button>}>Groups</SectionLabel>
         {groups.length === 0 && (
-          <button onClick={onNewGroup} className="flex w-full items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-left text-[12.5px] text-muted hover:bg-surface-2">
-            <Users size={14} /> Put 2–6 bots in a room
+          <button onClick={onNewGroup} className={`${rowClass(false)} w-full text-left text-[14px] text-muted`}>
+            <span className="flex h-[34px] w-[34px] items-center justify-center rounded-[11px] border border-dashed border-line-2"><Users size={16} /></span>
+            Put 2–6 bots in a room
           </button>
         )}
         {groups.map((g) => (
-          <NavLink
-            key={g.id}
-            to={`/app/group/${g.id}`}
-            onClick={onNavigate}
-            className={({ isActive }) => `flex items-center gap-2.5 rounded-[10px] px-2.5 py-1.5 text-[13.5px] ${isActive ? "bg-surface-3 text-text" : "text-text-2 hover:bg-surface-2 hover:text-text"}`}
-          >
-            <Hash size={15} className="text-muted" />
-            <span className="flex-1 truncate">{g.name}</span>
-            <span className="flex -space-x-1.5">
-              {g.botIds.slice(0, 3).map((id) => bots[id] && <Avatar key={id} emoji={bots[id].emoji} color={bots[id].color} size={18} />)}
+          <NavLink key={g.id} to={`/app/group/${g.id}`} onClick={onNavigate} className={({ isActive }) => rowClass(isActive)}>
+            <span className="squircle flex h-[34px] w-[34px] items-center justify-center rounded-[11px] bg-gradient-to-b from-indigo/80 to-purple/80 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.4)]">
+              <Hash size={17} strokeWidth={2.4} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[15px] font-medium tracking-[-0.02em]">{g.name}</span>
+              <span className="flex -space-x-1.5 pt-0.5">
+                {g.botIds.slice(0, 4).map((id) => bots[id] && <Avatar key={id} emoji={bots[id].emoji} color={bots[id].color} size={16} />)}
+              </span>
             </span>
           </NavLink>
         ))}
 
         {hidden.length > 0 && (
           <>
-            <button className="mt-3 flex w-full items-center gap-2 px-2.5 py-1 text-[11.5px] font-medium text-muted hover:text-text" onClick={() => setShowHidden((v) => !v)}>
-              <EyeOff size={12} /> Hidden bots ({hidden.length}) <ChevronDown size={12} className={showHidden ? "rotate-180" : ""} />
+            <button className="mt-4 flex w-full items-center gap-1.5 px-2.5 py-1 text-[12px] font-semibold text-muted hover:text-text" onClick={() => setShowHidden((v) => !v)}>
+              <EyeOff size={13} /> Hidden ({hidden.length}) <ChevronDown size={13} className={`transition-transform ${showHidden ? "rotate-180" : ""}`} />
             </button>
             {showHidden && hidden.map((b) => <BotRow key={b.id} bot={b} onNavigate={onNavigate} />)}
           </>
         )}
       </div>
 
-      <div className="space-y-0.5 border-t border-line px-2 py-2">
-        {nav("/app/computer", <Cpu size={16} />, "Computer")}
-        {nav("/app/skills", <Sparkles size={16} />, "Skills & memory")}
-        {nav("/app/connect", <Blocks size={16} />, "Connect apps")}
-        {nav("/app/settings", <Settings size={16} />, "Settings")}
+      <div className="relative space-y-0.5 border-t border-line px-2 py-2">
+        {nav("/app/computer", <Cpu size={19} strokeWidth={2} />, "Computer")}
+        {nav("/app/skills", <Sparkles size={19} strokeWidth={2} />, "Skills & Memory")}
+        {nav("/app/connect", <Blocks size={19} strokeWidth={2} />, "Connect Apps")}
+        {nav("/app/settings", <Settings size={19} strokeWidth={2} />, "Settings")}
       </div>
-      <div className="flex items-center gap-2 border-t border-line px-3 py-2.5">
-        <button className="flex min-w-0 flex-1 items-center gap-2 rounded-lg text-left" onClick={() => navigate("/app/settings")}>
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-surface-3 text-xs font-semibold uppercase">{(me?.name || me?.email || "?").slice(0, 1)}</span>
+      <div className="relative flex items-center gap-1 border-t border-line px-3 py-2.5">
+        <button className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl text-left" onClick={() => navigate("/app/settings")}>
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-b from-[#a1a1aa] to-[#71717a] text-[13px] font-semibold text-white uppercase shadow-[inset_0_1px_0_rgb(255_255_255/0.35)]">
+            {(me?.name || me?.email || "?").slice(0, 1)}
+          </span>
           <span className="min-w-0">
-            <span className="block truncate text-[12.5px] font-medium">{me?.name || "You"}</span>
-            <span className="block truncate text-[11px] text-muted">{me?.email}</span>
+            <span className="block truncate text-[14px] font-semibold tracking-[-0.02em]">{me?.name || "You"}</span>
+            <span className="block truncate text-[12px] text-muted">{me?.email}</span>
           </span>
         </button>
-        <button className="btn btn-ghost h-8 w-8 p-0" onClick={toggleTheme} aria-label="Toggle theme" title="Toggle theme">
-          {isDark ? <Sun size={15} /> : <Moon size={15} />}
+        <button className={iconBtn} onClick={toggleTheme} aria-label="Toggle appearance" title="Toggle appearance">
+          {dark ? <Sun size={17} /> : <Moon size={17} />}
         </button>
-        <button className="btn btn-ghost h-8 w-8 p-0" onClick={onLogout} aria-label="Log out" title="Log out">
-          <LogOut size={15} />
+        <button className={iconBtn} onClick={onLogout} aria-label="Log out" title="Log out">
+          <LogOut size={17} />
         </button>
       </div>
     </aside>
-  );
-}
-
-function SectionLabel({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
-  return (
-    <div className="mt-3 mb-1 flex items-center justify-between px-2.5 text-[11px] font-medium tracking-wide text-muted uppercase first:mt-0">
-      <span>{children}</span>
-      {action}
-    </div>
   );
 }

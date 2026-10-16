@@ -8,7 +8,7 @@ import type { Client } from "./client";
 
 type Line = { key: string; node: React.ReactNode; text: string };
 
-const ORANGE = "#ff6a1a";
+const ORANGE = "#ff9500"; // Apple systemOrange (Drake brand)
 
 function args(c: ToolCall): Record<string, any> {
   try {
@@ -42,7 +42,7 @@ function toLines(entries: TranscriptEntry[], bot: BotSummary, approvals: Approva
         out.push({ key: e.id, text: `${label} ${t}`, node: <Text dimColor>{label} {t}</Text> });
       } else {
         const via = e.surface && e.surface !== "cli" && e.surface !== "web" ? ` (via ${e.surface})` : "";
-        out.push({ key: e.id, text: e.text, node: <Text><Text color="cyan" bold>you{via} </Text>{e.text}</Text> });
+        out.push({ key: e.id, text: e.text, node: <Text><Text color="#0a84ff" bold>you{via} </Text>{e.text}</Text> });
       }
     } else if ((e.kind === "assistant" || e.kind === "tool_call") && e.text.trim() && (e.visible || e.kind === "assistant")) {
       const t = plain(e.text);

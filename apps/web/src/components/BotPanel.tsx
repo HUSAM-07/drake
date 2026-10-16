@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { describeCron, isValidCron, type BotSummary, type MemoryItem, type Routine, type RunRecord } from "@drake/core";
 import { api } from "../lib/api";
 import { actions, toast, useStore } from "../lib/store";
-import { Field, timeAgo } from "./ui";
+import { Avatar, Field, Segmented, timeAgo, Toggle } from "./ui";
 
 const TABS = ["About", "Memory", "Routines", "Runs"] as const;
 type Tab = (typeof TABS)[number];
@@ -12,18 +12,18 @@ type Tab = (typeof TABS)[number];
 export function BotPanel({ bot, onClose }: { bot: BotSummary; onClose: () => void }) {
   const [tab, setTab] = useState<Tab>("About");
   return (
-    <aside className="flex h-full w-full flex-col border-l border-line bg-bg-2">
-      <div className="flex h-14 shrink-0 items-center gap-1 border-b border-line px-3">
-        {TABS.map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={`btn h-8 px-2.5 text-[13px] ${tab === t ? "bg-surface-3 text-text" : "btn-ghost"}`}>
-            {t}
-          </button>
-        ))}
-        <button className="btn btn-ghost ml-auto h-8 w-8 p-0" onClick={onClose} aria-label="Close panel">
-          <X size={16} />
+    <aside className="glass glass-strong flex h-full w-full flex-col overflow-hidden rounded-[var(--radius-2xl)]">
+      <div className="relative flex shrink-0 items-center gap-2 px-4 pt-4 pb-3">
+        <Avatar emoji={bot.emoji} color={bot.color} size={28} />
+        <span className="flex-1 truncate text-[17px] font-semibold tracking-[-0.02em]">{bot.name}</span>
+        <button className="btn btn-outline btn-icon h-8 w-8" onClick={onClose} aria-label="Close panel">
+          <X size={16} strokeWidth={2.4} />
         </button>
       </div>
-      <div className="flex-1 overflow-y-auto p-4">
+      <div className="relative px-4 pb-3">
+        <Segmented value={tab} options={TABS} onChange={setTab} />
+      </div>
+      <div className="relative flex-1 overflow-y-auto px-4 pt-1 pb-5">
         {tab === "About" && <About bot={bot} />}
         {tab === "Memory" && <Memory bot={bot} />}
         {tab === "Routines" && <Routines bot={bot} />}
@@ -150,10 +150,10 @@ function Memory({ bot }: { bot: BotSummary }) {
       <p className="text-[12.5px] text-muted">Everything the bot remembers, in the open. Core memory is in every prompt; long-term memory is searched when relevant. Shared memory lives under Skills &amp; memory.</p>
       {(["core", "long"] as const).map((s) => (
         <div key={s}>
-          <div className="label mb-2">{s === "core" ? "Core" : "Long-term"} · {grouped[s].length}</div>
+          <div className="section-label mb-2 pl-1">{s === "core" ? "Core" : "Long-term"} · {grouped[s].length}</div>
           <div className="space-y-1.5">
             {grouped[s].map((m) => (
-              <div key={m.id} className="group flex items-start gap-2 rounded-xl border border-line bg-surface px-3 py-2.5 text-[13px]">
+              <div key={m.id} className="group flex items-start gap-2 squircle rounded-[18px] bg-surface shadow-[0_0_0_0.5px_var(--line)] px-3 py-2.5 text-[13px]">
                 <span className="flex-1">{m.content}</span>
                 <button className="opacity-0 transition-opacity group-hover:opacity-100" onClick={async () => { await api.deleteMemory(bot.id, m.id); load(); }} aria-label="Forget">
                   <Trash2 size={13} className="text-muted hover:text-err" />
@@ -208,14 +208,10 @@ function Routines({ bot }: { bot: BotSummary }) {
     <div className="space-y-3">
       <p className="text-[12.5px] text-muted">Routines wake {bot.name} on a schedule, even when you're offline. Bots can also schedule their own.</p>
       {list?.map((r) => (
-        <div key={r.id} className="rounded-xl border border-line bg-surface p-3">
+        <div key={r.id} className="squircle rounded-[18px] bg-surface shadow-[0_0_0_0.5px_var(--line)] p-3">
           <div className="flex items-center gap-2">
             <span className="flex-1 truncate text-[13.5px] font-medium">{r.name}</span>
-            <label className="relative inline-flex cursor-pointer items-center">
-              <input type="checkbox" className="peer sr-only" checked={r.enabled} onChange={async () => { await api.updateRoutine(bot.id, r.id, { enabled: !r.enabled }); load(); }} />
-              <span className="h-5 w-9 rounded-full bg-surface-3 transition-colors peer-checked:bg-accent" />
-              <span className="absolute left-0.5 h-4 w-4 rounded-full bg-white transition-transform peer-checked:translate-x-4" />
-            </label>
+            <Toggle checked={r.enabled} onChange={async () => { await api.updateRoutine(bot.id, r.id, { enabled: !r.enabled }); load(); }} ariaLabel={`${r.name} enabled`} />
           </div>
           <div className="mt-1 text-[12px] text-muted">
             {describeCron(r.cron)} · {r.tz}
@@ -232,9 +228,9 @@ function Routines({ bot }: { bot: BotSummary }) {
           </div>
         </div>
       ))}
-      {list?.length === 0 && !adding && <div className="rounded-xl border border-dashed border-line-2 p-4 text-center text-[12.5px] text-muted">No routines yet.</div>}
+      {list?.length === 0 && !adding && <div className="rounded-[18px] border border-dashed border-line-2 p-4 text-center text-[12.5px] text-muted">No routines yet.</div>}
       {adding ? (
-        <div className="space-y-3 rounded-xl border border-line bg-surface p-3">
+        <div className="space-y-3 squircle rounded-[18px] bg-surface shadow-[0_0_0_0.5px_var(--line)] p-3">
           <Field label="Name">
             <input className="input" placeholder="Morning briefing" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           </Field>
@@ -280,7 +276,7 @@ function Runs({ bot }: { bot: BotSummary }) {
         Every wake is a durable run on <span className="font-medium text-text-2">{runs?.[0]?.engine ?? "the run engine"}</span>. Recent spend: ${total.toFixed(4)}.
       </p>
       {runs?.map((r) => (
-        <div key={r.id} className="rounded-xl border border-line bg-surface p-3 text-[12.5px]">
+        <div key={r.id} className="squircle rounded-[18px] bg-surface shadow-[0_0_0_0.5px_var(--line)] p-3 text-[12.5px]">
           <div className="flex items-center gap-2">
             <span className="h-2 w-2 rounded-full" style={{ background: RUN_TONE[r.status] }} />
             <span className="font-medium capitalize">{r.status.replace("_", " ")}</span>
