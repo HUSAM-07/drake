@@ -1,0 +1,266 @@
+// drake — the Drake CLI.
+import { createInterface } from "node:readline/promises";
+import { describeCron, type ServerEvent, type ToolCall } from "@drake/core";
+import { Client, configPath, DrakeError, loadConfig, saveConfig } from "./client";
+
+const c = {
+  dim: (s: string) => `\x1b[2m${s}\x1b[22m`,
+  bold: (s: string) => `\x1b[1m${s}\x1b[22m`,
+  orange: (s: string) => `\x1b[38;2;255;106;26m${s}\x1b[39m`,
+  green: (s: string) => `\x1b[32m${s}\x1b[39m`,
+  red: (s: string) => `\x1b[31m${s}\x1b[39m`,
+  yellow: (s: string) => `\x1b[33m${s}\x1b[39m`,
+};
+
+const HELP = `${c.orange(c.bold("drake"))} — always-on agents in your terminal
+
+${c.bold("Usage")}
+  drake                                 interactive TUI (bots, chat, approvals)
+  drake chat [bot]                      interactive TUI, opened on a bot
+  drake login [--server URL]            sign in (approve in the browser)
+  drake login --email E --password P    sign in with a password
+  drake logout | whoami | status
+  drake bots                            list bots
+  drake bots create <name> [--role ..]  create a bot
+  drake send <bot> <message…> [--no-wait]   send and wait for the reply
+  drake logs <bot> [--limit N]          recent conversation
+  drake approvals                       pending approvals
+  drake approve <id> | reject <id>
+  drake routines <bot>                  list routines
+  drake routines add <bot> --name N --cron "0 9 * * 1-5" --prompt "…"
+  drake routines rm <bot> <id>
+
+${c.bold("Env")}  DRAKE_URL, DRAKE_TOKEN, DRAKE_CONFIG (default ${configPath})`;
+
+function parse(argv: string[]) {
+  const pos: string[] = [];
+  const flags: Record<string, string | boolean> = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith("--")) {
+      const [k, v] = a.slice(2).split("=");
+      if (v !== undefined) flags[k] = v;
+      else if (argv[i + 1] && !argv[i + 1].startsWith("--")) flags[k] = argv[++i];
+      else flags[k] = true;
+    } else pos.push(a);
+  }
+  return { pos, flags };
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function login(client: Client, flags: Record<string, string | boolean>) {
+  const cfg = client.cfg;
+  if (typeof flags.server === "string") cfg.server = flags.server.replace(/\/$/, "");
+  await client.health();
+  if (typeof flags.email === "string") {
+    let password = typeof flags.password === "string" ? flags.password : "";
+    if (!password) {
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      password = await rl.question("Password: ");
+      rl.close();
+    }
+    const r = await client.req<{ token: string; account: { email: string } }>("POST", "/api/auth/login", { email: flags.email, password, kind: "cli" });
+    saveConfig({ ...cfg, token: r.token, email: r.account.email });
+    console.log(`${c.green("✓")} Logged in as ${r.account.email}`);
+    return;
+  }
+  const start = await client.req<{ code: string; pollSecret: string; url: string; expiresAt: number }>("POST", "/api/auth/cli/start");
+  console.log(`\n  Open ${c.bold(start.url)}\n  and confirm the code ${c.orange(c.bold(start.code))}\n`);
+  process.stdout.write(c.dim("  waiting for approval…"));
+  while (Date.now() < start.expiresAt) {
+    await sleep(2000);
+    const r = await client.req<{ status: string; token?: string }>("POST", "/api/auth/cli/poll", { code: start.code, pollSecret: start.pollSecret });
+    if (r.status === "approved" && r.token) {
+      const authed = new Client({ ...cfg, token: r.token });
+      const me = await authed.me();
+      saveConfig({ ...cfg, token: r.token, email: me.email });
+      console.log(`\r${c.green("✓")} Logged in as ${me.email}          `);
+      return;
+    }
+    if (r.status === "expired") break;
+  }
+  throw new DrakeError(408, "Login code expired. Run drake login again.");
+}
+
+function renderCall(call: ToolCall): string {
+  let a: any = {};
+  try {
+    a = JSON.parse(call.function.arguments);
+  } catch {
+    // ignore
+  }
+  return `${call.function.name} ${String(a.command ?? a.path ?? a.url ?? a.query ?? a.task ?? "").slice(0, 100)}`;
+}
+
+/** Send a message and stream the bot's work until the run finishes. */
+async function sendAndWait(client: Client, botRef: string, text: string, wait: boolean) {
+  const bot = await client.resolveBot(botRef);
+  let done!: () => void;
+  const finished = new Promise<void>((r) => (done = r));
+  let runId: string | null = null;
+  const early: ServerEvent[] = [];
+  const handle = (e: ServerEvent) => {
+    if (!("botId" in e) || e.botId !== bot.id) return;
+    if (e.type === "message" && e.entry.runId === runId) {
+      const en = e.entry;
+      if (en.kind === "assistant" && en.text.trim()) console.log(`${c.orange(c.bold(`${bot.emoji} ${bot.name}`))} ${en.text}`);
+      for (const call of en.toolCalls ?? []) {
+        if (call.function.name === "send_to_user") console.log(`${c.orange(c.bold(`${bot.emoji} ${bot.name}`))} ${c.yellow("→ you")} ${JSON.parse(call.function.arguments).text}`);
+        else console.log(c.dim(`  ⚙ ${renderCall(call)}`));
+      }
+    }
+    if (e.type === "approval.requested" && e.approval.runId === runId) {
+      console.log(c.yellow(`  ⚠ approval needed for ${e.approval.tool}: ${e.approval.reason}`));
+      console.log(c.yellow(`    drake approve ${e.approval.id}   |   drake reject ${e.approval.id}`));
+    }
+    if (e.type === "run.status" && e.run.id === runId && ["completed", "failed", "cancelled", "skipped"].includes(e.run.status)) {
+      if (e.run.status !== "completed") console.log(c.dim(`  run ${e.run.status}${e.run.error ? `: ${e.run.error}` : ""}`));
+      console.log(c.dim(`  ${e.run.steps} steps · $${e.run.usage.cost.toFixed(4)}`));
+      done();
+    }
+  };
+  const stop = wait
+    ? client.subscribe((e) => {
+        if (!runId) early.push(e);
+        else handle(e);
+      })
+    : () => {};
+  if (wait) await sleep(300); // let the socket connect before the run starts
+  const r = await client.send(bot.id, text);
+  runId = r.runId;
+  if (!wait || !runId) {
+    stop();
+    console.log(`${c.green("✓")} sent to ${bot.name}${r.queued ? " (queued behind its current work)" : ""}`);
+    return;
+  }
+  for (const e of early.splice(0)) handle(e);
+  const timeout = setTimeout(() => {
+    console.log(c.dim("  still working — it will keep going in the background. Check later: drake logs " + bot.handle));
+    done();
+  }, 10 * 60_000);
+  await finished;
+  clearTimeout(timeout);
+  stop();
+  await client.read(bot.id).catch(() => {});
+}
+
+async function main() {
+  const { pos, flags } = parse(process.argv.slice(2));
+  const cfg = loadConfig();
+  const client = new Client(cfg);
+  const [cmd, sub, ...rest] = pos;
+
+  if (flags.help || cmd === "help" || flags.h) return console.log(HELP);
+  if (flags.version || cmd === "version") return console.log("drake-cli 0.1.0");
+
+  switch (cmd) {
+    case undefined:
+    case "chat": {
+      if (!cfg.token) {
+        console.log(`Not logged in. Run ${c.bold("drake login --server <url>")} first.`);
+        process.exitCode = 1;
+        return;
+      }
+      if (!process.stdin.isTTY) throw new DrakeError(2, "The interactive UI needs a TTY. Use `drake send <bot> <message>` in scripts.");
+      const { runTui } = await import("./tui");
+      return runTui(client, sub);
+    }
+    case "login":
+      return login(client, flags);
+    case "logout":
+      if (cfg.token) await client.req("POST", "/api/auth/logout").catch(() => {});
+      saveConfig({ server: cfg.server });
+      return console.log("Logged out.");
+    case "whoami": {
+      const me = await client.me();
+      return console.log(`${me.email} on ${cfg.server}`);
+    }
+    case "status": {
+      const h = await client.health();
+      const bots = cfg.token ? await client.bots() : [];
+      console.log(`${c.bold("server")}  ${cfg.server}  ${h.ok ? c.green("ok") : c.red("down")}  engine=${h.engine} llm=${h.llm}`);
+      for (const b of bots) console.log(`  ${b.emoji} ${b.name.padEnd(18)} ${b.status.padEnd(8)} ${b.unread ? c.orange(`${b.unread} unread`) : ""}${b.attention ? c.yellow(` ${b.attention} approval`) : ""}`);
+      return;
+    }
+    case "bots": {
+      if (sub === "create") {
+        const name = rest.join(" ");
+        if (!name) throw new DrakeError(2, "Usage: drake bots create <name> [--role ...]");
+        const b = await client.createBot({ name, role: typeof flags.role === "string" ? flags.role : "" });
+        return console.log(`${c.green("✓")} created ${b.emoji} ${b.name} (@${b.handle})`);
+      }
+      const bots = await client.bots();
+      for (const b of bots) {
+        const st = b.status === "working" ? c.orange("working") : b.status === "waiting" ? c.yellow("waiting") : c.dim(b.status);
+        console.log(`${b.emoji} ${c.bold(b.name.padEnd(18))} ${c.dim(`@${b.handle}`.padEnd(18))} ${st}${b.unread ? c.orange(` · ${b.unread} unread`) : ""}`);
+      }
+      return;
+    }
+    case "send": {
+      const text = rest.join(" ") || (typeof flags.message === "string" ? flags.message : "");
+      if (!sub || !text) throw new DrakeError(2, "Usage: drake send <bot> <message…>");
+      return sendAndWait(client, sub, text, !flags["no-wait"]);
+    }
+    case "logs": {
+      const bot = await client.resolveBot(sub);
+      const entries = await client.messages(bot.id, Number(flags.limit ?? 40));
+      for (const e of entries) {
+        const time = c.dim(new Date(e.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+        if (e.kind === "user") console.log(`${time} ${e.wake && e.wake.kind !== "user_message" ? c.dim(`[${e.wake.kind}] ${e.text.split("\n")[0]}`) : `${c.bold("you")} ${e.text}`}`);
+        else if (e.kind === "assistant" && e.text.trim()) console.log(`${time} ${c.orange(c.bold(bot.name))} ${e.text}`);
+        else if (e.kind === "tool_call") for (const call of e.toolCalls ?? []) console.log(`${time} ${call.function.name === "send_to_user" ? `${c.orange(c.bold(bot.name))} ${c.yellow("→ you")} ${JSON.parse(call.function.arguments).text}` : c.dim(`⚙ ${renderCall(call)}`)}`);
+      }
+      return;
+    }
+    case "approvals": {
+      const list = await client.approvals();
+      if (!list.length) return console.log("Nothing waiting for approval.");
+      const bots = await client.bots();
+      for (const a of list) {
+        const b = bots.find((x) => x.id === a.botId);
+        console.log(`${c.yellow("⚠")} ${c.bold(a.id)}  ${b?.emoji} ${b?.name}  ${a.tool}: ${a.tool === "shell" ? a.args.command : JSON.stringify(a.args).slice(0, 80)}`);
+        console.log(c.dim(`   Auto Review: ${a.reason}`));
+      }
+      return;
+    }
+    case "approve":
+    case "reject": {
+      if (!sub) throw new DrakeError(2, `Usage: drake ${cmd} <approval-id>`);
+      const a = (await client.approvals()).find((x) => x.id === sub);
+      if (!a) throw new DrakeError(404, "No pending approval with that id.");
+      const r = await client.decide(a.botId, a.id, cmd === "approve" ? "approve" : "reject");
+      return console.log(`${r.status === "approved" ? c.green("✓") : "✗"} ${a.tool} ${r.status}`);
+    }
+    case "routines": {
+      if (sub === "add") {
+        const bot = await client.resolveBot(rest[0]);
+        const r = await client.addRoutine(bot.id, { name: String(flags.name ?? "routine"), cron: String(flags.cron ?? ""), prompt: String(flags.prompt ?? ""), tz: typeof flags.tz === "string" ? flags.tz : undefined });
+        return console.log(`${c.green("✓")} ${r.name}: ${describeCron(r.cron)} (${r.tz}) · next ${r.nextRunAt ? new Date(r.nextRunAt).toLocaleString() : "—"}`);
+      }
+      if (sub === "rm") {
+        const bot = await client.resolveBot(rest[0]);
+        await client.deleteRoutine(bot.id, rest[1]);
+        return console.log(`${c.green("✓")} removed`);
+      }
+      const bot = await client.resolveBot(sub);
+      const list = await client.routines(bot.id);
+      if (!list.length) return console.log(`${bot.name} has no routines.`);
+      for (const r of list) console.log(`${r.enabled ? c.green("●") : c.dim("○")} ${c.bold(r.name)} ${c.dim(r.id)}  ${describeCron(r.cron)} (${r.tz})${r.prompt ? `\n   ${c.dim(r.prompt.slice(0, 100))}` : ""}`);
+      return;
+    }
+    default:
+      console.log(HELP);
+      process.exitCode = 1;
+  }
+}
+
+main().then(
+  () => {
+    if (process.argv[2] !== undefined && process.argv[2] !== "chat") process.exit(process.exitCode ?? 0);
+  },
+  (err) => {
+    console.error(c.red(`✗ ${err instanceof DrakeError ? err.message : (err as Error).stack ?? err}`));
+    process.exit(1);
+  },
+);

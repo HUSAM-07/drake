@@ -13,7 +13,6 @@
   },
   "dependencies": {
     "@drake/core": "workspace:*",
-    "@cloudflare/sandbox": "1.0.1",
     "@cloudflare/puppeteer": "1.4.0",
     "hono": "4.13.13"
   },

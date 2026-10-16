@@ -27,9 +27,10 @@ drake/
 ├─ apps/server          Cloudflare Worker: the central app server
 │   ├─ index.ts           Hono HTTP API + static assets + connector webhooks
 │   ├─ do/bot.ts          BotAgent Durable Object (one per bot)
-│   ├─ do/hub.ts          AccountHub Durable Object (one per account: realtime + computer lease)
+│   ├─ do/hub.ts          AccountHub Durable Object (one per account: realtime fan-out + group threads)
+│   ├─ do/computer.ts     Computer Durable Object (one per account: container or virtual computer)
 │   ├─ engine/            RunEngine: workflows.ts (CF Workflows) · temporal.ts (HTTP bridge)
-│   ├─ computer/          Computer providers: sandbox (CF Sandbox SDK) · virtual (DO-backed fs)
+│   ├─ computer/          Dockerfile for the account computer image
 │   ├─ connectors/        telegram.ts · slack.ts · delivery.ts
 │   └─ db/schema.sql      D1 schema
 ├─ apps/temporal        Temporal worker + HTTP bridge (Node), Dockerfile for CF Containers
@@ -174,18 +175,28 @@ The prompt is assembled in a fixed, cache-friendly order:
 ## 7. Always-on computer
 
 `Computer` interface: `exec(cmd, {cwd, timeoutMs})`, `readFile`, `writeFile`,
-`listFiles`, `wake()`, `sleep()`, `status()`.
+`listFiles` and `status`. It is implemented by the **`Computer` Durable Object**
+(`apps/server/src/do/computer.ts`), with one instance per account
+(`idFromName(accountId)`), shared by every bot on the account.
 
-- **`sandbox` provider** (production): `@cloudflare/sandbox`, one sandbox per account,
-  id `acct-<accountId>`, shared by all of that account's bots, as in the reference
-  design. The container sleeps after `COMPUTER_SLEEP_AFTER` minutes idle, and the next
-  tool call wakes it. Its filesystem persists while the container lives. `/workspace`
-  is periodically backed up to R2 (`computer/<acct>/workspace.tar`) and restored on cold
-  start.
-- **`virtual` provider** (local dev without containers): files live in AccountHub
-  SQLite. `exec` supports a small safe built-in set (`ls`, `cat`, `echo`, `pwd`,
-  `mkdir`, `rm`, `wc`, `date`) and reports clearly that a full shell needs the sandbox
-  provider.
+- **Container mode** (production): a Cloudflare Container is attached to the DO
+  (`containers` in `wrangler.jsonc`, image `apps/server/computer/Dockerfile`). Commands
+  run through the native `ctx.container.exec()` API.
+  - **Sleep:** after `COMPUTER_SLEEP_AFTER_MINUTES` of inactivity, an alarm calls
+    `snapshotContainer()` and then `destroy()`.
+  - **Wake:** the next tool call runs `start({containerSnapshot})`, so the machine
+    resumes where it left off and costs about nothing while idle.
+  - **Backstop:** a platform `setInactivityTimeout` stops the container if the alarm
+    never fires.
+- **Virtual mode** (no container configured, e.g. `wrangler dev --env dev`): files live
+  in the DO's SQLite, and `exec` supports a safe built-in set (`ls`, `cat`, `echo`,
+  `pwd`, `mkdir`, `rm`, `wc`, `date`, `touch`, `head`, `tail`). Anything else fails
+  with a clear message that a full shell needs the container computer.
+
+> Implementation note: the design first assumed the `@cloudflare/sandbox` SDK. Its 1.0
+> release turned out to be a file layer over the native Containers API that needs a
+> shim binary in the image, so Drake uses the native Containers API directly. That
+> gives exec plus snapshot-based sleep and wake without any extra moving parts.
 
 ## 8. Surfaces & protocol
 
@@ -268,7 +279,7 @@ Both engines run the same `runPlan`, so their behaviour is identical.
 | `FAST_MODEL` (router gate, compaction) | `anthropic/claude-haiku-4.5` |
 | `REVIEW_MODEL` | `anthropic/claude-haiku-4.5` |
 | `RUN_ENGINE` | `workflows` |
-| `COMPUTER_PROVIDER` | `sandbox` (`virtual` in local dev) |
+| `COMPUTER_SLEEP_AFTER_MINUTES` | `15` (the container is used automatically when configured, virtual otherwise) |
 | `TEMPORAL_BRIDGE_URL`, `INTERNAL_SECRET`, `ENCRYPTION_KEY` (secrets) | – |
 | `PUBLIC_URL` | used for webhooks |
 
