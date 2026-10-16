@@ -2,7 +2,7 @@
 import { describeCron, isValidCron } from "../cron";
 import type { MemoryScope } from "../types";
 import { truncate } from "../util";
-import { searchTools, TOOL_MAP, type ToolRuntime } from "./tools";
+import { GOOGLE_TOOLS, searchTools, TOOL_MAP, type GoogleToolName, type ToolRuntime } from "./tools";
 
 export interface ToolOutcome {
   output: string;
@@ -179,6 +179,10 @@ export async function executeTool(
         return { ok: true, output: truncate(out, MAX_OUTPUT) };
       }
       default:
+        if ((GOOGLE_TOOLS as readonly string[]).includes(name)) {
+          if (!rt.google) return { ok: false, output: "Google isn't set up on this server." };
+          return { ok: true, output: truncate(await rt.google(name as GoogleToolName, args), MAX_OUTPUT) };
+        }
         if (!TOOL_MAP.has(name)) return { ok: false, output: `Unknown tool "${name}".` };
         return { ok: false, output: `Tool "${name}" must be handled by the harness.` };
     }

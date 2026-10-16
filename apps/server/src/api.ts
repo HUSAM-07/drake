@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import {
   BOT_COLORS,
   BOT_EMOJIS,
@@ -27,6 +28,7 @@ import {
 } from "./auth";
 import { randomToken, timingSafeEqual } from "./crypto";
 import { handleSlackEvent, handleSlackInteractive, setupSlack, verifySlack, type SlackConfig } from "./connectors/slack";
+import { completeGoogleAuth, disconnectGoogle, googleAvailable, startGoogleAuth, STATE_COOKIE, verifyGoogleState } from "./connectors/google";
 import { checkOpenRouterKey, exchangeOpenRouterCode, getOpenRouterKey, saveOpenRouterKey, sharedKeyAllowed } from "./connectors/openrouter";
 import { firstSeen, getConnector, putConnector } from "./connectors/store";
 import { IMAGE_TYPES, loadAttachments, MAX_UPLOAD_BYTES, storeImage, verifyFileSig } from "./files";
@@ -142,6 +144,26 @@ app.get("/f/:id/:sig", async (c) => {
       "x-content-type-options": "nosniff",
     },
   });
+});
+
+// Google sends the browser back here after consent. No bearer token on a redirect, so the
+// signed state + nonce cookie identify (and protect) the account the flow belongs to.
+app.get("/api/google/oauth/callback", async (c) => {
+  const done = (status: string) => {
+    deleteCookie(c, STATE_COOKIE, { path: "/api/google" });
+    return c.redirect(`/app/connect?google=${status}`, 302);
+  };
+  const { code, state, error } = c.req.query();
+  if (error) return done(error === "access_denied" ? "denied" : "error");
+  const accountId = state ? await verifyGoogleState(c.env, state, getCookie(c, STATE_COOKIE)) : null;
+  if (!accountId || !code) return done("expired");
+  try {
+    await completeGoogleAuth(c.env, accountId, code);
+    return done("connected");
+  } catch (err) {
+    console.error("google oauth failed", err);
+    return done("error");
+  }
 });
 
 app.post("/api/auth/signup", async (c) => {
@@ -543,6 +565,26 @@ api.get("/computer/file", async (c) => {
 api.post("/computer/sleep", async (c) => c.json(await computer(c).sleep()));
 
 // ---------------------------------------------------------------- connectors
+
+// ---------------------------------------------------------------- Google (Gmail, Drive, Docs)
+
+api.get("/connectors/google", async (c) => {
+  if (!googleAvailable(c.env)) return c.json({ available: false, configured: false });
+  const row = await getConnector(c.env, c.get("account").id, "google").catch(() => null);
+  return c.json({ available: true, configured: !!row, ...(row?.public ?? {}) });
+});
+
+api.post("/connectors/google/start", async (c) => {
+  if (!googleAvailable(c.env)) return c.json({ error: "google_not_configured", detail: "This server has no Google OAuth client." }, 400);
+  const { url, nonce } = await startGoogleAuth(c.env, c.get("account").id);
+  setCookie(c, STATE_COOKIE, nonce, { path: "/api/google", httpOnly: true, secure: c.env.PUBLIC_URL.startsWith("https://"), sameSite: "Lax", maxAge: 600 });
+  return c.json({ url });
+});
+
+api.delete("/connectors/google", async (c) => {
+  await disconnectGoogle(c.env, c.get("account").id);
+  return c.json({ ok: true });
+});
 
 api.get("/connectors", async (c) => {
   const a = c.get("account");

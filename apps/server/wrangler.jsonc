@@ -15,6 +15,7 @@
   },
   "vars": {
     "PUBLIC_URL": "https://drake.ihusam.tech",
+    "GOOGLE_CLIENT_ID": "441175152068-bcpsa7mof9h3qlr528k5l7u1kqbpjohd.apps.googleusercontent.com",
     "OPENROUTER_BASE_URL": "https://openrouter.ai/api/v1",
     "DEFAULT_MODEL": "anthropic/claude-sonnet-4.5",
     "FAST_MODEL": "anthropic/claude-haiku-4.5",

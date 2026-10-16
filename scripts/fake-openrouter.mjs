@@ -33,6 +33,11 @@ function reply(body) {
     if (has("create_routine") && /remind me/i.test(u) && !msgs.some((m) => m.tool_calls?.some((c) => c.function.name === "create_routine"))) {
       return { tool_calls: [call("create_routine", { name: "standup", cron: "0 9 * * 1-5", prompt: "Remind the human about standup" })] };
     }
+    const called = (name) => msgs.some((m) => m.tool_calls?.some((c) => c.function.name === name));
+    if (has("gmail_search") && /check my email/i.test(u) && !called("gmail_search")) return { tool_calls: [call("gmail_search", { query: "is:unread" })] };
+    if (has("gmail_send") && /email bob/i.test(u) && !called("gmail_send")) {
+      return { tool_calls: [call("gmail_send", { to: "bob@example.com", subject: "Hello from Drake", body: "Hi Bob, this was sent by Drake." })] };
+    }
     if (has("send_to_bot") && /ask @(\w+)/i.test(u) && !msgs.some((m) => m.tool_calls?.some((c) => c.function.name === "send_to_bot"))) {
       return { tool_calls: [call("send_to_bot", { handle: u.match(/ask @(\w+)/i)[1], text: "Can you look into this?" })] };
     }
@@ -41,6 +46,8 @@ function reply(body) {
   if (/<wake kind="routine"/.test(u)) return { content: "", tool_calls: [call("send_to_user", { text: "Standup in 5 minutes — here's your agenda." })] };
   if (/<wake kind="bot_message"/.test(u)) return { content: "Acknowledged the teammate." };
   if (/<wake kind="webhook"/.test(u)) return { tool_calls: [call("send_to_user", { text: "Heads up: the deploy failed.", urgency: "urgent" })] };
+  if (/check my email/i.test(u)) return { tool_calls: [call("tool_search", { query: "gmail inbox email" })] };
+  if (/email bob/i.test(u)) return { tool_calls: [call("tool_search", { query: "send email gmail" })] };
   if (/run ls/i.test(u)) return { tool_calls: [call("shell", { command: "ls /workspace" })] };
   if (/write a file/i.test(u)) return { tool_calls: [call("write_file", { path: "hello.md", content: "# Hello from Drake\n" })] };
   if (/deploy/i.test(u)) return { tool_calls: [call("shell", { command: "npm publish" })] };
@@ -76,6 +83,47 @@ const server = http.createServer(async (req, res) => {
     outbox.push({ service: "slack", method, body: raw ? JSON.parse(raw) : {} });
     if (method === "auth.test") return json(200, { ok: true, team_id: "T1", user_id: "UDRAKE", team: "Acme", user: "drake" });
     return json(200, { ok: true, ts: String(Date.now() / 1000) });
+  }
+  // Fake Google: OAuth token endpoint, userinfo, Gmail, Drive and Docs (GOOGLE_TEST_BASE=<this>/google).
+  if (url.pathname.startsWith("/google/")) {
+    const path = url.pathname.slice("/google".length);
+    const authed = (req.headers.authorization ?? "").startsWith("Bearer ya29.fake");
+    const form = Object.fromEntries(new URLSearchParams(raw));
+    const record = (method, body) => outbox.push({ service: "google", method, body });
+    if (path === "/token") {
+      if (form.client_secret !== "test-client-secret") return json(401, { error: "invalid_client" });
+      if (form.grant_type === "authorization_code" && form.code === "good-google-code") {
+        return json(200, { access_token: "ya29.fake-1", refresh_token: "1//fake-refresh", expires_in: 3600, scope: "openid https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/documents" });
+      }
+      if (form.grant_type === "refresh_token" && form.refresh_token === "1//fake-refresh") return json(200, { access_token: "ya29.fake-2", expires_in: 3600 });
+      return json(400, { error: "invalid_grant" });
+    }
+    if (path === "/revoke") {
+      record("revoke", url.searchParams.get("token"));
+      return json(200, {});
+    }
+    if (!authed) return json(401, { error: { message: "missing token" } });
+    const b64 = (t) => Buffer.from(t).toString("base64url");
+    const headers = [{ name: "From", value: "Alice <alice@example.com>" }, { name: "Subject", value: "October invoice" }, { name: "Date", value: "Thu, 15 Oct 2026 09:00:00 +0000" }, { name: "To", value: "e2e.user@gmail.test" }];
+    if (path === "/userinfo") return json(200, { email: "e2e.user@gmail.test" });
+    if (path === "/gmail/v1/users/me/messages" && req.method === "GET") return json(200, { messages: [{ id: "m1", threadId: "t1" }] });
+    if (path === "/gmail/v1/users/me/messages/m1") {
+      return json(200, { id: "m1", threadId: "t1", snippet: "The invoice for October is attached.", payload: { headers, mimeType: "multipart/alternative", parts: [{ mimeType: "text/plain", body: { data: b64("Hi, the invoice for October is attached.") } }] } });
+    }
+    if (path === "/gmail/v1/users/me/messages/send") {
+      const body = JSON.parse(raw);
+      record("gmail.send", { ...body, decoded: Buffer.from(body.raw, "base64url").toString("utf8") });
+      return json(200, { id: "sent1", threadId: body.threadId ?? "t2" });
+    }
+    if (path === "/gmail/v1/users/me/drafts") return json(200, { id: "draft1" });
+    if (path === "/drive/v3/files") return json(200, { files: [{ id: "doc1", name: "Plan", mimeType: "application/vnd.google-apps.document", modifiedTime: "2026-10-16T10:00:00Z", webViewLink: "https://docs.google.com/document/d/doc1/edit" }] });
+    if (path === "/docs/v1/documents" && req.method === "POST") return json(200, { documentId: "doc1" });
+    if (path.startsWith("/docs/v1/documents/doc1:batchUpdate")) {
+      record("docs.batchUpdate", JSON.parse(raw));
+      return json(200, {});
+    }
+    if (path === "/docs/v1/documents/doc1") return json(200, { title: "Plan", body: { content: [{ paragraph: { elements: [{ textRun: { content: "Ship Drake.\n" } }] } }] } });
+    return json(404, { error: { message: `fake google: no route ${req.method} ${path}` } });
   }
   // Bring-your-own-key: key introspection and the OAuth PKCE code exchange.
   if (url.pathname.endsWith("/key")) {

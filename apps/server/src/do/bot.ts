@@ -37,6 +37,7 @@ import {
   type WakeKind,
 } from "@drake/core";
 import { deliverProactive, deliverReply, notifyApproval } from "../connectors/delivery";
+import { googleAvailable, googleTool } from "../connectors/google";
 import { noKeyMessage, resolveOpenRouterKey } from "../connectors/openrouter";
 import { makeEngine } from "../engine";
 import type { Env } from "../env";
@@ -638,6 +639,7 @@ export class BotAgent extends DurableObject<Env> {
         return rankMemories([...local, ...sharedItems], query, limit);
       },
       memoryWrite: (scope, content, tags) => self.addMemory(scope, content, tags),
+      google: googleAvailable(self.env) ? (tool, args) => googleTool(self.env, cfg.accountId, tool, args) : undefined,
       createRoutine: (i) => self.addRoutine(i),
       listRoutines: () => self.routines(),
       deleteRoutine: (rid) => self.deleteRoutine(rid),

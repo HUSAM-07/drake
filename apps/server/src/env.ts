@@ -18,6 +18,11 @@ export interface Env {
   OPENROUTER_AUTH_URL?: string;
   /** Comma-separated account emails allowed to use OPENROUTER_API_KEY. */
   SHARED_KEY_EMAILS?: string;
+  /** Google OAuth client (GCP project drake-ihusam-core). The secret is a Worker secret. */
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  /** Test only: send every Google call to this base (scripts/fake-openrouter.mjs). */
+  GOOGLE_TEST_BASE?: string;
   DEFAULT_MODEL: string;
   FAST_MODEL: string;
   REVIEW_MODEL: string;

@@ -255,6 +255,36 @@ async function main() {
   await until(async () => (await outbox()).some((o) => o.service === "slack" && o.method === "chat.postMessage" && o.body.text?.includes("Echo: hi from slack") && o.body.text.includes("Scout")), "slack reply");
   ok(true, "slack mention answered in thread by the channel's bound bot");
 
+  console.log("google");
+  const g0 = (await api("GET", "/api/connectors/google")).json;
+  ok(g0.available === true && g0.configured === false, "google is available and not yet connected");
+  const startRes = await fetch(`${BASE}/api/connectors/google/start`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
+  const gUrl = new URL((await startRes.json()).url);
+  const gq = gUrl.searchParams;
+  const cookie = (startRes.headers.get("set-cookie") ?? "").split(";")[0];
+  ok(
+    gq.get("client_id") === "test-client.apps.googleusercontent.com" && gq.get("access_type") === "offline" && gq.get("scope").includes("gmail.readonly") && gq.get("redirect_uri").endsWith("/api/google/oauth/callback") && cookie.startsWith("drake_google_oauth="),
+    "start returns a consent URL and sets the state cookie",
+  );
+  const state = gq.get("state");
+  const callback = (st, withCookie) => fetch(`${BASE}/api/google/oauth/callback?code=good-google-code&state=${encodeURIComponent(st)}`, { redirect: "manual", headers: withCookie ? { cookie } : {} });
+  ok((await callback(state, false)).headers.get("location")?.endsWith("google=expired"), "callback without the browser's state cookie is rejected (CSRF)");
+  const tampered = state.slice(0, -1) + (state.endsWith("0") ? "1" : "0");
+  ok((await callback(tampered, true)).headers.get("location")?.endsWith("google=expired"), "a tampered state is rejected");
+  const good = await callback(state, true);
+  ok(good.status === 302 && good.headers.get("location") === "/app/connect?google=connected", "callback stores the Google connection");
+  const g1 = (await api("GET", "/api/connectors/google")).json;
+  ok(g1.configured && g1.email === "e2e.user@gmail.test" && g1.gmail && g1.docs && g1.drive, "status shows the Google account and granted services");
+  await say(primary.id, "check my email");
+  await waitIdle(primary.id, "gmail search run");
+  ok(/alice@example\.com/.test((await lastAssistant(primary.id))?.text ?? ""), "bot found Gmail tools with tool_search and searched the inbox");
+  await say(primary.id, "email bob a hello");
+  await waitIdle(primary.id, "gmail send run");
+  const sentMail = (await outbox()).find((o) => o.service === "google" && o.method === "gmail.send");
+  ok(sentMail && /To: bob@example\.com/.test(sentMail.body.decoded) && /Subject: Hello from Drake/.test(sentMail.body.decoded), "bot sent a correctly formed email");
+  ok((await api("DELETE", "/api/connectors/google")).status === 200 && (await outbox()).some((o) => o.service === "google" && o.method === "revoke"), "disconnect revokes the token at Google");
+  ok(!(await api("GET", "/api/connectors/google")).json.configured, "disconnect removes the connection");
+
   console.log("cli device login");
   const start = (await api("POST", "/api/auth/cli/start")).json;
   ok(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(start.code), "cli login started");

@@ -1,10 +1,10 @@
-import { ArrowLeft, Check, Copy, File, Folder, Hash, Inbox, KeyRound, MessageCircle, Moon, Plus, RefreshCw, Send, Sparkles, Terminal, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Copy, File, Folder, Hash, Inbox, KeyRound, Mail, MessageCircle, Moon, Plus, RefreshCw, Send, Sparkles, Terminal, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { MemoryItem, Skill } from "@drake/core";
 import { ApprovalCard, Composer } from "../components/Chat";
 import { Avatar, clock, Empty, Field, Markdown, SlackIcon, Thinking } from "../components/ui";
-import { api, type ConnectorInfo, type OpenRouterStatus } from "../lib/api";
+import { api, type ConnectorInfo, type GoogleStatus, type OpenRouterStatus } from "../lib/api";
 import { startOpenRouterConnect, takeOpenRouterVerifier } from "../lib/openrouter";
 import { actions, toast, useStore } from "../lib/store";
 
@@ -422,6 +422,56 @@ function OpenRouterCard() {
   );
 }
 
+const GOOGLE_RESULT: Record<string, [string, "ok" | "err"]> = {
+  connected: ["Google connected", "ok"],
+  denied: ["Google access wasn't granted", "err"],
+  expired: ["That Google sign-in expired. Try again.", "err"],
+  error: ["Couldn't connect Google. Try again.", "err"],
+};
+
+/** Gmail, Drive and Docs for the bots, through one Google account. */
+function GoogleCard() {
+  const [s, setS] = useState<GoogleStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    api.google().then(setS);
+    const result = GOOGLE_RESULT[params.get("google") ?? ""];
+    if (result) {
+      toast(...result);
+      params.delete("google");
+      setParams(params, { replace: true });
+    }
+  }, []);
+  if (!s?.available) return null;
+  const services = [s.gmail && "Gmail", s.drive && "Drive", s.docs && "Docs"].filter(Boolean).join(" · ");
+  return (
+    <section className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
+      <div className="flex items-center gap-3">
+        <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.45)]"><Mail size={20} strokeWidth={2.3} /></span>
+        <div className="flex-1">
+          <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Google</h2>
+          <p className="text-[12.5px] text-muted">{s.configured ? `${s.email}${services ? ` · ${services}` : ""}` : "Let your bots search and draft email, and read and write Docs."}</p>
+        </div>
+        {s.configured && <span className="chip text-ok"><Check size={12} /> connected</span>}
+      </div>
+      {s.configured ? (
+        <>
+          <p className="text-[12.5px] text-muted">Ask a bot things like "summarise my unread email" or "draft a reply to Alice". Sending email always asks you first.</p>
+          <button className="btn btn-ghost h-8 text-[12.5px] text-err" onClick={async () => { await api.removeConnector("google"); setS(await api.google()); }}>Disconnect Google</button>
+        </>
+      ) : (
+        <>
+          <button className="btn btn-primary h-10 w-full" disabled={busy} onClick={async () => { setBusy(true); try { location.assign((await api.startGoogle()).url); } catch (e) { toast((e as Error).message, "err"); setBusy(false); } }}>
+            Connect Google
+          </button>
+          <p className="text-[12px] text-muted">Drake only sees Drive files it creates or you open with it. See the <a className="underline" href="/privacy">privacy policy</a>.</p>
+        </>
+      )}
+    </section>
+  );
+}
+
 /** Where OpenRouter sends the user back after they approve a key. */
 export function OpenRouterCallbackPage() {
   const [params] = useSearchParams();
@@ -487,6 +537,7 @@ export function ConnectPage() {
       <Page>
         <div className="space-y-5">
           <OpenRouterCard />
+          <GoogleCard />
           <section className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
             <div className="flex items-center gap-3">
               <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.45)]"><Send size={20} strokeWidth={2.3} /></span>

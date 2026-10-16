@@ -56,6 +56,16 @@ export interface Me {
   openrouter: { connected: boolean; last4: string | null };
 }
 
+export interface GoogleStatus {
+  /** The server has a Google OAuth client configured. */
+  available: boolean;
+  configured: boolean;
+  email?: string;
+  gmail?: boolean;
+  drive?: boolean;
+  docs?: boolean;
+}
+
 export interface OpenRouterStatus {
   connected: boolean;
   /** True when this account runs on the server's own key instead of one it brought. */
@@ -147,6 +157,8 @@ export const api = {
   file: (path: string) => req<{ path: string; content: string }>("GET", `/api/computer/file?path=${encodeURIComponent(path)}`),
   sleepComputer: () => req("POST", "/api/computer/sleep"),
 
+  google: () => req<GoogleStatus>("GET", "/api/connectors/google"),
+  startGoogle: () => req<{ url: string }>("POST", "/api/connectors/google/start"),
   openrouterKey: () => req<OpenRouterStatus>("GET", "/api/keys/openrouter"),
   setOpenrouterKey: (key: string) => req("PUT", "/api/keys/openrouter", { key }),
   exchangeOpenrouter: (code: string, verifier: string) => req("POST", "/api/keys/openrouter/exchange", { code, verifier }),

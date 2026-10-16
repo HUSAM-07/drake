@@ -34,7 +34,12 @@ export interface ToolRuntime {
   sendToBot(handle: string, text: string): Promise<{ ok: boolean; detail: string }>;
   fetch: typeof fetch;
   browser?: (url: string, actions: BrowserAction[]) => Promise<string>;
+  /** Gmail / Drive / Docs on the account's connected Google account. Returns text for the model. */
+  google?: (tool: GoogleToolName, args: Record<string, unknown>) => Promise<string>;
 }
+
+export const GOOGLE_TOOLS = ["gmail_search", "gmail_read", "gmail_draft", "gmail_send", "drive_search", "docs_create", "docs_read", "docs_append"] as const;
+export type GoogleToolName = (typeof GOOGLE_TOOLS)[number];
 
 export type BrowserAction =
   | { type: "click"; selector: string }
@@ -290,6 +295,79 @@ export const TOOLS: ToolDef[] = [
     core: false,
     sensitive: (args) => String(args.method ?? "GET").toUpperCase() !== "GET",
     keywords: ["api", "post", "webhook", "rest"],
+  },
+  // ---- Google (needs the account's Google connection) ----
+  {
+    name: "gmail_search",
+    description: "Search the user's Gmail with Gmail search syntax (e.g. 'is:unread newer_than:2d', 'from:alice invoice'). Returns id, date, sender, subject and snippet per message.",
+    parameters: { type: "object", properties: { query: str("Gmail search query"), max_results: { type: "number", description: "Default 10, max 25" } }, required: ["query"] },
+    core: false,
+    sensitive: false,
+    keywords: ["gmail", "email", "inbox", "mail", "unread", "google"],
+  },
+  {
+    name: "gmail_read",
+    description: "Read one Gmail message in full (headers and plain-text body) by the id from gmail_search.",
+    parameters: { type: "object", properties: { id: str("Message id") }, required: ["id"] },
+    core: false,
+    sensitive: false,
+    keywords: ["gmail", "email", "read", "message", "mail"],
+  },
+  {
+    name: "gmail_draft",
+    description: "Create a Gmail draft for the user to review and send themselves. Prefer this over gmail_send unless the user asked you to send.",
+    parameters: {
+      type: "object",
+      properties: { to: str("Recipient address(es), comma-separated"), subject: str("Subject"), body: str("Plain-text body"), cc: str("Cc address(es)"), thread_id: str("Reply in this thread (from gmail_search)") },
+      required: ["to", "subject", "body"],
+    },
+    core: false,
+    sensitive: false,
+    keywords: ["gmail", "email", "draft", "reply", "compose", "write"],
+  },
+  {
+    name: "gmail_send",
+    description: "Send an email from the user's Gmail. Only when the user clearly wants it sent; otherwise use gmail_draft.",
+    parameters: {
+      type: "object",
+      properties: { to: str("Recipient address(es), comma-separated"), subject: str("Subject"), body: str("Plain-text body"), cc: str("Cc address(es)"), thread_id: str("Reply in this thread (from gmail_search)") },
+      required: ["to", "subject", "body"],
+    },
+    core: false,
+    sensitive: true,
+    keywords: ["gmail", "email", "send", "reply", "mail"],
+  },
+  {
+    name: "drive_search",
+    description: "List Google Drive files Drake can access (files it created or the user opened with Drake), optionally filtered by name.",
+    parameters: { type: "object", properties: { name: str("Part of the file name (optional)") } },
+    core: false,
+    sensitive: false,
+    keywords: ["drive", "google drive", "files", "documents", "folder"],
+  },
+  {
+    name: "docs_create",
+    description: "Create a Google Doc in the user's Drive with a title and plain-text content. Returns its link.",
+    parameters: { type: "object", properties: { title: str("Document title"), content: str("Initial text") }, required: ["title"] },
+    core: false,
+    sensitive: false,
+    keywords: ["google docs", "docs", "document", "write", "create", "report", "google"],
+  },
+  {
+    name: "docs_read",
+    description: "Read the text of a Google Doc by id or link.",
+    parameters: { type: "object", properties: { document: str("Document id or https://docs.google.com/... link") }, required: ["document"] },
+    core: false,
+    sensitive: false,
+    keywords: ["google docs", "docs", "document", "read", "google"],
+  },
+  {
+    name: "docs_append",
+    description: "Append text to the end of a Google Doc by id or link.",
+    parameters: { type: "object", properties: { document: str("Document id or link"), text: str("Text to append") }, required: ["document", "text"] },
+    core: false,
+    sensitive: true,
+    keywords: ["google docs", "docs", "document", "append", "edit", "update"],
   },
 ];
 

@@ -511,7 +511,7 @@ export function Landing() {
             {[
               ["Product", [["#schedule", "Schedule"], ["#how", "How it works"], ["#features", "Features"], ["#architecture", "Architecture"]]],
               ["Surfaces", [["/app", "Web app"], ["#surfaces", "Terminal"], ["#surfaces", "Telegram"], ["#surfaces", "Slack"]]],
-              ["Resources", [["https://github.com/husam-07/drake", "Source"], ["/login", "Log in"], ["/signup", "Sign up"]]],
+              ["Resources", [["https://github.com/husam-07/drake", "Source"], ["/login", "Log in"], ["/signup", "Sign up"], ["/privacy", "Privacy"], ["/terms", "Terms"]]],
             ].map(([head, links]) => (
               <div key={head as string}>
                 <Eyebrow>{head as string}</Eyebrow>
