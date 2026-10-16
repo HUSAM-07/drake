@@ -10,7 +10,8 @@ export { AgentRunWorkflow } from "./engine/workflows";
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/hooks/") || url.pathname.startsWith("/internal/")) {
+    // Keep in sync with assets.run_worker_first in wrangler.jsonc.
+    if (["/api/", "/hooks/", "/internal/", "/f/"].some((p) => url.pathname.startsWith(p))) {
       return app.fetch(request, env, ctx);
     }
     if (env.ASSETS) return env.ASSETS.fetch(request);

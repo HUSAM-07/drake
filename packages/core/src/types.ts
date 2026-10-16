@@ -62,10 +62,20 @@ export interface ToolCall {
   function: { name: string; arguments: string };
 }
 
-export interface ContentPart {
-  type: "text";
-  text: string;
-  cache_control?: { type: "ephemeral" };
+export type ContentPart =
+  | { type: "text"; text: string; cache_control?: { type: "ephemeral" } }
+  | { type: "image_url"; image_url: { url: string }; cache_control?: { type: "ephemeral" } };
+
+/** A file a person attached to a message. `url` is a signed link the model provider and the bot's computer can fetch. */
+export interface Attachment {
+  id: string;
+  kind: "image";
+  name: string;
+  mime: string;
+  size: number;
+  url: string;
+  width?: number;
+  height?: number;
 }
 
 /** OpenAI-compatible chat message as sent to OpenRouter. */
@@ -104,6 +114,8 @@ export interface TranscriptEntry {
   visible: boolean;
   /** For user entries: wake metadata used to build the <wake> envelope. */
   wake?: { kind: WakeKind; surface: Surface; at: number; author?: string } | null;
+  /** Images (and later other files) attached to a user message. */
+  attachments?: Attachment[] | null;
   createdAt: number;
 }
 

@@ -80,6 +80,21 @@ export function wakeEnvelope(entry: TranscriptEntry, tz: string): string {
   return `<wake ${attrs.join(" ")}>\n${entry.text}\n</wake>`;
 }
 
+/** Rough token cost of one image for budgeting and compaction (providers bill ~1–1.6k for a typical photo). */
+export const IMAGE_TOKENS = 1200;
+
+/**
+ * A user message with images becomes text + image parts. The text lists each image with its
+ * download link, so the bot can also fetch it onto its computer to process it with tools.
+ */
+function userContent(e: TranscriptEntry, tz: string): ChatMessage["content"] {
+  const images = (e.attachments ?? []).filter((a) => a.kind === "image");
+  if (images.length === 0) return wakeEnvelope(e, tz);
+  const list = images.map((a) => `- ${a.name} (${a.mime}${a.width && a.height ? `, ${a.width}×${a.height}` : ""}): ${a.url}`).join("\n");
+  const text = `${e.text}\n\n<attachments>\n${list}\n</attachments>`.trim();
+  return [{ type: "text", text: wakeEnvelope({ ...e, text }, tz) }, ...images.map((a) => ({ type: "image_url" as const, image_url: { url: a.url } }))];
+}
+
 /**
  * Convert a transcript slice into model messages, repairing invariants the API
  * requires (every tool_call has exactly one tool result, results follow their call).
@@ -92,7 +107,7 @@ export function transcriptToMessages(entries: TranscriptEntry[], tz: string): Ch
   for (const e of entries) {
     switch (e.kind) {
       case "user":
-        out.push({ role: "user", content: wakeEnvelope(e, tz) });
+        out.push({ role: "user", content: userContent(e, tz) });
         break;
       case "summary":
         out.push({ role: "user", content: `<conversation_summary>\n${e.text}\n</conversation_summary>` });
@@ -142,7 +157,7 @@ export function buildContext(system: string, history: TranscriptEntry[], tz: str
 }
 
 export function entryTokens(e: TranscriptEntry): number {
-  return estimateTokens(e.text) + estimateTokens(e.toolCalls ? JSON.stringify(e.toolCalls) : "") + 8;
+  return estimateTokens(e.text) + estimateTokens(e.toolCalls ? JSON.stringify(e.toolCalls) : "") + (e.attachments?.length ?? 0) * IMAGE_TOKENS + 8;
 }
 
 /**

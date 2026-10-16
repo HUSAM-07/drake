@@ -14,6 +14,7 @@ import {
   safeJsonParse,
   selectBatch,
   type Approval,
+  type Attachment,
   type BotConfig,
   type BotStatus,
   type BotSummary,
@@ -70,6 +71,7 @@ type TranscriptRow = {
   visible: number;
   wake: string | null;
   created_at: number;
+  attachments: string | null;
 };
 
 type InboxRow = {
@@ -109,7 +111,7 @@ export class BotAgent extends DurableObject<Env> {
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
         id TEXT NOT NULL UNIQUE, run_id TEXT, thread TEXT NOT NULL, kind TEXT NOT NULL, role TEXT NOT NULL,
         text TEXT NOT NULL, author TEXT, surface TEXT, tool_calls TEXT, tool_call_id TEXT, tool_name TEXT,
-        visible INTEGER NOT NULL, wake TEXT, created_at INTEGER NOT NULL
+        visible INTEGER NOT NULL, wake TEXT, created_at INTEGER NOT NULL, attachments TEXT
       );
       CREATE INDEX IF NOT EXISTS transcript_thread ON transcript(thread, seq);
       CREATE INDEX IF NOT EXISTS transcript_run ON transcript(run_id);
@@ -126,6 +128,9 @@ export class BotAgent extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS routines (id TEXT PRIMARY KEY, data TEXT NOT NULL, enabled INTEGER NOT NULL, next_run_at INTEGER);
       CREATE TABLE IF NOT EXISTS compaction (thread TEXT PRIMARY KEY, summary TEXT NOT NULL, cutoff_seq INTEGER NOT NULL, cutoff_id TEXT NOT NULL);
     `);
+    // Bots created before attachments existed: add the column in place.
+    const cols = this.sql.exec<{ name: string }>(`PRAGMA table_info(transcript)`).toArray();
+    if (!cols.some((c) => c.name === "attachments")) this.sql.exec(`ALTER TABLE transcript ADD COLUMN attachments TEXT`);
   }
 
   // ================================================================ kv / config
@@ -214,6 +219,7 @@ export class BotAgent extends DurableObject<Env> {
       toolName: r.tool_name,
       visible: !!r.visible,
       wake: r.wake ? JSON.parse(r.wake) : null,
+      attachments: r.attachments ? JSON.parse(r.attachments) : null,
       createdAt: r.created_at,
     };
   }
@@ -222,8 +228,8 @@ export class BotAgent extends DurableObject<Env> {
     const entryId = newId("ent");
     const createdAt = e.createdAt ?? Date.now();
     this.sql.exec(
-      `INSERT INTO transcript (id, run_id, thread, kind, role, text, author, surface, tool_calls, tool_call_id, tool_name, visible, wake, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO transcript (id, run_id, thread, kind, role, text, author, surface, tool_calls, tool_call_id, tool_name, visible, wake, created_at, attachments)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       entryId,
       e.runId ?? null,
       e.thread,
@@ -238,6 +244,7 @@ export class BotAgent extends DurableObject<Env> {
       e.visible ? 1 : 0,
       e.wake ? JSON.stringify(e.wake) : null,
       createdAt,
+      e.attachments?.length ? JSON.stringify(e.attachments) : null,
     );
     const entry: TranscriptEntry = { ...e, id: entryId, botId: this.config().id, createdAt };
     if (entry.visible && entry.role === "assistant") {
@@ -264,7 +271,7 @@ export class BotAgent extends DurableObject<Env> {
 
   // ================================================================ inbox / router
 
-  async postUserMessage(input: { text: string; surface: Surface; author?: string; replyTo?: ReplyTarget | null; thread?: string; dedupeKey?: string }) {
+  async postUserMessage(input: { text: string; attachments?: Attachment[]; surface: Surface; author?: string; replyTo?: ReplyTarget | null; thread?: string; dedupeKey?: string }) {
     const thread = input.thread ?? "dm";
     const entry = this.appendEntry({
       runId: null,
@@ -276,11 +283,13 @@ export class BotAgent extends DurableObject<Env> {
       surface: input.surface,
       visible: true,
       wake: { kind: "user_message", surface: input.surface, at: Date.now(), author: input.author },
+      attachments: input.attachments?.length ? input.attachments : null,
     });
     this.emitNow({ type: "message", botId: this.config().id, entry });
     const r = await this.wake({
       kind: "user_message",
-      text: input.text,
+      // The inbox text feeds the router and coalescing; mention images so an image-only message isn't empty.
+      text: input.text || `(sent ${input.attachments?.length ?? 0} image${input.attachments?.length === 1 ? "" : "s"})`,
       surface: input.surface,
       author: input.author,
       thread,

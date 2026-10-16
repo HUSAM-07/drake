@@ -1,6 +1,6 @@
 // App state: a tiny external store fed by REST loads and the realtime socket.
 import { useRef, useSyncExternalStore } from "react";
-import type { Approval, BotSummary, Group, MemoryItem, RunRecord, ServerEvent } from "@drake/core";
+import type { Approval, Attachment, BotSummary, Group, MemoryItem, RunRecord, ServerEvent } from "@drake/core";
 import { api, getToken, type Entry, type Me } from "./api";
 
 export interface Activity {
@@ -110,7 +110,7 @@ export const actions = {
     set((s) => ({ messages: { ...s.messages, [botId]: [...older, ...(s.messages[botId] ?? [])] } }));
     return older.length;
   },
-  async send(botId: string, text: string) {
+  async send(botId: string, text: string, attachments: Attachment[] = []) {
     const clientId = `c_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const tmp: Entry = {
       id: `tmp_${clientId}`,
@@ -119,13 +119,14 @@ export const actions = {
       kind: "user",
       role: "user",
       text,
+      attachments: attachments.length ? attachments : null,
       visible: true,
       surface: "web",
       createdAt: Date.now(),
     };
     set((s) => ({ messages: { ...s.messages, [botId]: [...(s.messages[botId] ?? []), tmp] } }));
     try {
-      const r = await api.send(botId, text, clientId);
+      const r = await api.send(botId, text, clientId, attachments);
       set((s) => ({ messages: { ...s.messages, [botId]: upsertEntry(s.messages[botId], r.entry) ?? [r.entry] } }));
     } catch (err) {
       set((s) => ({ messages: { ...s.messages, [botId]: (s.messages[botId] ?? []).filter((e) => e.id !== tmp.id) } }));

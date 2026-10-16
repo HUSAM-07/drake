@@ -10,6 +10,7 @@ import {
   FileText,
   FolderOpen,
   Globe,
+  ImagePlus,
   PanelRight,
   Search,
   Send,
@@ -24,10 +25,11 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import type { Approval, BotSummary, ToolCall } from "@drake/core";
+import type { Approval, Attachment, BotSummary, ToolCall } from "@drake/core";
 import type { Entry } from "../lib/api";
 import { api } from "../lib/api";
-import { actions, useStore } from "../lib/store";
+import { ACCEPTED_IMAGES, prepareImage } from "../lib/images";
+import { actions, toast, useStore } from "../lib/store";
 import { liquidSpring, materialize } from "../lib/liquid";
 import { Avatar, clock, LiquidButton, Markdown, statusColor, statusLabel, Thinking } from "./ui";
 
@@ -262,7 +264,8 @@ function RowView({ row }: { row: Row }) {
       return (
         <div className="flex justify-end">
           <div className="flex max-w-[min(82%,600px)] flex-col items-end">
-            <div className="bubble-me px-4 py-2.5 text-[16px] leading-[1.38] tracking-[-0.018em] whitespace-pre-wrap">{row.entry.text}</div>
+            {row.entry.attachments?.length ? <AttachmentGrid attachments={row.entry.attachments} /> : null}
+            {row.entry.text && <div className="bubble-me px-4 py-2.5 text-[16px] leading-[1.38] tracking-[-0.018em] whitespace-pre-wrap">{row.entry.text}</div>}
             <div className="mt-1 pr-2 text-[11px] font-medium text-muted">
               {row.entry.surface && SURFACE_LABEL[row.entry.surface] ? `via ${SURFACE_LABEL[row.entry.surface]} · ` : ""}
               {clock(row.entry.createdAt)}
@@ -443,15 +446,32 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
           </Link>
         </div>
       )}
-      <Composer key={bot.id} placeholder={`Message ${bot.name}`} onSend={(t) => actions.send(bot.id, t)} hint={working ? "Working — new messages join the current run" : undefined} />
+      <Composer key={bot.id} allowImages placeholder={`Message ${bot.name}`} onSend={(t, attachments) => actions.send(bot.id, t, attachments)} hint={working ? "Working — new messages join the current run" : undefined} />
     </div>
   );
 }
 
 /** Floating glass composer. */
-export function Composer({ placeholder, onSend, hint }: { placeholder: string; onSend: (text: string) => void; hint?: string }) {
+type Pending = { key: string; preview: string; attachment?: Attachment; error?: string };
+
+/** Images attached to a message, shown above its bubble. Each opens full size in a new tab. */
+function AttachmentGrid({ attachments }: { attachments: Attachment[] }) {
+  return (
+    <div className={`mb-1 grid gap-1.5 ${attachments.length > 1 ? "grid-cols-2" : ""}`}>
+      {attachments.map((a) => (
+        <a key={a.id} href={a.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-[18px] bg-surface-2 shadow-[0_0_0_0.5px_var(--line)]">
+          <img src={a.url} alt={a.name} loading="lazy" width={a.width} height={a.height} className="max-h-[280px] w-full object-cover" />
+        </a>
+      ))}
+    </div>
+  );
+}
+
+export function Composer({ placeholder, onSend, hint, allowImages = false }: { placeholder: string; onSend: (text: string, attachments: Attachment[]) => void; hint?: string; allowImages?: boolean }) {
   const [text, setText] = useState("");
+  const [pending, setPending] = useState<Pending[]>([]);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -459,13 +479,39 @@ export function Composer({ placeholder, onSend, hint }: { placeholder: string; o
     el.style.height = `${Math.min(220, el.scrollHeight)}px`;
   }, [text]);
   useEffect(() => ref.current?.focus(), []);
+  const addFiles = (files: Iterable<File>) => {
+    for (const file of files) {
+      if (!file.type.startsWith("image/")) continue;
+      const key = `${Date.now()}-${Math.random()}`;
+      const preview = URL.createObjectURL(file);
+      setPending((p) => (p.length >= 8 ? p : [...p, { key, preview }]));
+      prepareImage(file)
+        .then((img) => api.upload(img))
+        .then((attachment) => setPending((p) => p.map((x) => (x.key === key ? { ...x, attachment } : x))))
+        .catch((err) => {
+          toast((err as Error).message, "err");
+          setPending((p) => p.filter((x) => x.key !== key));
+          URL.revokeObjectURL(preview);
+        });
+    }
+  };
+  const remove = (key: string) =>
+    setPending((p) => {
+      const x = p.find((y) => y.key === key);
+      if (x) URL.revokeObjectURL(x.preview);
+      return p.filter((y) => y.key !== key);
+    });
+  const uploading = pending.some((p) => !p.attachment);
+  const attachments = pending.flatMap((p) => (p.attachment ? [p.attachment] : []));
   const submit = () => {
     const t = text.trim();
-    if (!t) return;
-    onSend(t);
+    if ((!t && attachments.length === 0) || uploading) return;
+    onSend(t, attachments);
     setText("");
+    for (const p of pending) URL.revokeObjectURL(p.preview);
+    setPending([]);
   };
-  const ready = !!text.trim();
+  const ready = (!!text.trim() || attachments.length > 0) && !uploading;
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-3 pb-3 sm:px-6 sm:pb-5">
       <div className="pointer-events-auto mx-auto w-full max-w-[760px]">
@@ -476,8 +522,62 @@ export function Composer({ placeholder, onSend, hint }: { placeholder: string; o
             </motion.div>
           )}
         </AnimatePresence>
-        <div className="glass lens flex items-end gap-2 rounded-[28px] p-1.5 pl-5">
+        <div
+          className={`glass lens rounded-[28px] p-1.5 ${allowImages ? "pl-1.5" : "pl-5"}`}
+          onDragOver={allowImages ? (e) => e.preventDefault() : undefined}
+          onDrop={
+            allowImages
+              ? (e) => {
+                  e.preventDefault();
+                  addFiles(e.dataTransfer.files);
+                }
+              : undefined
+          }
+        >
+          {pending.length > 0 && (
+            <div className="flex flex-wrap gap-2 px-2 pt-1.5 pb-1">
+              {pending.map((p) => (
+                <div key={p.key} className="relative h-16 w-16 overflow-hidden rounded-[14px] bg-surface-2">
+                  <img src={p.preview} alt="" className={`h-full w-full object-cover ${p.attachment ? "" : "opacity-50"}`} />
+                  {!p.attachment && <span className="absolute inset-0 flex items-center justify-center text-[11px] font-medium">Uploading…</span>}
+                  <button type="button" onClick={() => remove(p.key)} aria-label="Remove image" className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/70 text-white">
+                    <X size={12} strokeWidth={2.6} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex items-end gap-2">
+          {allowImages && (
+            <>
+              <button type="button" className="btn btn-ghost btn-icon h-10 w-10 shrink-0 text-text-2" onClick={() => fileInput.current?.click()} aria-label="Attach images">
+                <ImagePlus size={19} strokeWidth={2.2} />
+              </button>
+              <input
+                ref={fileInput}
+                type="file"
+                accept={ACCEPTED_IMAGES.join(",")}
+                multiple
+                hidden
+                onChange={(e) => {
+                  addFiles(e.target.files ?? []);
+                  e.target.value = "";
+                }}
+              />
+            </>
+          )}
           <textarea
+            onPaste={
+              allowImages
+                ? (e) => {
+                    const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
+                    if (files.length) {
+                      e.preventDefault();
+                      addFiles(files);
+                    }
+                  }
+                : undefined
+            }
             ref={ref}
             rows={1}
             value={text}
@@ -497,6 +597,7 @@ export function Composer({ placeholder, onSend, hint }: { placeholder: string; o
               <ArrowUp size={20} strokeWidth={2.6} />
             </LiquidButton>
           </motion.span>
+          </div>
         </div>
       </div>
     </div>

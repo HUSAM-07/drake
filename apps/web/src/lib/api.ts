@@ -1,5 +1,6 @@
 // Thin REST client for the Drake app server.
-import type { Approval, BotSummary, Group, MemoryItem, Routine, RunRecord, Skill, TranscriptEntry } from "@drake/core";
+import type { Approval, Attachment, BotSummary, Group, MemoryItem, Routine, RunRecord, Skill, TranscriptEntry } from "@drake/core";
+import type { PreparedImage } from "./images";
 
 const TOKEN_KEY = "drake.token";
 
@@ -93,7 +94,25 @@ export const api = {
   deleteBot: (id: string) => req("DELETE", `/api/bots/${id}`),
   messages: (id: string, opts: { before?: number; activity?: boolean } = {}) =>
     req<Entry[]>("GET", `/api/bots/${id}/messages?limit=150${opts.before ? `&before=${opts.before}` : ""}${opts.activity ? "&activity=1" : ""}`),
-  send: (id: string, text: string, clientId: string) => req<{ entry: Entry; runId: string | null; queued: boolean }>("POST", `/api/bots/${id}/messages`, { text, clientId, surface: "web" }),
+  send: (id: string, text: string, clientId: string, attachments: Attachment[] = []) =>
+    req<{ entry: Entry; runId: string | null; queued: boolean }>("POST", `/api/bots/${id}/messages`, { text, clientId, surface: "web", attachments: attachments.map((a) => a.id) }),
+  upload: async (img: PreparedImage): Promise<Attachment> => {
+    const token = getToken();
+    const res = await fetch("/api/uploads", {
+      method: "POST",
+      headers: {
+        "content-type": img.blob.type,
+        "x-file-name": encodeURIComponent(img.name),
+        "x-image-width": String(img.width),
+        "x-image-height": String(img.height),
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      body: img.blob,
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) throw new ApiError(res.status, json?.error ?? "upload_failed", json?.detail);
+    return json as Attachment;
+  },
   read: (id: string) => req("POST", `/api/bots/${id}/read`),
   runs: (id: string) => req<RunRecord[]>("GET", `/api/bots/${id}/runs?limit=30`),
   cancelRun: (id: string, runId: string) => req<RunRecord>("POST", `/api/bots/${id}/runs/${runId}/cancel`),

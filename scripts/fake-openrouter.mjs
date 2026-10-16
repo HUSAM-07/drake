@@ -11,7 +11,7 @@ import http from "node:http";
 const port = Number(process.env.PORT ?? 8790);
 const outbox = [];
 
-const text = (m) => (typeof m?.content === "string" ? m.content : Array.isArray(m?.content) ? m.content.map((p) => p.text).join("") : "");
+const text = (m) => (typeof m?.content === "string" ? m.content : Array.isArray(m?.content) ? m.content.map((p) => p.text ?? "").join("") : "");
 let n = 0;
 const call = (name, args) => ({ id: `call_${++n}`, type: "function", function: { name, arguments: JSON.stringify(args) } });
 
@@ -48,6 +48,8 @@ function reply(body) {
   if (/ask @\w+/i.test(u)) return { tool_calls: [call("tool_search", { query: "message another bot" })] };
   if (/remember/i.test(u)) return { tool_calls: [call("memory_write", { scope: "core", content: "The human prefers short answers." })] };
   if (/research/i.test(u)) return { tool_calls: [call("tool_search", { query: "delegate to a sub-agent" })] };
+  const images = Array.isArray(lastUser?.content) ? lastUser.content.filter((p) => p.type === "image_url") : [];
+  if (images.length) return { content: `I can see ${images.length} image${images.length > 1 ? "s" : ""} at ${images.map((p) => new URL(p.image_url.url).pathname.split("/")[2]).join(", ")}.` };
   const plain = u.replace(/<\/?wake[^>]*>/g, "").trim();
   return { content: `Echo: ${plain.split("\n").pop()}` };
 }

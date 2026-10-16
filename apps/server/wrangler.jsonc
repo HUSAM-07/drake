@@ -11,7 +11,7 @@
     "directory": "./public",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/hooks/*", "/internal/*"]
+    "run_worker_first": ["/api/*", "/hooks/*", "/internal/*", "/f/*"]
   },
   "vars": {
     "PUBLIC_URL": "https://drake.ihusam.tech",
@@ -38,6 +38,8 @@
   "browser": { "binding": "BROWSER" },
   "env": {
     "dev": {
+      // Don't inherit the production custom domain.
+      "routes": [],
       "vars": {
         "PUBLIC_URL": "http://localhost:8787",
         "OPENROUTER_BASE_URL": "https://openrouter.ai/api/v1",

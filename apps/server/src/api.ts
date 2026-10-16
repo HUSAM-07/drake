@@ -29,6 +29,7 @@ import { randomToken, timingSafeEqual } from "./crypto";
 import { handleSlackEvent, handleSlackInteractive, setupSlack, verifySlack, type SlackConfig } from "./connectors/slack";
 import { checkOpenRouterKey, exchangeOpenRouterCode, getOpenRouterKey, saveOpenRouterKey, sharedKeyAllowed } from "./connectors/openrouter";
 import { firstSeen, getConnector, putConnector } from "./connectors/store";
+import { IMAGE_TYPES, loadAttachments, MAX_UPLOAD_BYTES, storeImage, verifyFileSig } from "./files";
 import { createLinkCode, handleTelegramUpdate, setupTelegram, type TelegramConfig } from "./connectors/telegram";
 import type { AccountSettings, BotRow, Env } from "./env";
 
@@ -127,6 +128,21 @@ export async function createBot(env: Env, accountId: string, input: Partial<{ na
 // =================================================================== public
 
 app.get("/api/health", (c) => c.json({ ok: true, name: "drake", engine: c.env.RUN_ENGINE, llm: "byok", at: Date.now() }));
+
+// Signed file links (see files.ts): fetched by <img> tags, the model provider and the bots' computers.
+app.get("/f/:id/:sig", async (c) => {
+  const { id, sig } = c.req.param();
+  if (!/^img_[a-z0-9]+$/.test(id) || !(await verifyFileSig(c.env, id, sig))) return c.text("not found", 404);
+  const obj = await c.env.FILES.get(`uploads/${id}`);
+  if (!obj) return c.text("not found", 404);
+  return new Response(obj.body, {
+    headers: {
+      "content-type": obj.httpMetadata?.contentType ?? "application/octet-stream",
+      "cache-control": "private, max-age=31536000, immutable",
+      "x-content-type-options": "nosniff",
+    },
+  });
+});
 
 app.post("/api/auth/signup", async (c) => {
   const b = await body<{ email: string; password: string; name: string; timezone: string }>(c);
@@ -319,17 +335,33 @@ api.get("/bots/:id/messages", async (c) => {
 api.post("/bots/:id/messages", async (c) => {
   const r = await ownBot(c);
   if (!r) return notFound(c);
-  const b = await body<{ text: string; surface: "web" | "cli" | "api"; clientId: string }>(c);
-  if (!b.text?.trim()) return c.json({ error: "text_required" }, 400);
+  const b = await body<{ text: string; surface: "web" | "cli" | "api"; clientId: string; attachments: string[] }>(c);
+  const attachments = await loadAttachments(c.env, c.get("account").id, b.attachments);
+  if (!attachments) return c.json({ error: "invalid_attachments", detail: "Attach up to 8 images you uploaded." }, 400);
+  if (!b.text?.trim() && attachments.length === 0) return c.json({ error: "text_required" }, 400);
   const surface = b.surface === "cli" || b.surface === "api" ? b.surface : "web";
   const res = await botStub(c.env, r.id).postUserMessage({
-    text: b.text.trim(),
+    text: b.text?.trim() ?? "",
+    attachments,
     surface,
     author: c.get("account").email,
     replyTo: { kind: surface === "cli" ? "cli" : "web" },
     dedupeKey: b.clientId ? `client:${b.clientId}` : undefined,
   });
   return c.json(res, 202);
+});
+
+// Raw image body; name and pixel size ride in headers (the web app measures them while resizing).
+api.post("/uploads", async (c) => {
+  const mime = (c.req.header("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  if (!IMAGE_TYPES.has(mime)) return c.json({ error: "unsupported_type", detail: "Upload a PNG, JPEG, WebP or GIF image." }, 415);
+  if (Number(c.req.header("content-length") ?? 0) > MAX_UPLOAD_BYTES) return c.json({ error: "too_large", detail: "Images can be up to 10 MB." }, 413);
+  const bytes = await c.req.arrayBuffer();
+  if (bytes.byteLength === 0) return c.json({ error: "empty_upload" }, 400);
+  if (bytes.byteLength > MAX_UPLOAD_BYTES) return c.json({ error: "too_large", detail: "Images can be up to 10 MB." }, 413);
+  const dim = (h: string) => Math.max(0, Math.min(100_000, Number(c.req.header(h)) || 0)) || undefined;
+  const name = decodeURIComponent(c.req.header("x-file-name") ?? "").replace(/[^\w.\- ]+/g, "_").slice(0, 120) || "image";
+  return c.json(await storeImage(c.env, c.get("account").id, bytes, { mime, name, width: dim("x-image-width"), height: dim("x-image-height") }), 201);
 });
 
 api.post("/bots/:id/read", async (c) => {

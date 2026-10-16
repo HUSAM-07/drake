@@ -125,6 +125,25 @@ async function main() {
   const run1 = await lastRun(primary.id);
   ok(run1.engine === (process.env.EXPECT_ENGINE ?? "workflows") && run1.usage.cost > 0 && run1.usage.cachedTokens > 0, `run executed on ${process.env.EXPECT_ENGINE ?? "workflows"}, usage + cache tracked`);
 
+  console.log("images");
+  // A real 1×1 PNG.
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  const upload = (bytes, type) =>
+    fetch(`${BASE}/api/uploads`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": type, "x-file-name": "pixel.png", "x-image-width": "1", "x-image-height": "1" }, body: bytes });
+  const up = await upload(png, "image/png");
+  const img = await up.json();
+  ok(up.status === 201 && img.id?.startsWith("img_") && /\/f\/img_[a-z0-9]+\/[0-9a-f]{32}$/.test(img.url) && img.width === 1, "image upload returns a signed URL");
+  const fetched = await fetch(img.url);
+  ok(fetched.status === 200 && fetched.headers.get("content-type") === "image/png" && (await fetched.arrayBuffer()).byteLength === png.length, "signed URL serves the image");
+  ok((await fetch(img.url.replace(/[0-9a-f]{32}$/, "0".repeat(32)))).status === 404, "a forged signature is rejected");
+  ok((await upload(Buffer.from("hello"), "text/plain")).status === 415, "non-image uploads are refused");
+  ok((await api("POST", `/api/bots/${primary.id}/messages`, { text: "look", attachments: ["img_notmine"] })).status === 400, "only your own uploads can be attached");
+  await api("POST", `/api/bots/${primary.id}/messages`, { text: "what is in this picture", attachments: [img.id] });
+  await waitIdle(primary.id, "image run");
+  ok((await lastAssistant(primary.id))?.text === `I can see 1 image at ${img.id}.`, "the model receives the image as a vision input");
+  const sent = (await api("GET", `/api/bots/${primary.id}/messages?limit=10`)).json.find((e) => e.kind === "user" && e.attachments?.length);
+  ok(sent?.attachments[0].id === img.id && sent.attachments[0].url === img.url, "the message keeps its attachment for the UI");
+
   console.log("tools + computer");
   await say(primary.id, "please write a file");
   await waitIdle(primary.id, "write run");
