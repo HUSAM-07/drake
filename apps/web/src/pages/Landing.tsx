@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { getToken } from "../lib/api";
+import { AsciiDrake } from "../components/AsciiDrake";
 import { Avatar, GithubIcon, LiquidButton, Logo, SlackIcon } from "../components/ui";
 
 const spring = { type: "spring" as const, stiffness: 260, damping: 30 };
@@ -185,37 +186,62 @@ export function Landing() {
           <div className="absolute inset-x-0 bottom-0 h-56 bg-gradient-to-b from-transparent to-bg" />
         </div>
 
-        <div className="mx-auto max-w-6xl px-5 text-center">
-          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="inline-flex">
-            <span className="glass inline-flex items-center gap-2 rounded-full py-1.5 pr-4 pl-1.5 text-[13px] font-medium">
-              <span className="relative rounded-full bg-blue px-2 py-0.5 text-[11px] font-bold text-white">NEW</span>
-              <span className="relative">Always-on agents · Cloudflare · any model via OpenRouter</span>
-            </span>
-          </motion.div>
-          <motion.h1
-            initial={{ opacity: 0, y: 20, filter: "blur(8px)" }}
-            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-            transition={{ ...spring, delay: 0.05 }}
-            className="mx-auto mt-7 max-w-5xl text-[52px] leading-[1.02] font-bold tracking-[-0.045em] sm:text-[96px]"
-          >
-            Teammates that{" "}
-            <span className="bg-gradient-to-b from-[#ffb340] via-[#ff7a1a] to-[#ff3b30] bg-clip-text font-serif font-normal tracking-[-0.03em] text-transparent italic">never</span>{" "}
-            clock out.
-          </motion.h1>
-          <motion.p initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.12 }} className="mx-auto mt-7 max-w-[680px] text-[19px] leading-[1.45] tracking-[-0.02em] text-text-2 sm:text-[22px]">
-            Drake bots have their own computer, memory and schedule. Give one a job, close your laptop, and hear back only when it matters.
-          </motion.p>
-          <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.2 }} className="mt-10 flex flex-wrap items-center justify-center gap-3">
-            <Link to={authed ? "/app" : "/signup"}>
-              <LiquidButton shimmer className="btn-primary h-12 px-7 text-[17px]">
-                Hire your first bot <ArrowRight size={18} strokeWidth={2.6} />
-              </LiquidButton>
-            </Link>
-            <InstallPill />
+        <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-10 px-5 lg:grid-cols-[0.88fr_1.12fr] lg:gap-4">
+          <div className="min-w-0 text-center lg:text-left">
+            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="inline-flex">
+              <span className="glass inline-flex items-center gap-2.5 rounded-full py-1.5 pr-4 pl-2 font-mono text-[13px]">
+                <span className="relative flex h-2.5 w-2.5">
+                  <span className="absolute inset-0 animate-ping rounded-full bg-green opacity-60" />
+                  <span className="relative h-2.5 w-2.5 rounded-full bg-green" />
+                </span>
+                <span className="relative">drake --status</span>
+                <span className="relative font-sans font-semibold text-green">always on</span>
+              </span>
+            </motion.div>
+            <motion.h1
+              initial={{ opacity: 0, y: 20, filter: "blur(8px)" }}
+              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+              transition={{ ...spring, delay: 0.05 }}
+              className="mt-7 text-[50px] leading-[1.0] font-bold tracking-[-0.045em] sm:text-[84px]"
+            >
+              Meet Drake,
+              <br />
+              the{" "}
+              <span className="bg-gradient-to-b from-[#ffb340] via-[#ff7a1a] to-[#ff3b30] bg-clip-text pr-2 font-serif font-normal tracking-[-0.03em] text-transparent italic">always&#8209;on</span>
+              <br />
+              agent.
+            </motion.h1>
+            <motion.p initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.12 }} className="mx-auto mt-7 max-w-[560px] text-[21px] leading-[1.4] font-medium tracking-[-0.02em] sm:text-[24px] lg:mx-0">
+              It works nights, skips lunch, and only bugs you when it actually matters.{" "}
+              <span className="text-muted">Your coffee machine could never.</span>
+            </motion.p>
+            <motion.p initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.16 }} className="mx-auto mt-4 max-w-[540px] text-[17px] leading-[1.5] tracking-[-0.015em] text-text-2 lg:mx-0">
+              Its own computer, its own memory, its own schedule. Give it a job, close the laptop, and hear back on the web, in your terminal, on Telegram or in Slack.
+            </motion.p>
+            <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.2 }} className="mt-9 flex flex-wrap items-center justify-center gap-3 lg:justify-start">
+              <Link to={authed ? "/app" : "/signup"}>
+                <LiquidButton shimmer className="btn-primary h-12 px-7 text-[17px]">
+                  Wake Drake up <ArrowRight size={18} strokeWidth={2.6} />
+                </LiquidButton>
+              </Link>
+              <InstallPill />
+            </motion.div>
+          </div>
+
+          <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={{ ...spring, delay: 0.1 }} className="order-first flex min-w-0 flex-col items-center lg:order-none">
+            <AsciiDrake />
+            <div className="glass mt-5 inline-flex max-w-full min-w-0 items-center gap-2 overflow-hidden rounded-full px-4 py-2 font-mono text-[12px] whitespace-nowrap sm:text-[13.5px]">
+              <span className="relative text-green">drake@cloud</span>
+              <span className="relative hidden text-muted sm:inline">~ %</span>
+              <span className="relative">uptime</span>
+              <span className="relative text-muted">→</span>
+              <span className="relative min-w-0 truncate text-orange">24/7 · 0 naps · 1 smug dragon</span>
+              <span className="cursor-blink relative inline-block h-[1.1em] w-[0.55em] bg-orange" />
+            </div>
           </motion.div>
         </div>
 
-        <div className="relative mx-auto mt-16 max-w-[1040px] px-5">
+        <div className="relative mx-auto mt-24 max-w-[1040px] px-5">
           <motion.div initial={{ opacity: 0, y: 40, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: "spring", stiffness: 90, damping: 20, delay: 0.25 }}>
             <ProductShot />
           </motion.div>
@@ -430,7 +456,8 @@ export function Landing() {
       <footer className="border-t border-line">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4 px-5 py-8 text-[14px] text-muted">
           <span className="flex items-center gap-2 font-semibold text-text"><Logo size={22} /> Drake</span>
-          <span>Always-on agents.</span>
+          <span>The always-on agent.</span>
+          <span className="text-[12px]">Dragon art from “Spiked dragon head” by Lorc, <a className="underline" href="https://game-icons.net">game-icons.net</a> (CC BY 3.0)</span>
           <span className="ml-auto flex items-center gap-5">
             <a href="#architecture" className="hover:text-text">Architecture</a>
             <Link to="/login" className="hover:text-text">Log in</Link>
