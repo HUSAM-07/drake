@@ -1,0 +1,334 @@
+// Tool registry. Core tools are always in the prompt; deferred tools are discovered with
+// `tool_search` and appended to the run's tool list (append-only → prompt cache stays warm).
+import type { ToolSchema } from "../llm/openrouter";
+import type { MemoryItem, MemoryScope, Routine, Skill } from "../types";
+
+export interface ExecResult {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+}
+
+/** The always-on computer (shared by all bots of an account). */
+export interface Computer {
+  exec(command: string, opts?: { cwd?: string; timeoutMs?: number }): Promise<ExecResult>;
+  readFile(path: string): Promise<string>;
+  writeFile(path: string, content: string): Promise<void>;
+  listFiles(path: string): Promise<{ name: string; type: "file" | "dir"; size?: number }[]>;
+  status(): Promise<{ provider: string; state: "running" | "sleeping" | "unknown"; detail?: string }>;
+}
+
+/** Capabilities the host (BotAgent) provides to tools. */
+export interface ToolRuntime {
+  botId: string;
+  botHandle: string;
+  computer: Computer;
+  sendToUser(text: string, urgency: "low" | "normal" | "urgent"): Promise<{ delivered: string[] }>;
+  memorySearch(query: string, limit: number): Promise<MemoryItem[]>;
+  memoryWrite(scope: MemoryScope, content: string, tags: string[]): Promise<MemoryItem>;
+  createRoutine(input: { name: string; cron: string; prompt: string; tz?: string }): Promise<Routine>;
+  listRoutines(): Promise<Routine[]>;
+  deleteRoutine(id: string): Promise<boolean>;
+  saveSkill(input: { name: string; description: string; body: string }): Promise<Skill>;
+  loadSkill(name: string): Promise<Skill | null>;
+  sendToBot(handle: string, text: string): Promise<{ ok: boolean; detail: string }>;
+  fetch: typeof fetch;
+  browser?: (url: string, actions: BrowserAction[]) => Promise<string>;
+}
+
+export type BrowserAction =
+  | { type: "click"; selector: string }
+  | { type: "type"; selector: string; text: string }
+  | { type: "wait"; ms: number }
+  | { type: "extract"; selector?: string }
+  | { type: "screenshot" };
+
+export interface ToolDef {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+  /** Core tools are always loaded; others are found with tool_search. */
+  core: boolean;
+  /** Whether Auto Review must look at calls to this tool. */
+  sensitive: boolean | ((args: Record<string, unknown>) => boolean);
+  /** Short tags to improve tool_search recall. */
+  keywords?: string[];
+  /** Not available to sub-agents. */
+  parentOnly?: boolean;
+}
+
+const str = (description: string) => ({ type: "string", description });
+
+export const TOOLS: ToolDef[] = [
+  {
+    name: "send_to_user",
+    description:
+      "Send a message to your human. This is the ONLY way to reach them during background work (routines, webhooks, messages from other bots). Use it when you have finished something, need a decision, or found something they would want to know. Do not use it for routine progress chatter. During a direct conversation your final reply is delivered automatically — you don't need this tool to answer.",
+    parameters: {
+      type: "object",
+      properties: {
+        text: str("Message in Markdown. Lead with the point."),
+        urgency: { type: "string", enum: ["low", "normal", "urgent"], description: "urgent bypasses quiet hours" },
+      },
+      required: ["text"],
+    },
+    core: true,
+    sensitive: false,
+    parentOnly: true,
+  },
+  {
+    name: "shell",
+    description:
+      "Run a shell command on your always-on Linux computer (shared with the other bots on this account). Working directory defaults to /workspace. Output is truncated.",
+    parameters: {
+      type: "object",
+      properties: { command: str("Command to run with bash -lc"), cwd: str("Working directory") },
+      required: ["command"],
+    },
+    core: true,
+    sensitive: true,
+    keywords: ["terminal", "bash", "run", "install", "code"],
+  },
+  {
+    name: "read_file",
+    description: "Read a text file from your computer.",
+    parameters: { type: "object", properties: { path: str("Absolute or /workspace-relative path") }, required: ["path"] },
+    core: true,
+    sensitive: false,
+  },
+  {
+    name: "write_file",
+    description: "Create or overwrite a text file on your computer.",
+    parameters: {
+      type: "object",
+      properties: { path: str("File path"), content: str("Full file contents") },
+      required: ["path", "content"],
+    },
+    core: true,
+    sensitive: true,
+  },
+  {
+    name: "list_files",
+    description: "List a directory on your computer.",
+    parameters: { type: "object", properties: { path: str("Directory, default /workspace") } },
+    core: true,
+    sensitive: false,
+  },
+  {
+    name: "web_fetch",
+    description: "Fetch a URL (GET) and return readable text. Use for docs, articles, APIs.",
+    parameters: { type: "object", properties: { url: str("http(s) URL") }, required: ["url"] },
+    core: true,
+    sensitive: false,
+    keywords: ["internet", "http", "download", "read page"],
+  },
+  {
+    name: "memory_search",
+    description: "Search your long-term memory and the account's shared memory.",
+    parameters: {
+      type: "object",
+      properties: { query: str("What to look for"), limit: { type: "number" } },
+      required: ["query"],
+    },
+    core: true,
+    sensitive: false,
+  },
+  {
+    name: "memory_write",
+    description:
+      "Save a durable fact. scope=core: small always-remembered profile facts (preferences, standing instructions). scope=long: searchable notes. scope=shared: facts every bot on the account should know. The user can see and edit all memories.",
+    parameters: {
+      type: "object",
+      properties: {
+        scope: { type: "string", enum: ["core", "long", "shared"] },
+        content: str("The fact, self-contained"),
+        tags: { type: "array", items: { type: "string" } },
+      },
+      required: ["scope", "content"],
+    },
+    core: true,
+    sensitive: false,
+  },
+  {
+    name: "tool_search",
+    description:
+      "Find additional tools by describing what you need (e.g. 'schedule a recurring task', 'delegate to a sub-agent', 'browser', 'message another bot', 'save a skill'). Matching tools become available for the rest of this run.",
+    parameters: { type: "object", properties: { query: str("Capability you need") }, required: ["query"] },
+    core: true,
+    sensitive: false,
+  },
+  // ---- deferred ----
+  {
+    name: "spawn_subagent",
+    description:
+      "Delegate a focused sub-task to a sub-agent with a fresh, empty working context. Returns only its final summary. Good for research, long investigations, or parallelisable chunks.",
+    parameters: {
+      type: "object",
+      properties: { task: str("Complete, self-contained task description and expected output") },
+      required: ["task"],
+    },
+    core: false,
+    sensitive: false,
+    parentOnly: true,
+    keywords: ["delegate", "subagent", "parallel", "research", "worker"],
+  },
+  {
+    name: "send_to_bot",
+    description: "Send a message to another bot on this account by handle. It wakes that bot.",
+    parameters: {
+      type: "object",
+      properties: { handle: str("Target bot handle, e.g. 'researcher'"), text: str("Message") },
+      required: ["handle", "text"],
+    },
+    core: false,
+    sensitive: false,
+    parentOnly: true,
+    keywords: ["team", "handoff", "agent", "message bot", "coordinate"],
+  },
+  {
+    name: "create_routine",
+    description:
+      "Schedule a recurring routine for yourself. cron is 5-field (min hour dom month dow) or @daily/@hourly/@weekdays. The prompt is what you will be told when it fires.",
+    parameters: {
+      type: "object",
+      properties: {
+        name: str("Short name"),
+        cron: str("Cron expression"),
+        prompt: str("Instruction delivered to you when the routine fires"),
+        tz: str("IANA timezone, default the bot's timezone"),
+      },
+      required: ["name", "cron", "prompt"],
+    },
+    core: false,
+    sensitive: true,
+    parentOnly: true,
+    keywords: ["schedule", "cron", "recurring", "every day", "remind", "timer"],
+  },
+  {
+    name: "list_routines",
+    description: "List your scheduled routines.",
+    parameters: { type: "object", properties: {} },
+    core: false,
+    sensitive: false,
+    keywords: ["schedule", "cron", "routines"],
+  },
+  {
+    name: "delete_routine",
+    description: "Delete one of your routines by id.",
+    parameters: { type: "object", properties: { id: str("Routine id") }, required: ["id"] },
+    core: false,
+    sensitive: false,
+    parentOnly: true,
+    keywords: ["schedule", "cron", "remove routine"],
+  },
+  {
+    name: "save_skill",
+    description:
+      "Save a reusable skill (steps, decision rules, expected output, safety boundaries) after successfully completing a task, so you or other bots can repeat it.",
+    parameters: {
+      type: "object",
+      properties: {
+        name: str("kebab-case name"),
+        description: str("One line: when to use it"),
+        body: str("Markdown instructions"),
+      },
+      required: ["name", "description", "body"],
+    },
+    core: false,
+    sensitive: false,
+    keywords: ["skill", "playbook", "remember how", "procedure"],
+  },
+  {
+    name: "load_skill",
+    description: "Load the full instructions of a skill listed in your skill index.",
+    parameters: { type: "object", properties: { name: str("Skill name") }, required: ["name"] },
+    core: false,
+    sensitive: false,
+    keywords: ["skill", "playbook", "instructions"],
+  },
+  {
+    name: "browser",
+    description:
+      "Open a URL in a real headless browser, optionally perform actions (click/type/wait/extract/screenshot), and return the page text. Use for JS-heavy sites or interacting with web apps.",
+    parameters: {
+      type: "object",
+      properties: {
+        url: str("URL"),
+        actions: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              type: { type: "string", enum: ["click", "type", "wait", "extract", "screenshot"] },
+              selector: { type: "string" },
+              text: { type: "string" },
+              ms: { type: "number" },
+            },
+            required: ["type"],
+          },
+        },
+      },
+      required: ["url"],
+    },
+    core: false,
+    sensitive: true,
+    keywords: ["browser", "website", "click", "login", "web app", "screenshot", "javascript"],
+  },
+  {
+    name: "http_request",
+    description: "Make an HTTP request with any method, headers and body (APIs, webhooks).",
+    parameters: {
+      type: "object",
+      properties: {
+        method: { type: "string", enum: ["GET", "POST", "PUT", "PATCH", "DELETE"] },
+        url: str("URL"),
+        headers: { type: "object", additionalProperties: { type: "string" } },
+        body: str("Request body"),
+      },
+      required: ["method", "url"],
+    },
+    core: false,
+    sensitive: (args) => String(args.method ?? "GET").toUpperCase() !== "GET",
+    keywords: ["api", "post", "webhook", "rest"],
+  },
+];
+
+export const TOOL_MAP = new Map(TOOLS.map((t) => [t.name, t]));
+
+export const CORE_TOOL_NAMES = TOOLS.filter((t) => t.core).map((t) => t.name);
+
+export function isSensitive(name: string, args: Record<string, unknown>): boolean {
+  const def = TOOL_MAP.get(name);
+  if (!def) return false;
+  return typeof def.sensitive === "function" ? def.sensitive(args) : def.sensitive;
+}
+
+export function toSchemas(names: string[], opts: { subagent?: boolean } = {}): ToolSchema[] {
+  // Sorted core first in definition order, then deferred in load order: stable prefix.
+  const out: ToolSchema[] = [];
+  for (const name of names) {
+    const def = TOOL_MAP.get(name);
+    if (!def) continue;
+    if (opts.subagent && def.parentOnly) continue;
+    out.push({ type: "function", function: { name: def.name, description: def.description, parameters: def.parameters } });
+  }
+  return out;
+}
+
+/** Keyword search over deferred tools. Deterministic, no model call. */
+export function searchTools(query: string, loaded: string[], limit = 3): ToolDef[] {
+  const q = query.toLowerCase();
+  const words = q.split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+  const scored = TOOLS.filter((t) => !t.core && !loaded.includes(t.name))
+    .map((t) => {
+      const hay = `${t.name.replace(/_/g, " ")} ${t.description} ${(t.keywords ?? []).join(" ")}`.toLowerCase();
+      let score = 0;
+      if (q.includes(t.name) || q.includes(t.name.replace(/_/g, " "))) score += 10;
+      for (const k of t.keywords ?? []) if (q.includes(k)) score += 4;
+      for (const w of words) if (hay.includes(w)) score += 1;
+      return { t, score };
+    })
+    .filter((s) => s.score > 0)
+    .sort((a, b) => b.score - a.score);
+  return scored.slice(0, limit).map((s) => s.t);
+}

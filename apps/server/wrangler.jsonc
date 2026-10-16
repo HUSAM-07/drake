@@ -1,0 +1,61 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "drake",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/hooks/*", "/internal/*"]
+  },
+  "vars": {
+    "PUBLIC_URL": "https://drake.example.com",
+    "OPENROUTER_BASE_URL": "https://openrouter.ai/api/v1",
+    "DEFAULT_MODEL": "anthropic/claude-sonnet-4.5",
+    "FAST_MODEL": "anthropic/claude-haiku-4.5",
+    "REVIEW_MODEL": "anthropic/claude-haiku-4.5",
+    "RUN_ENGINE": "workflows",
+    "COMPUTER_SLEEP_AFTER_MINUTES": "15",
+    "MAX_ITERATIONS": "24"
+  },
+  "d1_databases": [{ "binding": "DB", "database_name": "drake", "database_id": "REPLACE_WITH_D1_ID", "migrations_dir": "migrations" }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "drake-files" }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "BOT", "class_name": "BotAgent" },
+      { "name": "HUB", "class_name": "AccountHub" },
+      { "name": "COMPUTER", "class_name": "Computer" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BotAgent", "AccountHub", "Computer"] }],
+  "workflows": [{ "name": "drake-agent-run", "binding": "RUN_WORKFLOW", "class_name": "AgentRunWorkflow" }],
+  "containers": [{ "class_name": "Computer", "image": "./computer/Dockerfile", "instance_type": "standard-1", "max_instances": 50 }],
+  "browser": { "binding": "BROWSER" },
+  "env": {
+    "dev": {
+      "vars": {
+        "PUBLIC_URL": "http://localhost:8787",
+        "OPENROUTER_BASE_URL": "https://openrouter.ai/api/v1",
+        "DEFAULT_MODEL": "anthropic/claude-sonnet-4.5",
+        "FAST_MODEL": "anthropic/claude-haiku-4.5",
+        "REVIEW_MODEL": "anthropic/claude-haiku-4.5",
+        "RUN_ENGINE": "workflows",
+        "COMPUTER_SLEEP_AFTER_MINUTES": "15",
+        "MAX_ITERATIONS": "24"
+      },
+      "d1_databases": [{ "binding": "DB", "database_name": "drake-dev", "database_id": "local-drake-dev", "migrations_dir": "migrations" }],
+      "r2_buckets": [{ "binding": "FILES", "bucket_name": "drake-files-dev" }],
+      "durable_objects": {
+        "bindings": [
+          { "name": "BOT", "class_name": "BotAgent" },
+          { "name": "HUB", "class_name": "AccountHub" },
+          { "name": "COMPUTER", "class_name": "Computer" }
+        ]
+      },
+      "workflows": [{ "name": "drake-agent-run-dev", "binding": "RUN_WORKFLOW", "class_name": "AgentRunWorkflow" }]
+    }
+  }
+}

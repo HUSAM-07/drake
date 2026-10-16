@@ -1,0 +1,615 @@
+import { Hono, type Context } from "hono";
+import { cors } from "hono/cors";
+import {
+  BOT_COLORS,
+  BOT_EMOJIS,
+  id as newId,
+  isValidCron,
+  pick,
+  slugify,
+  type Approval,
+  type BotConfig,
+  type BotSummary,
+  type StepInput,
+} from "@drake/core";
+import {
+  accountForToken,
+  approveCliLogin,
+  bearer,
+  createAccount,
+  issueToken,
+  login,
+  pollCliLogin,
+  requireAuth,
+  revokeToken,
+  startCliLogin,
+  type AppEnv,
+} from "./auth";
+import { randomToken, timingSafeEqual } from "./crypto";
+import { handleSlackEvent, handleSlackInteractive, setupSlack, verifySlack, type SlackConfig } from "./connectors/slack";
+import { firstSeen, getConnector, putConnector } from "./connectors/store";
+import { createLinkCode, handleTelegramUpdate, setupTelegram, type TelegramConfig } from "./connectors/telegram";
+import type { AccountSettings, BotRow, Env } from "./env";
+
+export const app = new Hono<AppEnv>();
+
+app.use("/api/*", cors({ origin: (o) => o ?? "*", allowHeaders: ["authorization", "content-type"], allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE"] }));
+
+app.onError((err, c) => {
+  console.error(err);
+  return c.json({ error: "internal_error", detail: err.message }, 500);
+});
+
+const botStub = (env: Env, botId: string) => env.BOT.get(env.BOT.idFromName(botId));
+const hubStub = (env: Env, accountId: string) => env.HUB.get(env.HUB.idFromName(accountId));
+
+function rowToConfig(r: BotRow): BotConfig {
+  return {
+    id: r.id,
+    accountId: r.account_id,
+    name: r.name,
+    handle: r.handle,
+    role: r.role,
+    model: r.model ?? undefined,
+    emoji: r.emoji,
+    color: r.color,
+    timezone: r.timezone,
+    heartbeatMinutes: r.heartbeat_minutes,
+    createdAt: r.created_at,
+  };
+}
+
+async function summarise(env: Env, r: BotRow): Promise<BotSummary> {
+  const s = await botStub(env, r.id)
+    .summary()
+    .catch(() => ({ status: "idle" as const, unread: 0, attention: 0, lastMessage: null }));
+  return { ...rowToConfig(r), ...s, section: r.section, pinned: !!r.pinned, hidden: !!r.hidden };
+}
+
+async function ownBot(c: Context<AppEnv>): Promise<BotRow | null> {
+  return c.env.DB.prepare(`SELECT * FROM bots WHERE id = ? AND account_id = ?`).bind(c.req.param("id"), c.get("account").id).first<BotRow>();
+}
+
+const notFound = (c: Context) => c.json({ error: "not_found" }, 404);
+
+/** Untyped JSON response (avoids Hono's deep type inference on RPC-returned shapes). */
+const send = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+
+async function body<T>(c: Context): Promise<Partial<T>> {
+  try {
+    return (await c.req.json()) as Partial<T>;
+  } catch {
+    return {};
+  }
+}
+
+export const PRIMARY_ROLE = `You are the user's primary assistant: a proactive generalist who gets real work done.
+- Handle research, writing, planning, coding and admin tasks end to end using your computer and tools.
+- Keep track of what the user cares about and follow up on open loops.
+- When a task would benefit from a specialist, suggest creating a dedicated bot for it.`;
+
+export async function createBot(env: Env, accountId: string, input: Partial<{ name: string; handle: string; role: string; emoji: string; color: string; model: string; timezone: string; heartbeatMinutes: number | null; section: string }>): Promise<BotRow> {
+  const name = (input.name ?? "").trim() || "New Bot";
+  let handle = slugify(input.handle || name);
+  for (let i = 2; ; i++) {
+    const exists = await env.DB.prepare(`SELECT 1 FROM bots WHERE account_id = ? AND handle = ?`).bind(accountId, handle).first();
+    if (!exists) break;
+    handle = `${slugify(input.handle || name)}-${i}`;
+  }
+  const row: BotRow = {
+    id: newId("bot"),
+    account_id: accountId,
+    name,
+    handle,
+    role: input.role ?? "",
+    model: input.model || null,
+    emoji: input.emoji || pick(BOT_EMOJIS, handle + accountId),
+    color: input.color || pick(BOT_COLORS, accountId + handle),
+    timezone: input.timezone || "UTC",
+    section: input.section ?? null,
+    pinned: 0,
+    hidden: 0,
+    heartbeat_minutes: input.heartbeatMinutes ?? null,
+    webhook_secret: randomToken(18),
+    created_at: Date.now(),
+  };
+  await env.DB.prepare(
+    `INSERT INTO bots (id, account_id, name, handle, role, model, emoji, color, timezone, section, pinned, hidden, heartbeat_minutes, webhook_secret, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`,
+  )
+    .bind(row.id, accountId, row.name, row.handle, row.role, row.model, row.emoji, row.color, row.timezone, row.section, row.heartbeat_minutes, row.webhook_secret, row.created_at)
+    .run();
+  await botStub(env, row.id).init(rowToConfig(row));
+  return row;
+}
+
+// =================================================================== public
+
+app.get("/api/health", (c) => c.json({ ok: true, name: "drake", engine: c.env.RUN_ENGINE, llm: c.env.OPENROUTER_API_KEY ? "openrouter" : "not-configured", at: Date.now() }));
+
+app.post("/api/auth/signup", async (c) => {
+  const b = await body<{ email: string; password: string; name: string; timezone: string }>(c);
+  if (!b.email || !/^\S+@\S+\.\S+$/.test(b.email)) return c.json({ error: "invalid_email" }, 400);
+  if (!b.password || b.password.length < 8) return c.json({ error: "password_too_short", detail: "Use at least 8 characters." }, 400);
+  const exists = await c.env.DB.prepare(`SELECT 1 FROM accounts WHERE email = ?`).bind(b.email.toLowerCase().trim()).first();
+  if (exists) return c.json({ error: "email_taken" }, 409);
+  const acct = await createAccount(c.env, b.email, b.password, b.name ?? "");
+  if (b.timezone) await c.env.DB.prepare(`UPDATE accounts SET settings = ? WHERE id = ?`).bind(JSON.stringify({ timezone: b.timezone }), acct.id).run();
+  await createBot(c.env, acct.id, { name: "Primary", handle: "primary", role: PRIMARY_ROLE, emoji: "🐉", color: "#f97316", timezone: b.timezone || "UTC" });
+  const token = await issueToken(c.env, acct.id, "web", "web");
+  return c.json({ token, account: { id: acct.id, email: acct.email, name: acct.name } });
+});
+
+app.post("/api/auth/login", async (c) => {
+  const b = await body<{ email: string; password: string; kind: "web" | "cli" }>(c);
+  const acct = b.email && b.password ? await login(c.env, b.email, b.password) : null;
+  if (!acct) return c.json({ error: "invalid_credentials" }, 401);
+  const token = await issueToken(c.env, acct.id, b.kind === "cli" ? "cli" : "web", b.kind ?? "web");
+  return c.json({ token, account: { id: acct.id, email: acct.email, name: acct.name } });
+});
+
+app.post("/api/auth/cli/start", async (c) => {
+  const s = await startCliLogin(c.env);
+  return c.json({ ...s, url: `${c.env.PUBLIC_URL.replace(/\/$/, "")}/app/cli?code=${encodeURIComponent(s.code)}` });
+});
+
+app.post("/api/auth/cli/poll", async (c) => {
+  const b = await body<{ code: string; pollSecret: string }>(c);
+  if (!b.code || !b.pollSecret) return c.json({ error: "bad_request" }, 400);
+  return c.json(await pollCliLogin(c.env, b.code, b.pollSecret));
+});
+
+// Realtime: browsers can't set headers on WebSockets, so the token rides the query string.
+app.get("/api/realtime", async (c) => {
+  const acct = await accountForToken(c.env, bearer(c));
+  if (!acct) return c.text("unauthorized", 401);
+  const req = new Request(c.req.raw);
+  req.headers.set("x-drake-account", acct.id);
+  req.headers.set("x-drake-client", c.req.query("client") ?? "web");
+  return hubStub(c.env, acct.id).fetch(req);
+});
+
+// =================================================================== authenticated
+
+const api = new Hono<AppEnv>();
+api.use("*", requireAuth);
+
+api.get("/me", async (c) => {
+  const a = c.get("account");
+  return c.json({ id: a.id, email: a.email, name: a.name, settings: JSON.parse(a.settings || "{}") });
+});
+
+api.post("/auth/logout", async (c) => {
+  const t = bearer(c);
+  if (t) await revokeToken(c.env, t);
+  return c.json({ ok: true });
+});
+
+api.post("/auth/cli/approve", async (c) => {
+  const b = await body<{ code: string }>(c);
+  const ok = b.code ? await approveCliLogin(c.env, b.code, c.get("account").id) : false;
+  return ok ? c.json({ ok: true }) : c.json({ error: "invalid_or_expired_code" }, 400);
+});
+
+api.post("/tokens", async (c) => {
+  const b = await body<{ label: string }>(c);
+  return c.json({ token: await issueToken(c.env, c.get("account").id, "api", b.label ?? "api") });
+});
+
+api.get("/settings", (c) => c.json(JSON.parse(c.get("account").settings || "{}")));
+api.patch("/settings", async (c) => {
+  const cur = JSON.parse(c.get("account").settings || "{}") as AccountSettings;
+  const next = { ...cur, ...(await body<AccountSettings>(c)) };
+  await c.env.DB.prepare(`UPDATE accounts SET settings = ? WHERE id = ?`).bind(JSON.stringify(next), c.get("account").id).run();
+  return c.json(next);
+});
+
+// ---------------------------------------------------------------- bots
+
+api.get("/bots", async (c) => {
+  const rows = await c.env.DB.prepare(`SELECT * FROM bots WHERE account_id = ? ORDER BY pinned DESC, created_at`).bind(c.get("account").id).all<BotRow>();
+  return c.json(await Promise.all((rows.results ?? []).map((r) => summarise(c.env, r))));
+});
+
+api.post("/bots", async (c) => {
+  const b = await body<{ name: string; handle: string; role: string; emoji: string; color: string; model: string; timezone: string; heartbeatMinutes: number | null; section: string }>(c);
+  if (!b.name?.trim()) return c.json({ error: "name_required" }, 400);
+  const settings = JSON.parse(c.get("account").settings || "{}") as AccountSettings;
+  const row = await createBot(c.env, c.get("account").id, { ...b, timezone: b.timezone || settings.timezone });
+  const s = await summarise(c.env, row);
+  await hubStub(c.env, row.account_id).publish({ type: "bot.updated", bot: s });
+  return c.json(s, 201);
+});
+
+api.get("/bots/:id", async (c) => {
+  const r = await ownBot(c);
+  return r ? c.json({ ...(await summarise(c.env, r)), webhookUrl: `${c.env.PUBLIC_URL.replace(/\/$/, "")}/hooks/wake/${r.id}/${r.webhook_secret}` }) : notFound(c);
+});
+
+api.patch("/bots/:id", async (c) => {
+  const r = await ownBot(c);
+  if (!r) return notFound(c);
+  const b = await body<{ name: string; role: string; emoji: string; color: string; model: string | null; timezone: string; heartbeatMinutes: number | null; section: string | null; pinned: boolean; hidden: boolean }>(c);
+  const next: BotRow = {
+    ...r,
+    name: b.name?.trim() || r.name,
+    role: b.role ?? r.role,
+    emoji: b.emoji || r.emoji,
+    color: b.color || r.color,
+    model: b.model === undefined ? r.model : b.model || null,
+    timezone: b.timezone || r.timezone,
+    heartbeat_minutes: b.heartbeatMinutes === undefined ? r.heartbeat_minutes : b.heartbeatMinutes,
+    section: b.section === undefined ? r.section : b.section,
+    pinned: b.pinned === undefined ? r.pinned : b.pinned ? 1 : 0,
+    hidden: b.hidden === undefined ? r.hidden : b.hidden ? 1 : 0,
+  };
+  await c.env.DB.prepare(`UPDATE bots SET name=?, role=?, emoji=?, color=?, model=?, timezone=?, heartbeat_minutes=?, section=?, pinned=?, hidden=? WHERE id = ?`)
+    .bind(next.name, next.role, next.emoji, next.color, next.model, next.timezone, next.heartbeat_minutes, next.section, next.pinned, next.hidden, r.id)
+    .run();
+  await botStub(c.env, r.id).configure(rowToConfig(next));
+  const s = await summarise(c.env, next);
+  await hubStub(c.env, r.account_id).publish({ type: "bot.updated", bot: s });
+  return c.json(s);
+});
+
+api.delete("/bots/:id", async (c) => {
+  const r = await ownBot(c);
+  if (!r) return notFound(c);
+  await botStub(c.env, r.id).destroy();
+  await c.env.DB.prepare(`DELETE FROM bots WHERE id = ?`).bind(r.id).run();
+  await hubStub(c.env, r.account_id).publish({ type: "bot.deleted", botId: r.id });
+  return c.json({ ok: true });
+});
+
+api.get("/bots/:id/messages", async (c) => {
+  const r = await ownBot(c);
+  if (!r) return notFound(c);
+  const before = c.req.query("before");
+  return c.json(
+    await botStub(c.env, r.id).messages({
+      thread: c.req.query("thread") ?? "dm",
+      before: before ? Number(before) : undefined,
+      limit: Number(c.req.query("limit") ?? 100),
+      activity: c.req.query("activity") === "1",
+    }),
+  );
+});
+
+api.post("/bots/:id/messages", async (c) => {
+  const r = await ownBot(c);
+  if (!r) return notFound(c);
+  const b = await body<{ text: string; surface: "web" | "cli" | "api"; clientId: string }>(c);
+  if (!b.text?.trim()) return c.json({ error: "text_required" }, 400);
+  const surface = b.surface === "cli" || b.surface === "api" ? b.surface : "web";
+  const res = await botStub(c.env, r.id).postUserMessage({
+    text: b.text.trim(),
+    surface,
+    author: c.get("account").email,
+    replyTo: { kind: surface === "cli" ? "cli" : "web" },
+    dedupeKey: b.clientId ? `client:${b.clientId}` : undefined,
+  });
+  return c.json(res, 202);
+});
+
+api.post("/bots/:id/read", async (c) => {
+  const r = await ownBot(c);
+  if (!r) return notFound(c);
+  await botStub(c.env, r.id).markRead();
+  return c.json({ ok: true });
+});
+
+api.get("/bots/:id/runs", async (c) => {
+  const r = await ownBot(c);
+  return r ? c.json(await botStub(c.env, r.id).runs(Number(c.req.query("limit") ?? 20))) : notFound(c);
+});
+
+api.post("/bots/:id/runs/:runId/cancel", async (c) => {
+  const r = await ownBot(c);
+  return r ? c.json(await botStub(c.env, r.id).cancelRun(c.req.param("runId"))) : notFound(c);
+});
+
+// ---------------------------------------------------------------- approvals
+
+api.get("/approvals", async (c) => {
+  const rows = await c.env.DB.prepare(`SELECT * FROM bots WHERE account_id = ?`).bind(c.get("account").id).all<BotRow>();
+  const status = c.req.query("status") ?? "pending";
+  const lists = (await Promise.all((rows.results ?? []).map((r) => botStub(c.env, r.id).approvals(status)))) as unknown as Approval[][];
+  const out: Approval[] = lists.flat().filter((a) => status !== "pending" || a.status === "pending");
+  out.sort((a, b) => b.createdAt - a.createdAt);
+  return send(out);
+});
+
+api.post("/approvals/:botId/:approvalId", async (c) => {
+  const owner = await c.env.DB.prepare(`SELECT 1 FROM bots WHERE id = ? AND account_id = ?`).bind(c.req.param("botId"), c.get("account").id).first();
+  if (!owner) return notFound(c);
+  const b = await body<{ decision: "approve" | "reject" }>(c);
+  if (b.decision !== "approve" && b.decision !== "reject") return c.json({ error: "decision must be approve|reject" }, 400);
+  const a = (await botStub(c.env, c.req.param("botId")).resolveApproval(c.req.param("approvalId"), b.decision)) as unknown as Approval;
+  return send(a);
+});
+
+// ---------------------------------------------------------------- routines
+
+api.get("/bots/:id/routines", async (c) => {
+  const r = await ownBot(c);
+  return r ? c.json(await botStub(c.env, r.id).routines()) : notFound(c);
+});
+
+api.post("/bots/:id/routines", async (c) => {
+  const r = await ownBot(c);
+  if (!r) return notFound(c);
+  const b = await body<{ name: string; cron: string; prompt: string; tz: string; enabled: boolean }>(c);
+  if (!b.cron || !isValidCron(b.cron)) return c.json({ error: "invalid_cron" }, 400);
+  if (!b.name?.trim()) return c.json({ error: "name_required" }, 400);
+  return c.json(await botStub(c.env, r.id).addRoutine({ name: b.name.trim(), cron: b.cron, prompt: b.prompt ?? "", tz: b.tz, enabled: b.enabled }), 201);
+});
+
+api.patch("/bots/:id/routines/:rid", async (c) => {
+  const r = await ownBot(c);
+  if (!r) return notFound(c);
+  const b = await body<{ name: string; cron: string; prompt: string; tz: string; enabled: boolean }>(c);
+  if (b.cron && !isValidCron(b.cron)) return c.json({ error: "invalid_cron" }, 400);
+  const out = await botStub(c.env, r.id).updateRoutine(c.req.param("rid"), b);
+  return out ? c.json(out) : notFound(c);
+});
+
+api.delete("/bots/:id/routines/:rid", async (c) => {
+  const r = await ownBot(c);
+  return r ? c.json({ ok: await botStub(c.env, r.id).deleteRoutine(c.req.param("rid")) }) : notFound(c);
+});
+
+api.post("/bots/:id/routines/:rid/run", async (c) => {
+  const r = await ownBot(c);
+  return r ? c.json(await botStub(c.env, r.id).runRoutineNow(c.req.param("rid"))) : notFound(c);
+});
+
+// ---------------------------------------------------------------- memory & skills
+
+api.get("/bots/:id/memory", async (c) => {
+  const r = await ownBot(c);
+  return r ? c.json(await botStub(c.env, r.id).memories()) : notFound(c);
+});
+
+api.post("/bots/:id/memory", async (c) => {
+  const r = await ownBot(c);
+  if (!r) return notFound(c);
+  const b = await body<{ scope: "core" | "long" | "shared"; content: string; tags: string[] }>(c);
+  if (!b.content?.trim()) return c.json({ error: "content_required" }, 400);
+  return c.json(await botStub(c.env, r.id).addMemory(b.scope ?? "long", b.content.trim(), b.tags ?? []), 201);
+});
+
+api.delete("/bots/:id/memory/:mid", async (c) => {
+  const r = await ownBot(c);
+  return r ? c.json({ ok: await botStub(c.env, r.id).deleteMemory(c.req.param("mid")) }) : notFound(c);
+});
+
+api.get("/memory/shared", async (c) => {
+  const rows = await c.env.DB.prepare(`SELECT * FROM shared_memory WHERE account_id = ? ORDER BY created_at DESC`).bind(c.get("account").id).all<any>();
+  return c.json((rows.results ?? []).map((r: any) => ({ id: r.id, scope: "shared", content: r.content, tags: JSON.parse(r.tags), botId: r.bot_id, createdAt: r.created_at })));
+});
+
+api.delete("/memory/shared/:mid", async (c) => {
+  await c.env.DB.prepare(`DELETE FROM shared_memory WHERE id = ? AND account_id = ?`).bind(c.req.param("mid"), c.get("account").id).run();
+  return c.json({ ok: true });
+});
+
+api.get("/skills", async (c) => {
+  const rows = await c.env.DB.prepare(`SELECT * FROM skills WHERE account_id = ? ORDER BY name`).bind(c.get("account").id).all<any>();
+  return c.json((rows.results ?? []).map((r: any) => ({ id: r.id, name: r.name, description: r.description, body: r.body, createdBy: r.created_by, createdAt: r.created_at })));
+});
+
+api.post("/skills", async (c) => {
+  const b = await body<{ name: string; description: string; body: string }>(c);
+  if (!b.name?.trim() || !b.description?.trim() || !b.body?.trim()) return c.json({ error: "name, description and body are required" }, 400);
+  const name = b.name.toLowerCase().replace(/[^a-z0-9-]+/g, "-").slice(0, 60);
+  await c.env.DB.prepare(
+    `INSERT INTO skills (id, account_id, name, description, body, created_by, created_at) VALUES (?, ?, ?, ?, ?, 'you', ?)
+     ON CONFLICT(account_id, name) DO UPDATE SET description = excluded.description, body = excluded.body`,
+  )
+    .bind(newId("skl"), c.get("account").id, name, b.description.trim(), b.body, Date.now())
+    .run();
+  return c.json({ ok: true, name }, 201);
+});
+
+api.delete("/skills/:sid", async (c) => {
+  await c.env.DB.prepare(`DELETE FROM skills WHERE id = ? AND account_id = ?`).bind(c.req.param("sid"), c.get("account").id).run();
+  return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- groups
+
+api.get("/groups", async (c) => {
+  const rows = await c.env.DB.prepare(`SELECT * FROM groups_ WHERE account_id = ? ORDER BY created_at`).bind(c.get("account").id).all<any>();
+  return c.json((rows.results ?? []).map((g: any) => ({ id: g.id, name: g.name, botIds: JSON.parse(g.bot_ids), createdAt: g.created_at })));
+});
+
+api.post("/groups", async (c) => {
+  const b = await body<{ name: string; botIds: string[] }>(c);
+  const ids = [...new Set(b.botIds ?? [])];
+  if (!b.name?.trim() || ids.length < 2 || ids.length > 6) return c.json({ error: "a group needs a name and 2-6 bots" }, 400);
+  const owned = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM bots WHERE account_id = ? AND id IN (${ids.map(() => "?").join(",")})`).bind(c.get("account").id, ...ids).first<{ n: number }>();
+  if (owned?.n !== ids.length) return c.json({ error: "unknown bot in group" }, 400);
+  const g = { id: newId("grp"), name: b.name.trim(), botIds: ids, createdAt: Date.now() };
+  await c.env.DB.prepare(`INSERT INTO groups_ (id, account_id, name, bot_ids, created_at) VALUES (?, ?, ?, ?, ?)`).bind(g.id, c.get("account").id, g.name, JSON.stringify(ids), g.createdAt).run();
+  return c.json(g, 201);
+});
+
+api.delete("/groups/:gid", async (c) => {
+  await c.env.DB.prepare(`DELETE FROM groups_ WHERE id = ? AND account_id = ?`).bind(c.req.param("gid"), c.get("account").id).run();
+  return c.json({ ok: true });
+});
+
+api.get("/groups/:gid/messages", async (c) => c.json(await hubStub(c.env, c.get("account").id).groupMessages(c.req.param("gid"))));
+
+api.post("/groups/:gid/messages", async (c) => {
+  const b = await body<{ text: string }>(c);
+  if (!b.text?.trim()) return c.json({ error: "text_required" }, 400);
+  const a = c.get("account");
+  return c.json(await hubStub(c.env, a.id).postGroupMessage({ accountId: a.id, groupId: c.req.param("gid"), author: a.name || a.email, authorKind: "user", text: b.text.trim() }), 202);
+});
+
+// ---------------------------------------------------------------- computer
+
+const computer = (c: Context<AppEnv>) => c.env.COMPUTER.get(c.env.COMPUTER.idFromName(c.get("account").id));
+
+api.get("/computer", async (c) => c.json(await computer(c).status()));
+api.get("/computer/files", async (c) => {
+  try {
+    return c.json(await computer(c).listFiles(c.req.query("path") ?? "/workspace"));
+  } catch (err) {
+    return c.json({ error: (err as Error).message }, 400);
+  }
+});
+api.get("/computer/file", async (c) => {
+  try {
+    return c.json({ path: c.req.query("path"), content: await computer(c).readFile(c.req.query("path") ?? "") });
+  } catch (err) {
+    return c.json({ error: (err as Error).message }, 400);
+  }
+});
+api.post("/computer/sleep", async (c) => c.json(await computer(c).sleep()));
+
+// ---------------------------------------------------------------- connectors
+
+api.get("/connectors", async (c) => {
+  const a = c.get("account");
+  const rows = await c.env.DB.prepare(`SELECT kind, public, created_at FROM connectors WHERE account_id = ?`).bind(a.id).all<{ kind: string; public: string; created_at: number }>();
+  const links = await c.env.DB.prepare(`SELECT id, kind, external_id, label, active_bot_id, proactive, created_at FROM links WHERE account_id = ? ORDER BY created_at`).bind(a.id).all<any>();
+  const base = c.env.PUBLIC_URL.replace(/\/$/, "");
+  const out: Record<string, unknown> = {};
+  for (const kind of ["telegram", "slack"]) {
+    const row = (rows.results ?? []).find((r) => r.kind === kind);
+    out[kind] = {
+      configured: !!row,
+      ...(row ? JSON.parse(row.public) : {}),
+      links: (links.results ?? []).filter((l: any) => l.kind === kind).map((l: any) => ({ id: l.id, externalId: l.external_id, label: l.label, activeBotId: l.active_bot_id, proactive: !!l.proactive })),
+      webhookUrl: kind === "slack" ? `${base}/hooks/slack/${a.id}` : `${base}/hooks/telegram/${a.id}`,
+      interactivityUrl: kind === "slack" ? `${base}/hooks/slack/${a.id}/interactive` : undefined,
+    };
+  }
+  return c.json(out);
+});
+
+api.put("/connectors/telegram", async (c) => {
+  const b = await body<{ botToken: string }>(c);
+  if (!b.botToken?.includes(":")) return c.json({ error: "invalid_bot_token" }, 400);
+  try {
+    const { username, config } = await setupTelegram(c.env, c.get("account").id, b.botToken.trim());
+    await putConnector(c.env, c.get("account").id, "telegram", config, { username });
+    const code = await createLinkCode(c.env, c.get("account").id, "telegram");
+    return c.json({ ok: true, username, linkUrl: `https://t.me/${username}?start=${code}`, code });
+  } catch (err) {
+    return c.json({ error: "telegram_setup_failed", detail: (err as Error).message }, 400);
+  }
+});
+
+api.post("/connectors/telegram/link", async (c) => {
+  const conn = await getConnector<TelegramConfig>(c.env, c.get("account").id, "telegram");
+  if (!conn) return c.json({ error: "telegram_not_configured" }, 400);
+  const code = await createLinkCode(c.env, c.get("account").id, "telegram");
+  return c.json({ code, linkUrl: `https://t.me/${conn.config.username}?start=${code}` });
+});
+
+api.put("/connectors/slack", async (c) => {
+  const b = await body<{ botToken: string; signingSecret: string }>(c);
+  if (!b.botToken?.startsWith("xoxb-") || !b.signingSecret) return c.json({ error: "botToken (xoxb-…) and signingSecret are required" }, 400);
+  try {
+    const s = await setupSlack(c.env, b.botToken.trim(), b.signingSecret.trim());
+    await putConnector(c.env, c.get("account").id, "slack", s.config, s.public);
+    return c.json({ ok: true, ...s.public });
+  } catch (err) {
+    return c.json({ error: "slack_setup_failed", detail: (err as Error).message }, 400);
+  }
+});
+
+api.delete("/connectors/:kind", async (c) => {
+  const a = c.get("account");
+  await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM connectors WHERE account_id = ? AND kind = ?`).bind(a.id, c.req.param("kind")),
+    c.env.DB.prepare(`DELETE FROM links WHERE account_id = ? AND kind = ?`).bind(a.id, c.req.param("kind")),
+  ]);
+  return c.json({ ok: true });
+});
+
+api.patch("/links/:lid", async (c) => {
+  const b = await body<{ proactive: boolean; activeBotId: string | null }>(c);
+  const a = c.get("account");
+  if (b.activeBotId) {
+    const own = await c.env.DB.prepare(`SELECT 1 FROM bots WHERE id = ? AND account_id = ?`).bind(b.activeBotId, a.id).first();
+    if (!own) return c.json({ error: "unknown bot" }, 400);
+  }
+  await c.env.DB.prepare(`UPDATE links SET proactive = COALESCE(?, proactive), active_bot_id = COALESCE(?, active_bot_id) WHERE id = ? AND account_id = ?`)
+    .bind(b.proactive === undefined ? null : b.proactive ? 1 : 0, b.activeBotId ?? null, c.req.param("lid"), a.id)
+    .run();
+  return c.json({ ok: true });
+});
+
+api.delete("/links/:lid", async (c) => {
+  await c.env.DB.prepare(`DELETE FROM links WHERE id = ? AND account_id = ?`).bind(c.req.param("lid"), c.get("account").id).run();
+  return c.json({ ok: true });
+});
+
+app.route("/api", api);
+
+// =================================================================== webhooks
+
+// Generic external event → a `webhook` wake (gated by the cheap model before a full turn).
+app.post("/hooks/wake/:botId/:secret", async (c) => {
+  const r = await c.env.DB.prepare(`SELECT * FROM bots WHERE id = ?`).bind(c.req.param("botId")).first<BotRow>();
+  if (!r || !timingSafeEqual(r.webhook_secret, c.req.param("secret"))) return c.json({ error: "not_found" }, 404);
+  const raw = await c.req.text();
+  const source = c.req.header("x-drake-source") ?? c.req.header("user-agent")?.split("/")[0] ?? "webhook";
+  const res = await botStub(c.env, r.id).wake({
+    kind: "webhook",
+    text: `Webhook from ${source}:\n${raw.slice(0, 8000)}`,
+    surface: "api",
+    author: source,
+    dedupeKey: c.req.header("x-drake-event-id") ? `wh:${c.req.header("x-drake-event-id")}` : undefined,
+  });
+  return c.json({ accepted: !res.duplicate, runId: res.runId }, 202);
+});
+
+app.post("/hooks/telegram/:accountId", async (c) => {
+  const accountId = c.req.param("accountId");
+  const conn = await getConnector<TelegramConfig>(c.env, accountId, "telegram");
+  if (!conn || !timingSafeEqual(c.req.header("x-telegram-bot-api-secret-token") ?? "", conn.config.webhookSecret)) return c.json({ error: "forbidden" }, 403);
+  const update = await c.req.json<any>();
+  if (!(await firstSeen(c.env, `tg:${accountId}:${update.update_id}`))) return c.json({ ok: true, duplicate: true });
+  c.executionCtx.waitUntil(handleTelegramUpdate(c.env, accountId, update).catch((e) => console.error("telegram", e)));
+  return c.json({ ok: true });
+});
+
+app.post("/hooks/slack/:accountId", async (c) => {
+  const accountId = c.req.param("accountId");
+  const conn = await getConnector<SlackConfig>(c.env, accountId, "slack");
+  const raw = await c.req.text();
+  if (!conn || !(await verifySlack(conn.config.signingSecret, c.req.raw.headers, raw))) return c.json({ error: "invalid_signature" }, 401);
+  const payload = JSON.parse(raw);
+  if (payload.type === "url_verification") return c.json({ challenge: payload.challenge });
+  if (payload.type === "event_callback") {
+    if (!(await firstSeen(c.env, `slack:${accountId}:${payload.event_id}`))) return c.json({ ok: true, duplicate: true });
+    c.executionCtx.waitUntil(handleSlackEvent(c.env, accountId, payload).catch((e) => console.error("slack", e)));
+  }
+  return c.json({ ok: true });
+});
+
+app.post("/hooks/slack/:accountId/interactive", async (c) => {
+  const accountId = c.req.param("accountId");
+  const conn = await getConnector<SlackConfig>(c.env, accountId, "slack");
+  const raw = await c.req.text();
+  if (!conn || !(await verifySlack(conn.config.signingSecret, c.req.raw.headers, raw))) return c.json({ error: "invalid_signature" }, 401);
+  const payload = JSON.parse(new URLSearchParams(raw).get("payload") ?? "{}");
+  c.executionCtx.waitUntil(handleSlackInteractive(c.env, accountId, payload).catch((e) => console.error("slack interactive", e)));
+  return c.body(null, 200);
+});
+
+// =================================================================== internal (Temporal activities)
+
+app.post("/internal/step", async (c) => {
+  const secret = c.env.INTERNAL_SECRET;
+  if (!secret || !timingSafeEqual(c.req.header("x-drake-internal") ?? "", secret)) return c.json({ error: "forbidden" }, 403);
+  const b = await c.req.json<{ botId: string; runId: string; name: string; input: StepInput }>();
+  return c.json(await botStub(c.env, b.botId).step(b.runId, b.name, b.input));
+});
+
+app.all("/api/*", (c) => c.json({ error: "not_found" }, 404));
