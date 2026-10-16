@@ -1,9 +1,11 @@
 import { marked } from "marked";
 import { Check, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useId, useMemo, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, type ReactNode, type RefObject } from "react";
+import { Link } from "react-router-dom";
 import { Button as AriaButton, Dialog, Modal as AriaModal, ModalOverlay, Switch as AriaSwitch } from "react-aria-components";
 import type { BotStatus } from "@drake/core";
+import { installSpecular, morphSpring, useElastic } from "../lib/liquid";
 import { useStore } from "../lib/store";
 
 // ---------------------------------------------------------------- markdown (sanitised)
@@ -37,24 +39,32 @@ export function Markdown({ text, className = "" }: { text: string; className?: s
 
 // ---------------------------------------------------------------- avatar & status
 
-/** A glossy app-icon squircle: tinted gradient body, top specular highlight, emoji glyph. */
-export function Avatar({ emoji, color, size = 28, status }: { emoji: string; color: string; size?: number; status?: BotStatus }) {
+/** A monochrome app-icon squircle: graphite body, glass highlight, greyscale glyph. */
+export function Avatar({ emoji, size = 28, status }: { emoji: string; color?: string; size?: number; status?: BotStatus }) {
   return (
     <span className="relative inline-flex shrink-0" style={{ width: size, height: size }}>
       <span
         className="avatar-shape inline-flex h-full w-full items-center justify-center overflow-hidden"
         style={{
-          background: `linear-gradient(160deg, color-mix(in oklab, ${color} 34%, #fff) 0%, color-mix(in oklab, ${color} 62%, transparent) 100%)`,
-          boxShadow: `inset 0 1px 0 rgb(255 255 255 / .55), inset 0 -2px 6px color-mix(in oklab, ${color} 40%, transparent), 0 1px 2px rgb(0 0 0 / .12), 0 4px 10px -4px color-mix(in oklab, ${color} 60%, transparent)`,
-          fontSize: size * 0.56,
+          background: "linear-gradient(160deg, var(--g-500) 0%, var(--g-200) 100%)",
+          boxShadow: "inset 0 1px 0 rgb(255 255 255 / .22), inset 0 -2px 6px rgb(0 0 0 / .25), 0 0 0 1px var(--line), 0 4px 10px -4px rgb(0 0 0 / .45)",
+          fontSize: size * 0.54,
         }}
       >
-        <span style={{ filter: "drop-shadow(0 1px 1px rgb(0 0 0 / .18))" }}>{emoji}</span>
+        <span style={{ filter: "grayscale(1) contrast(1.1) brightness(1.08) drop-shadow(0 1px 1px rgb(0 0 0 / .3))" }}>{emoji}</span>
       </span>
       {status && status !== "idle" && (
         <span
           className={`absolute rounded-full ${status === "working" ? "orb-pulse" : ""}`}
-          style={{ right: -2, bottom: -2, width: Math.max(9, size * 0.32), height: Math.max(9, size * 0.32), background: statusColor(status), color: statusColor(status), border: "2px solid var(--bg)" }}
+          style={{
+            right: -2,
+            bottom: -2,
+            width: Math.max(9, size * 0.32),
+            height: Math.max(9, size * 0.32),
+            background: status === "waiting" ? "var(--bg)" : statusColor(status),
+            color: statusColor(status),
+            border: status === "waiting" ? "2.5px solid var(--text)" : "2px solid var(--bg)",
+          }}
         />
       )}
     </span>
@@ -62,7 +72,7 @@ export function Avatar({ emoji, color, size = 28, status }: { emoji: string; col
 }
 
 export function statusColor(s: BotStatus): string {
-  return s === "working" ? "var(--sys-blue)" : s === "waiting" ? "var(--sys-orange)" : s === "error" ? "var(--sys-red)" : "var(--sys-green)";
+  return s === "error" ? "var(--err)" : s === "idle" ? "var(--g-700)" : "var(--text)";
 }
 
 export function statusLabel(s: BotStatus): string {
@@ -85,7 +95,7 @@ export function Thinking({ label }: { label?: string }) {
   );
 }
 
-// ---------------------------------------------------------------- sheet (React Aria modal, glass)
+// ---------------------------------------------------------------- sheet (React Aria modal, glass that materializes)
 
 export function Modal({ open, onClose, title, children, width = 520 }: { open: boolean; onClose: () => void; title: string; children: ReactNode; width?: number }) {
   return (
@@ -94,12 +104,12 @@ export function Modal({ open, onClose, title, children, width = 520 }: { open: b
       onOpenChange={(o) => !o && onClose()}
       isDismissable
       className={({ isEntering, isExiting }) =>
-        `fixed inset-0 z-50 flex items-start justify-center bg-black/25 p-4 pt-[9vh] backdrop-blur-[3px] transition-opacity duration-300 ${isEntering ? "opacity-0" : ""} ${isExiting ? "opacity-0" : ""}`
+        `fixed inset-0 z-50 flex items-start justify-center bg-black/45 p-4 pt-[9vh] transition-opacity duration-300 ${isEntering ? "opacity-0" : ""} ${isExiting ? "opacity-0" : ""}`
       }
     >
       <AriaModal
         className={({ isEntering, isExiting }) =>
-          `glass glass-strong w-full overflow-hidden rounded-[var(--radius-2xl)] transition-[transform,opacity] duration-500 ease-[var(--ease-spring)] ${isEntering || isExiting ? "translate-y-3 scale-[0.96] opacity-0" : ""}`
+          `glass glass-strong w-full overflow-hidden rounded-[var(--radius-2xl)] transition-[transform,opacity,filter] duration-500 ease-[var(--ease-bounce)] ${isEntering || isExiting ? "translate-y-2 scale-[0.9] opacity-0 blur-md" : ""}`
         }
         style={{ maxWidth: width }}
       >
@@ -127,27 +137,31 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
   );
 }
 
-/** iOS switch (React Aria). */
+/** iOS switch (React Aria), monochrome: the track fills with the accent, the knob inverts. */
 export function Toggle({ checked, onChange, label, ariaLabel }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode; ariaLabel?: string }) {
   return (
     <AriaSwitch isSelected={checked} onChange={onChange} className="group inline-flex cursor-pointer items-center gap-3 text-[15px]" aria-label={ariaLabel}>
-      <span className="relative h-[31px] w-[51px] shrink-0 rounded-full bg-surface-3 transition-colors duration-300 group-data-[selected]:bg-green">
-        <span className="absolute top-[2px] left-[2px] h-[27px] w-[27px] rounded-full bg-white shadow-[0_3px_8px_rgb(0_0_0/0.15),0_3px_1px_rgb(0_0_0/0.06)] transition-transform duration-300 ease-[var(--ease-spring)] group-data-[pressed]:w-[33px] group-data-[selected]:translate-x-[20px] group-data-[selected]:group-data-[pressed]:translate-x-[14px]" />
+      <span className="relative h-[31px] w-[51px] shrink-0 rounded-full bg-surface-3 shadow-[inset_0_0_0_1px_var(--line)] transition-colors duration-300 group-data-[selected]:bg-accent">
+        <span className="absolute top-[2px] left-[2px] h-[27px] w-[27px] rounded-full bg-white shadow-[0_3px_8px_rgb(0_0_0/0.25),0_3px_1px_rgb(0_0_0/0.06)] transition-[transform,width,background] duration-[450ms] ease-[var(--ease-bounce)] group-data-[pressed]:w-[33px] group-data-[selected]:translate-x-[20px] group-data-[selected]:bg-[var(--bg)] group-data-[selected]:group-data-[pressed]:translate-x-[14px]" />
       </span>
       {label && <span>{label}</span>}
     </AriaSwitch>
   );
 }
 
-/** Glass segmented control with a sliding liquid thumb. */
+/** Segmented control: the thumb is a drop of glass that morphs between options. */
 export function Segmented<T extends string>({ value, options, onChange, className = "" }: { value: T; options: readonly T[]; onChange: (v: T) => void; className?: string }) {
   const id = useId();
   return (
-    <div role="tablist" className={`relative flex rounded-full bg-surface-2 p-[3px] ${className}`}>
+    <div role="tablist" className={`relative flex rounded-full bg-surface-2 p-[3px] shadow-[inset_0_0_0_1px_var(--line)] ${className}`}>
       {options.map((o) => (
-        <button key={o} role="tab" aria-selected={value === o} onClick={() => onChange(o)} className={`relative z-[1] h-8 flex-1 rounded-full px-3 text-[13px] font-semibold transition-colors ${value === o ? "text-text" : "text-muted hover:text-text-2"}`}>
+        <button key={o} role="tab" aria-selected={value === o} onClick={() => onChange(o)} className={`relative z-[1] h-8 flex-1 rounded-full px-3 text-[13px] font-medium transition-colors ${value === o ? "text-text" : "text-muted hover:text-text-2"}`}>
           {value === o && (
-            <motion.span layoutId={`seg-${id}`} className="absolute inset-0 -z-[1] rounded-full bg-surface shadow-[0_3px_8px_rgb(0_0_0/0.12),0_0_0_0.5px_rgb(0_0_0/0.04)] dark:bg-surface-3" transition={{ type: "spring", stiffness: 500, damping: 38 }} />
+            <motion.span
+              layoutId={`seg-${id}`}
+              className="absolute inset-0 -z-[1] rounded-full bg-[var(--g-100)] shadow-[inset_0_1px_0_rgb(255_255_255/0.14),0_0_0_1px_var(--line-2),0_4px_12px_-4px_rgb(0_0_0/0.5)] dark:bg-[var(--g-500)]"
+              transition={morphSpring}
+            />
           )}
           {o}
         </button>
@@ -156,26 +170,38 @@ export function Segmented<T extends string>({ value, options, onChange, classNam
   );
 }
 
-/** RareUI-style liquid button: springs on press, glows on hover. */
-export function LiquidButton({ children, className = "", onClick, type = "button", disabled, shimmer, ...rest }: { children: ReactNode; className?: string; onClick?: () => void; type?: "button" | "submit"; disabled?: boolean; shimmer?: boolean; "aria-label"?: string }) {
+type LiquidProps = { children: ReactNode; className?: string; onClick?: () => void; type?: "button" | "submit"; disabled?: boolean; shimmer?: boolean; elastic?: number; to?: string; title?: string; "aria-label"?: string };
+
+const MotionLink = motion.create(Link);
+
+/** Liquid glass control: magnetic + stretchy near the pointer, jelly squash on press. */
+export function LiquidButton({ children, className = "", onClick, type = "button", disabled, shimmer, elastic = 0.22, to, ...rest }: LiquidProps) {
+  const ref = useRef<HTMLElement>(null);
+  const e = useElastic(ref, elastic);
+  const common = {
+    style: { x: e.x, y: e.y, scaleX: e.scaleX, scaleY: e.scaleY },
+    onPointerDown: e.press,
+    className: `btn ${shimmer ? "shimmer" : ""} ${className}`,
+    ...rest,
+  };
+  const inner = <span className="relative z-[2] inline-flex items-center gap-[inherit]">{children}</span>;
+  if (to) {
+    return (
+      <MotionLink ref={ref as RefObject<HTMLAnchorElement>} to={to} {...common}>
+        {inner}
+      </MotionLink>
+    );
+  }
   return (
-    <motion.button
-      type={type}
-      disabled={disabled}
-      onClick={onClick}
-      whileHover={{ scale: 1.025 }}
-      whileTap={{ scale: 0.95 }}
-      transition={{ type: "spring", stiffness: 520, damping: 28 }}
-      className={`btn ${shimmer ? "shimmer" : ""} ${className}`}
-      {...rest}
-    >
-      <span className="relative z-[2] inline-flex items-center gap-[inherit]">{children}</span>
+    <motion.button ref={ref as RefObject<HTMLButtonElement>} type={type} disabled={disabled} onClick={onClick} {...common}>
+      {inner}
     </motion.button>
   );
 }
 
 // ---------------------------------------------------------------- toasts (Dynamic Island)
 
+/** Toasts grow out of a Dynamic Island capsule: a dot that morphs into a pill. */
 export function Toasts() {
   const toasts = useStore((s) => s.toasts);
   return (
@@ -184,16 +210,19 @@ export function Toasts() {
         {toasts.map((t) => (
           <motion.div
             key={t.id}
-            initial={{ opacity: 0, y: -18, scale: 0.6, filter: "blur(6px)" }}
-            animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
-            exit={{ opacity: 0, y: -12, scale: 0.7, filter: "blur(6px)" }}
-            transition={{ type: "spring", stiffness: 420, damping: 30 }}
-            className="pointer-events-auto flex max-w-[min(92vw,420px)] items-center gap-2.5 rounded-full bg-black/90 py-2 pr-4 pl-2.5 text-[13.5px] font-medium text-white shadow-[0_12px_32px_-8px_rgb(0_0_0/0.5)] backdrop-blur-xl"
+            layout
+            initial={{ opacity: 0, width: 36, scale: 0.7, filter: "blur(4px)" }}
+            animate={{ opacity: 1, width: "auto", scale: 1, filter: "blur(0px)" }}
+            exit={{ opacity: 0, width: 36, scale: 0.7, filter: "blur(4px)" }}
+            transition={morphSpring}
+            className="pointer-events-auto flex h-10 max-w-[min(92vw,420px)] items-center overflow-hidden rounded-full bg-black text-[13.5px] font-medium text-white shadow-[0_0_0_1px_rgb(255_255_255/0.14),0_14px_36px_-10px_rgb(0_0_0/0.6)]"
           >
-            <span className="flex h-6 w-6 items-center justify-center rounded-full" style={{ background: t.tone === "err" ? "var(--sys-red)" : t.tone === "ok" ? "var(--sys-green)" : "var(--sys-blue)" }}>
-              {t.tone === "err" ? <X size={13} strokeWidth={3} /> : <Check size={13} strokeWidth={3} />}
-            </span>
-            <span className="truncate">{t.text}</span>
+            <motion.span initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.12 }} className="flex items-center gap-2.5 py-2 pr-4 pl-2 whitespace-nowrap">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full" style={{ background: t.tone === "err" ? "var(--err)" : "#fff", color: t.tone === "err" ? "#fff" : "#000" }}>
+                {t.tone === "err" ? <X size={13} strokeWidth={3} /> : <Check size={13} strokeWidth={3} />}
+              </span>
+              <span className="truncate">{t.text}</span>
+            </motion.span>
           </motion.div>
         ))}
       </AnimatePresence>
@@ -224,24 +253,20 @@ export function Empty({ icon, title, children }: { icon: ReactNode; title: strin
   );
 }
 
-/** Drake app icon: an ember squircle with a glass highlight. */
+/** Drake app icon: a monochrome squircle with a glass highlight (inverts with the theme). */
 export function Logo({ size = 26 }: { size?: number }) {
   const gid = useId().replace(/:/g, "");
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden className="shrink-0">
       <defs>
-        <linearGradient id={`${gid}b`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#ffb340" />
-          <stop offset="1" stopColor="#ff5e1a" />
-        </linearGradient>
         <linearGradient id={`${gid}h`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#fff" stopOpacity=".55" />
-          <stop offset=".5" stopColor="#fff" stopOpacity="0" />
+          <stop offset="0" stopColor="#fff" stopOpacity=".45" />
+          <stop offset=".55" stopColor="#fff" stopOpacity="0" />
         </linearGradient>
       </defs>
-      <path d="M32 0c19.6 0 25.6 1.6 28.8 4.8C64 8 64 14 64 32s0 24-3.2 27.2C57.6 62.4 51.6 64 32 64S6.4 62.4 3.2 59.2C0 56 0 50 0 32S0 8 3.2 4.8C6.4 1.6 12.4 0 32 0Z" fill={`url(#${gid}b)`} />
+      <path d="M32 0c19.6 0 25.6 1.6 28.8 4.8C64 8 64 14 64 32s0 24-3.2 27.2C57.6 62.4 51.6 64 32 64S6.4 62.4 3.2 59.2C0 56 0 50 0 32S0 8 3.2 4.8C6.4 1.6 12.4 0 32 0Z" fill="var(--text)" />
       <path d="M32 0c19.6 0 25.6 1.6 28.8 4.8C64 8 64 14 64 32H0C0 14 0 8 3.2 4.8 6.4 1.6 12.4 0 32 0Z" fill={`url(#${gid}h)`} />
-      <path d="M19 46V18h13c9.6 0 15.6 5.6 15.6 14S41.6 46 32 46H19Zm7-6.1h5.9c5.2 0 8.6-3 8.6-7.9s-3.4-7.9-8.6-7.9H26v15.8Z" fill="#fff" />
+      <path d="M19 46V18h13c9.6 0 15.6 5.6 15.6 14S41.6 46 32 46H19Zm7-6.1h5.9c5.2 0 8.6-3 8.6-7.9s-3.4-7.9-8.6-7.9H26v15.8Z" fill="var(--bg)" />
     </svg>
   );
 }
@@ -258,6 +283,7 @@ export function GlassDefs() {
     const chromium = /Chrome\//.test(ua) && !/Edg\/|OPR\//.test(ua) ? true : /Edg\//.test(ua);
     const reduced = matchMedia("(prefers-reduced-transparency: reduce)").matches;
     if (chromium && !reduced) document.documentElement.dataset.refract = "1";
+    return installSpecular();
   }, []);
   const map = `data:image/svg+xml;utf8,${encodeURIComponent(
     `<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><defs><linearGradient id='x'><stop offset='0' stop-color='#000'/><stop offset='1' stop-color='#f00'/></linearGradient><linearGradient id='y' x2='0' y2='1'><stop offset='0' stop-color='#000'/><stop offset='1' stop-color='#0f0'/></linearGradient><filter id='b'><feGaussianBlur stdDeviation='14'/></filter></defs><rect width='200' height='200' fill='url(#x)'/><rect width='200' height='200' fill='url(#y)' style='mix-blend-mode:screen'/><rect x='26' y='26' width='148' height='148' rx='40' fill='#808000' filter='url(#b)'/></svg>`,

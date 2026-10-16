@@ -27,7 +27,8 @@ import type { Approval, BotSummary, ToolCall } from "@drake/core";
 import type { Entry } from "../lib/api";
 import { api } from "../lib/api";
 import { actions, useStore } from "../lib/store";
-import { Avatar, clock, Markdown, statusColor, statusLabel, Thinking } from "./ui";
+import { liquidSpring, materialize } from "../lib/liquid";
+import { Avatar, clock, LiquidButton, Markdown, statusColor, statusLabel, Thinking } from "./ui";
 
 // ---------------------------------------------------------------- helpers
 
@@ -39,26 +40,26 @@ function args(c: ToolCall): Record<string, any> {
   }
 }
 
-const TOOL: Record<string, { label: string; verb: string; icon: ReactNode; tint: string }> = {
-  shell: { label: "Ran a command", verb: "run a command", icon: <Terminal size={13} strokeWidth={2.6} />, tint: "var(--sys-gray)" },
-  read_file: { label: "Read a file", verb: "read a file", icon: <FileText size={13} />, tint: "var(--sys-teal)" },
-  write_file: { label: "Wrote a file", verb: "write a file", icon: <FileText size={13} />, tint: "var(--sys-teal)" },
-  list_files: { label: "Listed files", verb: "list files", icon: <FolderOpen size={13} />, tint: "var(--sys-teal)" },
-  web_fetch: { label: "Read a web page", verb: "read a web page", icon: <Globe size={13} />, tint: "var(--sys-blue)" },
-  browser: { label: "Used the browser", verb: "use the browser", icon: <Globe size={13} />, tint: "var(--sys-blue)" },
-  http_request: { label: "Called an API", verb: "call an API", icon: <Globe size={13} />, tint: "var(--sys-blue)" },
-  memory_search: { label: "Searched memory", verb: "search memory", icon: <Brain size={13} />, tint: "var(--sys-pink)" },
-  memory_write: { label: "Saved to memory", verb: "save to memory", icon: <Brain size={13} />, tint: "var(--sys-pink)" },
-  tool_search: { label: "Found tools", verb: "find tools", icon: <Search size={13} />, tint: "var(--sys-indigo)" },
-  spawn_subagent: { label: "Delegated to a sub-agent", verb: "delegate to a sub-agent", icon: <Users size={13} />, tint: "var(--sys-purple)" },
-  send_to_bot: { label: "Messaged a teammate", verb: "message a teammate", icon: <BotIcon size={13} />, tint: "var(--sys-purple)" },
-  create_routine: { label: "Scheduled a routine", verb: "schedule a routine", icon: <CalendarClock size={13} />, tint: "var(--sys-orange)" },
-  list_routines: { label: "Checked routines", verb: "check routines", icon: <CalendarClock size={13} />, tint: "var(--sys-orange)" },
-  delete_routine: { label: "Removed a routine", verb: "remove a routine", icon: <CalendarClock size={13} />, tint: "var(--sys-orange)" },
-  save_skill: { label: "Saved a skill", verb: "save a skill", icon: <Sparkles size={13} />, tint: "var(--sys-yellow)" },
-  load_skill: { label: "Loaded a skill", verb: "load a skill", icon: <Sparkles size={13} />, tint: "var(--sys-yellow)" },
+const TOOL: Record<string, { label: string; verb: string; icon: ReactNode }> = {
+  shell: { label: "Ran a command", verb: "run a command", icon: <Terminal size={13} strokeWidth={2.6} /> },
+  read_file: { label: "Read a file", verb: "read a file", icon: <FileText size={13} /> },
+  write_file: { label: "Wrote a file", verb: "write a file", icon: <FileText size={13} /> },
+  list_files: { label: "Listed files", verb: "list files", icon: <FolderOpen size={13} /> },
+  web_fetch: { label: "Read a web page", verb: "read a web page", icon: <Globe size={13} /> },
+  browser: { label: "Used the browser", verb: "use the browser", icon: <Globe size={13} /> },
+  http_request: { label: "Called an API", verb: "call an API", icon: <Globe size={13} /> },
+  memory_search: { label: "Searched memory", verb: "search memory", icon: <Brain size={13} /> },
+  memory_write: { label: "Saved to memory", verb: "save to memory", icon: <Brain size={13} /> },
+  tool_search: { label: "Found tools", verb: "find tools", icon: <Search size={13} /> },
+  spawn_subagent: { label: "Delegated to a sub-agent", verb: "delegate to a sub-agent", icon: <Users size={13} /> },
+  send_to_bot: { label: "Messaged a teammate", verb: "message a teammate", icon: <BotIcon size={13} /> },
+  create_routine: { label: "Scheduled a routine", verb: "schedule a routine", icon: <CalendarClock size={13} /> },
+  list_routines: { label: "Checked routines", verb: "check routines", icon: <CalendarClock size={13} /> },
+  delete_routine: { label: "Removed a routine", verb: "remove a routine", icon: <CalendarClock size={13} /> },
+  save_skill: { label: "Saved a skill", verb: "save a skill", icon: <Sparkles size={13} /> },
+  load_skill: { label: "Loaded a skill", verb: "load a skill", icon: <Sparkles size={13} /> },
 };
-const toolMeta = (name: string) => TOOL[name] ?? { label: name, verb: `use ${name}`, icon: <Wrench size={13} />, tint: "var(--sys-gray)" };
+const toolMeta = (name: string) => TOOL[name] ?? { label: name, verb: `use ${name}`, icon: <Wrench size={13} /> };
 
 function toolSummary(c: ToolCall): string {
   const a = args(c);
@@ -89,11 +90,11 @@ function toolSummary(c: ToolCall): string {
   }
 }
 
-const WAKE: Record<string, { icon: ReactNode; label: (e: Entry) => string; tint: string }> = {
-  routine: { icon: <Clock size={12} strokeWidth={2.5} />, label: () => "Routine fired", tint: "var(--sys-orange)" },
-  webhook: { icon: <Webhook size={12} strokeWidth={2.5} />, label: () => "Webhook received", tint: "var(--sys-indigo)" },
-  bot_message: { icon: <BotIcon size={12} strokeWidth={2.5} />, label: (e) => `Message from @${e.author}`, tint: "var(--sys-purple)" },
-  heartbeat: { icon: <Bell size={12} strokeWidth={2.5} />, label: () => "Heartbeat", tint: "var(--sys-gray)" },
+const WAKE: Record<string, { icon: ReactNode; label: (e: Entry) => string }> = {
+  routine: { icon: <Clock size={12} strokeWidth={2.5} />, label: () => "Routine fired" },
+  webhook: { icon: <Webhook size={12} strokeWidth={2.5} />, label: () => "Webhook received" },
+  bot_message: { icon: <BotIcon size={12} strokeWidth={2.5} />, label: (e) => `Message from @${e.author}` },
+  heartbeat: { icon: <Bell size={12} strokeWidth={2.5} />, label: () => "Heartbeat" },
 };
 
 const SURFACE_LABEL: Record<string, string> = { telegram: "Telegram", slack: "Slack", cli: "Terminal", api: "API" };
@@ -108,9 +109,9 @@ function ToolChip({ call, result }: { call: ToolCall; result?: Entry }) {
   const pending = !result;
   return (
     <div>
-      <button onClick={() => setOpen((v) => !v)} className="group inline-flex max-w-full items-center gap-2 rounded-full bg-surface-2 py-1 pr-2.5 pl-1 text-left text-[13px] transition-colors hover:bg-surface-3">
-        <span className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-white" style={{ background: meta.tint }}>
-          {pending ? <span className="spin block h-2.5 w-2.5 rounded-full border-[1.5px] border-white border-t-transparent" /> : meta.icon}
+      <button onClick={() => setOpen((v) => !v)} className="group inline-flex max-w-full items-center gap-2 rounded-full bg-surface-2 py-1 pr-2.5 pl-1 text-left text-[13px] shadow-[inset_0_0_0_1px_var(--line)] transition-colors hover:bg-surface-3">
+        <span className={`flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full ${pending ? "bg-surface-3 text-text" : "bg-accent text-on-accent"}`}>
+          {pending ? <span className="spin block h-2.5 w-2.5 rounded-full border-[1.5px] border-[var(--text)] border-t-transparent" /> : meta.icon}
         </span>
         <span className="shrink-0 font-medium tracking-[-0.015em]">{meta.label}</span>
         <span className="truncate font-mono text-[12px] text-muted">{toolSummary(call)}</span>
@@ -144,10 +145,10 @@ export function ApprovalCard({ approval, compact }: { approval: Approval; compac
   };
   const meta = toolMeta(approval.tool);
   return (
-    <motion.div layout initial={{ opacity: 0, scale: 0.97, y: 6 }} animate={{ opacity: 1, scale: 1, y: 0 }} transition={spring} className="squircle overflow-hidden rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line-2),0_10px_30px_-14px_rgb(0_0_0/0.25)]">
+    <motion.div layout initial={{ opacity: 0, scale: 0.97, y: 6 }} animate={{ opacity: 1, scale: 1, y: 0 }} transition={spring} className="squircle overflow-hidden rounded-[var(--radius-xl)] bg-bg-2 shadow-[0_0_0_1px_var(--line-2),0_14px_36px_-16px_rgb(0_0_0/0.7)]">
       <div className="flex items-start gap-3 p-4 pb-3">
         {compact || !bot ? (
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-orange text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.35)]">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.35)]">
             <Bell size={17} strokeWidth={2.4} />
           </span>
         ) : (
@@ -163,7 +164,7 @@ export function ApprovalCard({ approval, compact }: { approval: Approval; compac
             {approval.tool === "shell" ? String(approval.args.command) : JSON.stringify(approval.args, null, 2)}
           </pre>
           <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-muted">
-            <Sparkles size={13} className="mt-0.5 shrink-0 text-indigo" />
+            <Sparkles size={13} className="mt-0.5 shrink-0 text-text-2" />
             <span>
               <span className="font-semibold text-text-2">Auto Review</span> · {approval.reason}
             </span>
@@ -201,22 +202,18 @@ function BotHeader({ bot, onTogglePanel, panelOpen }: { bot: BotSummary; onToggl
       <div className="flex-1" />
       <AnimatePresence>
         {active && (
-          <motion.button
-            initial={{ opacity: 0, scale: 0.7 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.7 }}
-            transition={spring}
-            className="btn btn-glass pointer-events-auto h-11 px-4 text-[14px]"
-            onClick={() => api.cancelRun(bot.id, run.id)}
-            title="Stop the current run"
-          >
-            <Square size={12} fill="currentColor" /> Stop
-          </motion.button>
+          <motion.div key="stop" {...materialize} className="pointer-events-auto">
+            <LiquidButton className="btn-glass h-11 px-4 text-[14px]" onClick={() => api.cancelRun(bot.id, run.id)} title="Stop the current run">
+              <Square size={12} fill="currentColor" /> Stop
+            </LiquidButton>
+          </motion.div>
         )}
       </AnimatePresence>
-      <button className={`btn btn-glass btn-icon pointer-events-auto h-11 w-11 ${panelOpen ? "text-blue" : ""}`} onClick={onTogglePanel} aria-label="Bot details" title="Bot details">
-        <PanelRight size={18} />
-      </button>
+      <span className="pointer-events-auto">
+        <LiquidButton className={`btn-icon h-11 w-11 ${panelOpen ? "btn-primary" : "btn-glass"}`} onClick={onTogglePanel} aria-label="Bot details" title="Bot details">
+          <PanelRight size={18} />
+        </LiquidButton>
+      </span>
     </header>
   );
 }
@@ -276,10 +273,8 @@ function RowView({ row }: { row: Row }) {
       const w = WAKE[row.entry.wake!.kind] ?? WAKE.heartbeat;
       return (
         <div className="flex justify-center">
-          <div className="inline-flex max-w-full items-center gap-2 rounded-full bg-surface-2 py-1 pr-3 pl-1 text-[12.5px]">
-            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white" style={{ background: w.tint }}>
-              {w.icon}
-            </span>
+          <div className="inline-flex max-w-full items-center gap-2 rounded-full bg-surface-2 py-1 pr-3 pl-1 text-[12.5px] shadow-[inset_0_0_0_1px_var(--line)]">
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent">{w.icon}</span>
             <span className="shrink-0 font-semibold">{w.label(row.entry)}</span>
             <span className="truncate text-muted">{row.entry.text.replace(/^Routine "[^"]+" fired\.\s*/, "").split("\n")[0]}</span>
             <span className="shrink-0 text-faint">{clock(row.entry.createdAt)}</span>
@@ -296,8 +291,8 @@ function RowView({ row }: { row: Row }) {
             <div className="mb-1 flex items-center gap-2 text-[13px]">
               <span className="font-semibold tracking-[-0.015em]">{row.bot.name}</span>
               {row.kind === "send" && (
-                <span className="inline-flex h-5 items-center gap-1 rounded-full bg-accent-soft px-2 text-[11px] font-semibold text-blue">
-                  <Send size={10} strokeWidth={2.6} /> Sent to you
+                <span className="inline-flex h-5 items-center gap-1 rounded-full px-2 font-mono text-[10px] font-medium tracking-[0.04em] text-text-2 uppercase shadow-[inset_0_0_0_1px_var(--line-2)]">
+                  <Send size={9} strokeWidth={2.6} /> Sent to you
                 </span>
               )}
               <span className="text-[12px] text-faint">{clock(row.entry.createdAt)}</span>
@@ -333,10 +328,10 @@ function RowView({ row }: { row: Row }) {
 }
 
 const SUGGESTIONS = [
-  { icon: <Sparkles size={15} />, tint: "var(--sys-purple)", text: "What can you do for me?" },
-  { icon: <CalendarClock size={15} />, tint: "var(--sys-orange)", text: "Every weekday at 9am, send me a short briefing" },
-  { icon: <Globe size={15} />, tint: "var(--sys-blue)", text: "Research the best note-taking apps and summarise" },
-  { icon: <Brain size={15} />, tint: "var(--sys-pink)", text: "Remember that I prefer concise answers" },
+  { icon: <Sparkles size={15} />, text: "What can you do for me?" },
+  { icon: <CalendarClock size={15} />, text: "Every weekday at 9am, send me a short briefing" },
+  { icon: <Globe size={15} />, text: "Research the best note-taking apps and summarise" },
+  { icon: <Brain size={15} />, text: "Remember that I prefer concise answers" },
 ];
 
 export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; panelOpen: boolean; onTogglePanel: () => void }) {
@@ -402,12 +397,12 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
                     whileTap={{ scale: 0.97 }}
                     transition={spring}
                     onClick={() => actions.send(bot.id, s.text)}
-                    className="squircle flex items-start gap-3 rounded-[20px] bg-surface p-3.5 text-left text-[15px] leading-snug tracking-[-0.015em] shadow-[0_0_0_0.5px_var(--line),0_6px_20px_-12px_rgb(0_0_0/0.2)]"
+                    className="glass flex items-start gap-3 rounded-[20px] p-3.5 text-left text-[15px] leading-snug tracking-[-0.015em]"
                   >
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white" style={{ background: s.tint }}>
+                    <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent">
                       {s.icon}
                     </span>
-                    <span className="pt-1">{s.text}</span>
+                    <span className="relative pt-1">{s.text}</span>
                   </motion.button>
                 ))}
               </div>
@@ -487,17 +482,11 @@ export function Composer({ placeholder, onSend, hint }: { placeholder: string; o
             aria-label={placeholder}
             className="relative max-h-[220px] flex-1 resize-none bg-transparent py-2.5 text-[16px] leading-[1.38] tracking-[-0.018em] outline-none placeholder:text-faint focus-visible:outline-none"
           />
-          <motion.button
-            animate={{ scale: ready ? 1 : 0.86, opacity: ready ? 1 : 0.45 }}
-            whileTap={{ scale: 0.88 }}
-            transition={spring}
-            className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.3),0_6px_14px_-6px_var(--sys-blue)]"
-            disabled={!ready}
-            onClick={submit}
-            aria-label="Send"
-          >
-            <ArrowUp size={20} strokeWidth={2.8} />
-          </motion.button>
+          <motion.span animate={{ scale: ready ? 1 : 0.86, opacity: ready ? 1 : 0.4 }} transition={liquidSpring} className="relative shrink-0">
+            <LiquidButton elastic={0.35} className="btn-primary btn-icon h-10 w-10" disabled={!ready} onClick={submit} aria-label="Send">
+              <ArrowUp size={20} strokeWidth={2.6} />
+            </LiquidButton>
+          </motion.span>
         </div>
       </div>
     </div>

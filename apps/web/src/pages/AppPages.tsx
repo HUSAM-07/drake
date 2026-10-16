@@ -12,9 +12,9 @@ function PageHeader({ title, sub, icon, actions: right }: { title: string; sub?:
   return (
     <header className="shrink-0 px-5 pt-16 pb-2 sm:px-8 md:pt-8">
       <div className="mx-auto flex max-w-[860px] items-end gap-3">
-        <span className="squircle mb-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-[13px] bg-gradient-to-b from-blue/90 to-indigo/90 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.4),0_6px_16px_-8px_var(--sys-blue)]">{icon}</span>
+        <span className="squircle mb-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-[13px] bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.4),0_6px_16px_-8px_rgb(255_255_255/0.25)]">{icon}</span>
         <div className="min-w-0 flex-1">
-          <h1 className="text-[34px] leading-[41px] font-bold tracking-[-0.03em]">{title}</h1>
+          <h1 className="text-[34px] leading-[41px] font-semibold tracking-[-0.045em]">{title}</h1>
           {sub && <div className="truncate text-[15px] text-muted">{sub}</div>}
         </div>
         {right}
@@ -60,7 +60,7 @@ export function InboxPage() {
                 <span className="block text-[13.5px] font-medium">{b.name}</span>
                 <span className="block truncate text-[12.5px] text-muted">{b.lastMessage?.text}</span>
               </span>
-              <span className="rounded-full bg-accent px-2 text-[11px] leading-5 font-semibold text-white">{b.unread}</span>
+              <span className="rounded-full bg-accent px-2 text-[11px] leading-5 font-semibold text-on-accent">{b.unread}</span>
             </button>
           ))}
           {unread.length === 0 && <div className="text-sm text-muted">You're all caught up.</div>}
@@ -378,7 +378,7 @@ export function ConnectPage() {
         <div className="space-y-5">
           <section className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
             <div className="flex items-center gap-3">
-              <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-gradient-to-b from-[#5ac8fa] to-[#229ed9] text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.45),0_8px_18px_-10px_#229ed9]"><Send size={20} strokeWidth={2.3} /></span>
+              <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.45)]"><Send size={20} strokeWidth={2.3} /></span>
               <div className="flex-1">
                 <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Telegram</h2>
                 <p className="text-[12.5px] text-muted">{info?.telegram.configured ? `Connected as @${info.telegram.username}` : "Chat with any bot from Telegram. Approvals arrive as buttons."}</p>
@@ -413,7 +413,7 @@ export function ConnectPage() {
 
           <section className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
             <div className="flex items-center gap-3">
-              <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-gradient-to-b from-[#7a2a6e] to-[#4a154b] text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.35),0_8px_18px_-10px_#4a154b]"><SlackIcon size={20} /></span>
+              <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.35)]"><SlackIcon size={20} /></span>
               <div className="flex-1">
                 <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Slack</h2>
                 <p className="text-[12.5px] text-muted">{info?.slack.configured ? `Connected to ${info.slack.team}` : "Team bots in your workspace. Mention them in a channel or DM them."}</p>
@@ -448,7 +448,7 @@ export function ConnectPage() {
 
           <section className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-3 p-5">
             <div className="flex items-center gap-3">
-              <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-gradient-to-b from-[#48484a] to-[#1c1c1e] text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.3)]"><Terminal size={20} strokeWidth={2.3} /></span>
+              <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.3)]"><Terminal size={20} strokeWidth={2.3} /></span>
               <div>
                 <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Terminal</h2>
                 <p className="text-[12.5px] text-muted">The Drake CLI: an interactive TUI plus scriptable commands.</p>

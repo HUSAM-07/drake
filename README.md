@@ -15,9 +15,10 @@ on **Cloudflare Workflows** or **Temporal**.
   the lecture, with sources and how confident each claim is
 - [`docs/TECHNICAL_DESIGN.md`](docs/TECHNICAL_DESIGN.md): the technical design this code
   follows
-- [`docs/DESIGN.md`](docs/DESIGN.md): the **Liquid Glass** design system (Apple HIG
-  palette, type scale, concentric radii, Regular and Clear glass, and what's borrowed
-  from BoardUI and RareUI)
+- [`docs/DESIGN.md`](docs/DESIGN.md): the design system. The marketing site uses the
+  Vercel Ship language (Geist Sans/Mono/Pixel, a hairline grid). The app is Apple-style
+  monochrome Liquid Glass: white accent, black canvas, 50% opaque glass, and sourced
+  glass motion (illumination, elasticity, morphing, materialize)
 
 ## What's in the box
 
@@ -26,7 +27,7 @@ on **Cloudflare Workflows** or **Temporal**.
 | `packages/core` | Runtime-agnostic harness: durable run plan, router and cost-ladder gate, Auto Review, context engineering (cache-stable prompts, compaction, layered memory), tools and tool search, sub-agents, cron, OpenRouter client |
 | `apps/server` | **Central app server**, a Cloudflare Worker: Hono API, `BotAgent` DO (one per bot), `AccountHub` DO (realtime and groups), `Computer` DO (one container per account), `AgentRunWorkflow`, D1, R2, and the Telegram and Slack connectors |
 | `apps/temporal` | Temporal engine: worker, HTTP bridge and Dockerfile, plus a Cloudflare Containers host (`apps/temporal/cloudflare`) |
-| `apps/web` | React 19 + Vite + Tailwind 4 + React Aria + Motion: landing page and the Grok Bot-style app in Apple Liquid Glass |
+| `apps/web` | React 19 + Vite + Tailwind 4 + React Aria + Motion: a Vercel Ship-style landing page and the Grok Bot-style app in monochrome Liquid Glass |
 | `apps/cli` | `drake-cli`: Ink TUI and scriptable commands |
 
 ## How a turn works

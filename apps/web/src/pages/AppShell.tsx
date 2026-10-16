@@ -7,6 +7,7 @@ import { ChatView } from "../components/Chat";
 import { CommandPalette, NewBotDialog, NewGroupDialog } from "../components/Dialogs";
 import { Sidebar } from "../components/Sidebar";
 import { Thinking } from "../components/ui";
+import { morphSpring } from "../lib/liquid";
 import { api, getToken, setToken } from "../lib/api";
 import { actions, disconnect, useStore } from "../lib/store";
 import { CliApprovePage, ComputerPage, ConnectPage, GroupPage, InboxPage, SettingsPage, SkillsPage } from "./AppPages";
@@ -22,10 +23,11 @@ function BotRoute({ panelOpen, setPanelOpen }: { panelOpen: boolean; setPanelOpe
         {panelOpen && (
           <motion.div
             key="panel"
-            initial={{ opacity: 0, x: 24, scale: 0.98 }}
-            animate={{ opacity: 1, x: 0, scale: 1 }}
-            exit={{ opacity: 0, x: 24, scale: 0.98 }}
-            transition={{ type: "spring", stiffness: 380, damping: 34 }}
+            initial={{ opacity: 0, x: 40, scaleX: 0.86, filter: "blur(12px)" }}
+            animate={{ opacity: 1, x: 0, scaleX: 1, filter: "blur(0px)", transitionEnd: { filter: "none" } }}
+            exit={{ opacity: 0, x: 40, scaleX: 0.9, filter: "blur(10px)" }}
+            transition={morphSpring}
+            style={{ originX: 1 }}
             className="fixed inset-y-0 right-0 z-30 w-full max-w-[400px] p-2.5 lg:static lg:z-auto lg:w-[380px] lg:pl-0"
           >
             <BotPanel bot={bot} onClose={() => setPanelOpen(false)} />
@@ -105,7 +107,7 @@ export function AppShell() {
       <div className={`fixed inset-y-0 left-0 z-40 w-[312px] p-2.5 transition-transform duration-500 ease-[var(--ease-spring)] md:static md:translate-x-0 md:pr-0 ${drawer ? "translate-x-0" : "-translate-x-[105%]"}`}>
         <Sidebar onNew={() => setNewBot(true)} onNewGroup={() => setNewGroup(true)} onSearch={() => setPalette(true)} onLogout={logout} onNavigate={() => setDrawer(false)} />
       </div>
-      {drawer && <div className="fixed inset-0 z-30 bg-black/25 backdrop-blur-[2px] md:hidden" onClick={() => setDrawer(false)} />}
+      {drawer && <div className="fixed inset-0 z-30 bg-black/50 md:hidden" onClick={() => setDrawer(false)} />}
       <button className="btn btn-glass btn-icon fixed top-3 left-3 z-30 h-11 w-11 md:hidden" onClick={() => setDrawer(true)} aria-label="Open sidebar">
         <Menu size={19} />
       </button>

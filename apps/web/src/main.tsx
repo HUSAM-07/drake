@@ -7,7 +7,7 @@ import { AppShell } from "./pages/AppShell";
 import { AuthPage } from "./pages/Auth";
 import { Landing } from "./pages/Landing";
 
-// Always resolve to an explicit theme so the `dark:` variant and tokens agree.
+// Drake is black by default; light is an explicit opt-in from the sidebar toggle.
 function applyTheme() {
   let pref: string | null = null;
   try {
@@ -15,11 +15,10 @@ function applyTheme() {
   } catch {
     // storage unavailable
   }
-  const dark = pref ? pref === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  const dark = pref !== "light";
   document.documentElement.dataset.theme = dark ? "dark" : "light";
 }
 applyTheme();
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -1,143 +1,165 @@
-# Drake design system: Liquid Glass
+# Drake design system: monochrome Liquid Glass
 
-The web app follows Apple's 2025 design language (**Liquid Glass**, introduced at
-WWDC25), the Apple system color palette, the Human Interface Guidelines (HIG) type
-scale, and concentric corner radii. Motion and primitives borrow from two React
-libraries, **BoardUI** and **RareUI**.
+Drake has two faces with one shared set of tokens:
 
-All tokens live in [`apps/web/src/index.css`](../apps/web/src/index.css); primitives
-live in [`apps/web/src/components/ui.tsx`](../apps/web/src/components/ui.tsx).
+- **The marketing site** speaks the **Vercel Ship** language: pure black, Geist
+  type, a hairline grid with crosshair markers, mono eyebrows, and white pill
+  buttons.
+- **The app** is built like an **Apple** app: a floating Liquid Glass navigation
+  layer, capsules, concentric corner radii and iOS controls. It's monochrome,
+  though: **white is the accent and black is the canvas**. Its glass is **50%
+  opaque**, so it reads as a milky, solid material rather than a window.
 
-## 1. What Apple's guidance says, and how Drake applies it
+All tokens live in [`apps/web/src/index.css`](../apps/web/src/index.css). The
+primitives are in [`components/ui.tsx`](../apps/web/src/components/ui.tsx), and
+the motion lives in [`lib/liquid.ts`](../apps/web/src/lib/liquid.ts).
 
-| Apple guidance | In Drake |
+> **About the reference.** `vercel.com` is blocked by this build environment's
+> network policy, so the Ship page couldn't be opened or measured directly. The
+> landing page is rebuilt from Vercel's own Geist system: the real Geist Sans,
+> Mono and Pixel fonts from the `geist` npm package, and the Geist dark grey
+> scale. It also draws on published write-ups of the Ship and vercel.com design.
+> To make it pixel-exact, allow `vercel.com` in the environment's network
+> settings and compare the two side by side.
+
+## 1. Type
+
+| Family | Use |
 | --- | --- |
-| Liquid Glass belongs in the **navigation layer**, not the content layer. Avoid glass on glass. | Glass is used only for the sidebar, the floating chat toolbar, the composer, sheets, the inspector panel, the search palette, and the landing nav capsule. Messages, cards and lists stay flat. |
-| There are two variants, **Regular** and **Clear**, and they shouldn't be mixed. Regular adapts and is legible over anything. Clear is for controls over media and needs a **dimming layer**. | `.glass` is Regular: blur 28px, saturate 185%, a specular rim and an adaptive tint. `.glass-clear` is Clear: lighter blur, a built-in dimming layer, white text. It's used only over saturated media (the gradient CTA). |
-| **Concentricity**: a shape's radius is its parent's radius minus the padding. Capsules suit controls. | `--radius-2xl: 34px` for floating panels, with inner rows at 14px inside 10px padding. Every button, chip, segmented control and input bar is a **capsule** (`border-radius: 999px`). Avatars are app-icon squircles (`corner-shape: squircle` where supported). |
-| Content can **scroll beneath** floating bars (the scroll edge effect). | `.scroll-edge` masks the message list, so content dissolves under the glass toolbar and composer. |
-| Specular highlights and lensing make the material feel physical. | Every glass surface has an inset top highlight, a soft-light sheen and a 0.5px edge. On Chromium, `.lens` adds real **refraction**: an SVG `feDisplacementMap` inside `backdrop-filter` (`GlassDefs`), with a map that leaves the centre undistorted and bends only the rim. Other browsers fall back to frosted glass. |
-| Respect Reduce Transparency and Reduce Motion. | `prefers-reduced-transparency` swaps glass for solid surfaces, and `prefers-reduced-motion` disables the drift, shimmer and typing animations. |
+| **Geist Sans** (variable, 100–900) | All UI and display text. Display sizes are 600 weight with tight tracking: −0.06em at the hero, −0.045em on section heads. Body text is 15–17px at −0.006em. |
+| **Geist Mono** | Eyebrows (12px, uppercase, +0.04em), times, tags, code, the terminal quip and the install pill. |
+| **Geist Pixel** (Square) | Character moments: the hero's *always‑on*, the stat numerals (`24/7`, `0`, `4`, `10m`) and the step numbers. |
 
-## 2. Color: Apple system palette
+The fonts are vendored in `apps/web/src/assets/fonts/` under the SIL Open Font
+License (`OFL.txt`). There are no external font requests.
 
-| Token | Light | Dark |
-| --- | --- | --- |
-| `--sys-blue` (tint, links, primary) | `#007AFF` | `#0A84FF` |
-| `--sys-orange` (Drake brand ember, attention) | `#FF9500` | `#FF9F0A` |
-| `--sys-green` | `#34C759` | `#30D158` |
-| `--sys-red` | `#FF3B30` | `#FF453A` |
-| `--sys-indigo` | `#5856D6` | `#5E5CE6` |
-| `--sys-purple` | `#AF52DE` | `#BF5AF2` |
-| `--sys-pink` | `#FF2D55` | `#FF375F` |
-| `--sys-teal` | `#30B0C7` | `#40C8E0` |
-| `--sys-yellow` | `#FFCC00` | `#FFD60A` |
-| Background (grouped) | `#F2F2F7` | `#000000` |
-| Surface (secondary grouped) | `#FFFFFF` | `#1C1C1E` |
-| Label / secondary / tertiary | `#000` / `rgba(60,60,67,.6)` / `.3` | `#FFF` / `rgba(235,235,245,.6)` / `.3` |
-| Fills | `rgba(120,120,128,.08–.2)` | `rgba(118,118,128,.18–.36)` |
+## 2. Colour
 
-> Apple doesn't publish fixed hex values for its colors, because they're adaptive.
-> These are the widely used community-measured values (the pre-iOS 26 set; some
-> sources report that `systemBlue` moved slightly in 2025). Each value is set in
-> exactly one place.
+There's one grey ramp (Geist's), and white or black is the accent depending on
+the theme. **Dark is the default.** Light is an explicit choice from the toggle,
+and it inverts the ramp.
 
-**Semantic use:**
+| Token | Dark | Light | Role |
+| --- | --- | --- | --- |
+| `--bg` | `#000000` | `#ffffff` | Canvas |
+| `--bg-2` / `--surface` | `#0a0a0a` | `#fafafa` / `#fff` | Cards, code wells |
+| `--g-100 … --g-1000` | `#0a0a0a` → `#ededed` | `#fff` → `#171717` | Geist grey scale |
+| `--line` / `--line-2` | white 10% / 16% | black 8% / 14% | Hairlines and the grid |
+| `--text` / `--text-2` / `--muted` / `--faint` | `#ededed` / `#c9c9c9` / `#a1a1a1` / `#6b6b6b` | `#171717` / `#3d3d3d` / `#666` / `#a8a8a8` | Labels |
+| `--accent` / `--on-accent` | `#fff` / `#000` | `#000` / `#fff` | Primary buttons, my bubbles, selection, badges |
+| `--err` | `#ff6166` | `#da2f35` | The only hue left, and only for errors and destructive actions |
 
-- Blue is the interaction tint: primary buttons, user bubbles (iMessage), links,
-  selection.
-- Orange is Drake's brand and means "needs you": approvals and waiting status.
-- Green means idle or OK and is used for switches.
-- Each tool category has its own system color (shell: gray, files: teal, web: blue,
-  memory: pink, routines: orange, team: purple), shown as filled circles on the tool
-  chips.
+Status is shown with shape rather than colour:
 
-## 3. Typography: HIG text styles
+- **Working:** a pulsing solid dot.
+- **Needs you:** a hollow ring, plus a pulsing white badge.
+- **Error:** red.
 
-The font stack is `-apple-system, "SF Pro Text"/"SF Pro Display"`, which renders real
-SF Pro on Apple devices, with **Inter** (opsz) as the closest open fallback. Serif
-accents use `New York` with an `Instrument Serif` fallback. The scale follows the HIG
-Dynamic Type defaults:
+Bot avatars are graphite squircles with greyscale emoji. Tool chips, wake chips
+and suggestion icons are white discs with black glyphs.
 
-| Style | Size / leading | Used for |
-| --- | --- | --- |
-| Large Title | 34 / 41, bold | page titles (Inbox, Computer…), bot name on an empty chat |
-| Title 1 / 2 / 3 | 28/34 · 22/28 · 20/25 | sheet titles, section headings |
-| Headline / Body | 17 / 22 | approval titles, landing body copy |
-| Callout / Subhead | 16/21 · 15/20 | chat bubbles (16), sidebar rows (15) |
-| Footnote / Caption | 13/18 · 12/16 · 11/13 | metadata, timestamps, badges |
+## 3. Liquid Glass (app)
 
-Tracking is tightened as size grows: −0.012em for body text, and −0.03 to −0.045em for
-display type.
-
-## 4. Components
-
-| Component | Notes |
+| Property | Value |
 | --- | --- |
-| **Sidebar** | A floating Regular-glass panel over a slowly drifting wallpaper. Rows use 34px squircle avatars, and the selected row is a raised white pill. Badges are system-colored capsules. |
-| **Chat** | A floating glass toolbar capsule shows the bot name and status. User messages are blue iMessage bubbles. `send_to_user` messages are gray bubbles marked "Sent to you". Tool calls are capsule chips with tinted icons that expand with a spring. The typing indicator is iMessage-style. |
-| **Approvals** | An iOS alert-style card ("Allow Engineer to run a command?") with an Auto Review footnote and two capsule actions: *Don't Allow* and *Allow*. |
-| **Composer** | A floating glass capsule with lensing and a blue `arrow.up` send button that grows when there's text to send. |
-| **Inspector** | A glass sheet with a sliding **segmented control** (Motion `layoutId`), iOS grouped lists and **iOS switches** (React Aria `Switch`). |
-| **Sheets** | React Aria `ModalOverlay`/`Dialog`, which handle focus trapping, Esc and outside-click dismissal. They're shown as glass sheets that spring in from 96% scale. |
-| **Search (⌘K)** | Spotlight-style: a large glass search capsule with a glass results list below it, and the selected row filled blue. |
-| **Toasts** | Dynamic Island-style black capsules that drop from the top centre, with an animated blur and scale. |
-| **Pages** | iOS Settings layout: a large title with an app-icon glyph, then grouped inset cards. |
+| Opacity | `--glass-alpha: 0.5` (one token) |
+| Blur | 36px (`.glass`), 48px (`.glass-strong`: sheets, panel, palette) |
+| Rim | 1px masked ring: always lit along the top, and flares where the pointer is |
+| Glare | Soft radial light pooling inside the material, following the pointer |
+| Lensing | Chromium: the SVG `feDisplacementMap` inside `backdrop-filter` bends the rim (`.lens`) |
+| What it refracts | A faint 48px hairline grid and two slow white glows (`.wallpaper`). On the sign-in page, drifting solid shapes. |
 
-## 5. Borrowed from BoardUI and RareUI
+These rules come from the WWDC25 guidance, and some were confirmed while building:
 
-- **BoardUI** (a React design system for agentic interfaces, built on **React Aria
-  Components** with Tailwind v4). Its CLI (`npx boardui add`) fetches source from
-  `boardui.com`, which this build environment can't reach, so Drake adopts its
-  foundation directly: `react-aria-components` for accessible sheets and switches, plus
-  BoardUI's agent-UI patterns (chat, composer, sidebar and inspector as one system).
-- **RareUI** (an MIT-licensed collection of animated React components with Framer
-  Motion and Tailwind). Its CLI fetches from `rareui.in`, also unreachable here, so its
-  signature pieces are recreated in Drake's own tokens:
-  - the **glass shimmer button**: a frosted surface with a looping light streak on a
-    2.5s cycle (`.shimmer` + `LiquidButton shimmer`)
-  - the **liquid button**: spring press and hover physics (`LiquidButton`, Motion)
+- **Glass goes in the navigation layer only.** That means the sidebar, toolbar
+  capsules, composer, sheets, inspector, palette and toasts. Content stays flat.
+- **No filtered ancestors.** A parent with `filter`, `opacity < 1`, `mask` or
+  its own `backdrop-filter` becomes a *backdrop root*, and the glass inside it
+  stops blurring the page. For that reason, modal overlays only dim, never blur,
+  and every materialize animation clears `filter` when it ends
+  (`transitionEnd: { filter: "none" }`).
+- **Avoid glass on glass.** Floating banners are placed over empty areas.
+- **Screenshots need GPU rasterization.** Headless Chromium's software path
+  barely blurs `backdrop-filter`, so `scripts/screenshots.mjs` launches with
+  SwiftShader GPU rasterization to show the real material.
+- **Reduce Transparency and Reduce Motion are respected.** The first swaps glass
+  for solid `--g-200`; the second stops the drift, shimmer, glyph shimmer and
+  springs.
 
-When those sites are reachable, run `npx boardui add …` or `npx rareui add …` to pull
-the originals and compare.
+Radii follow Apple's concentric rule: panels are 34px (`--radius-2xl`), inner rows
+14px, and every control is a capsule. Avatars use `corner-shape: squircle` where
+the browser supports it.
+
+## 4. Motion: the Liquid Glass animations, and where they come from
+
+| Behaviour | Where it shows up | Source |
+| --- | --- | --- |
+| **Interactive illumination**: the glass lights up where you point | Every `.glass` / `.btn-glass` (`installSpecular()`, plus registered `@property --mx/--my/--lit` so the light glides) | Apple, WWDC25 *Meet Liquid Glass* |
+| **Magnetic elasticity**: inside a 120px zone a control drifts toward the pointer and stretches along that axis | `LiquidButton` (`useElastic()`): nav CTAs, send, stop, panel toggle, new-bot | `liquid-glass-react` (MIT) elasticity model, reimplemented with Motion springs |
+| **Jelly press**: squash to 110% × 88% on press, then rebound with overshoot | Every `LiquidButton` | iOS 26 buttons and tab bar |
+| **Morphing selection**: one drop of glass flows between options and overshoots slightly | Sidebar rows (`layoutId="sidebar-selection"`), segmented control, ⌘K results | `GlassEffectContainer` / `glassEffectID` morphing |
+| **Materialize**: glass coalesces out of blur (scale 0.9, blur 14px, then sharp) instead of fading | Sheets, ⌘K, Stop button, inspector panel (grows from the right edge) | WWDC25 materialization |
+| **Dynamic Island toasts**: a dot that morphs into a pill | `Toasts` | iOS Dynamic Island |
+| **Shimmer**: a light streak crosses the primary CTA every 3.2s | Landing CTAs | RareUI glass shimmer button |
+| **Liquid switch**: the knob stretches on press and inverts when on | `Toggle` | iOS switch |
+
+Springs are deliberately a little underdamped (`morphSpring: 380/24`), so shapes
+settle like a liquid rather than snapping into place.
+
+## 5. Marketing site (Vercel Ship language)
+
+- **Frame:** a 1200px column with hairline side guides. Sections are separated by
+  1px rules, and crosshair `+` markers sit at the intersections. Cell grids use
+  the 1px-gap technique (`.cells`).
+- **Nav:** sticky, 64px, translucent black with a bottom hairline. A `26` tag sits
+  next to the wordmark, links are muted grey, and the actions are *Log In*
+  (outline pill) and *Sign Up* (white pill).
+- **Hero:** a mono status chip (`drake --status always on`), and the headline
+  *Meet Drake, the always‑on agent.* with *always‑on* in Geist Pixel. Below it are
+  the cheeky line, a white pill CTA and the mono install pill. On the right, the
+  ASCII Drakeposting panel (monochrome) and the terminal quip.
+- **Sections, in order:**
+  1. Stats (Pixel numerals)
+  2. **The schedule**: a Ship-agenda-style timeline of a bot's Tuesday, with
+     times, sessions and mono tags
+  3. How it works (01–04)
+  4. The app (a monochrome glass product shot, with floating notification
+     banners)
+  5. Features bento
+  6. Surfaces
+  7. Architecture
+  8. Wakes
+  9. CTA
+  10. Footer, with an "All bots always on" status, links and the appearance
+      toggle
+- **Hover states:** cells lift to `--g-100`, tags invert to white, and surface
+  icons invert.
 
 ## 6. Character
 
-- **ASCII Drakeposting in the hero.** The hero is a two-panel "Drakeposting" meme drawn
-  in ASCII: a caricature of Drake (the artist) turning away with a palm up at "Agents
-  that clock out when you close the laptop" (*nah*), then grinning and pointing at
-  "Drake, the always‑on agent" (*yeah*). Each panel is about 120×36 characters,
-  generated by `scripts/ascii-drake.mjs` from original vector caricatures in
-  `scripts/art/drake-{nah,yeah}.svg` (buzz cut, sculpted beard, puffer jacket). Grey
-  levels set the glyph density along `" .:-=+*#%@"`.
-  - The art is painted with an ember gradient and scans in on load. Its glyphs shimmer
-    along the shading ramp, so it never sits quite still, and all motion stops under
-    reduced motion.
-  - The copy beside it: "Meet Drake, the *always‑on* agent." / "It works nights, skips
-    lunch, and only bugs you when it actually matters. Your coffee machine could
-    never." There's also a terminal quip: `drake@cloud ~ % uptime → 24/7 · 0 naps ·
-    started from the bottom`.
-  - It's an affectionate caricature, not a likeness traced from a photo. The footer
-    says Drake (the agent) isn't affiliated with Drake (the artist). Before a public
-    launch, have someone check right-of-publicity and endorsement rules for your market.
-    To swap it out, render `<AsciiDrake />` instead: the original ASCII dragon (from
-    Lorc's "Spiked dragon head", [game-icons.net](https://game-icons.net), CC BY 3.0)
-    is still in `components/drake-ascii.ts`.
-- An animated aurora (Apple orange, blue and purple) behind the landing page and sign-in
-  card, and a calm drifting wallpaper behind the app's glass.
-- Glossy app-icon avatars for every bot, with a pulsing status orb while it works.
-- An ember app icon for Drake, and display headlines in an ember gradient with serif
-  italics ("Teammates that *never* clock out.").
-- Spring physics everywhere (`stiffness 420, damping 34`): messages rise in, sheets
-  bloom, chips expand, and the send button swells when there's something to send.
+- **ASCII Drakeposting hero.** A two-panel caricature of Drake (the artist),
+  rendered in ASCII by `scripts/ascii-drake.mjs` from original vector art in
+  `scripts/art/`. *Nah* to agents that clock out (dimmed, struck through) and
+  *yeah* to Drake, the always‑on agent (a white pill).
+  - The glyphs shimmer along the shading ramp and scan in on load.
+  - The footer says Drake (the agent) isn't affiliated with Drake (the artist).
+    Have someone check publicity and endorsement rules before a public launch.
+  - The ASCII dragon (`<AsciiDrake />`) remains as a one-line fallback.
+- **Copy:** "It works nights, skips lunch, and only bugs you when it actually
+  matters. Your coffee machine could never." and `uptime → 24/7 · 0 naps ·
+  started from the bottom`.
+- **Pixel type:** Geist Pixel for the "machine" voice: *always‑on*, uptime
+  numerals and step numbers.
 
 ## Sources
 
+- Vercel Geist font (Sans, Mono, Pixel): npm `geist@1.8.1`; *Introducing Geist Pixel*: <https://vercel.com/blog/introducing-geist-pixel>
+- Vercel Ship 26: <https://vercel.com/ship> (not reachable from this environment); recap: <https://vercel.com/blog/vercel-ship-2026-recap>
+- Vercel blueprint-grid aesthetic: <https://www.setproduct.com/blog/complete-guide-to-blueprint-grid-design>
 - Apple WWDC25, *Meet Liquid Glass*: <https://developer.apple.com/videos/play/wwdc2025/219/>
-- Apple WWDC25, *Get to know the new design system* (concentricity, capsules): <https://developer.apple.com/videos/play/wwdc2025/356/> · notes: <https://wwdcnotes.com/documentation/wwdc25-356-get-to-know-the-new-design-system/>
+- Apple WWDC25, *Get to know the new design system* (concentricity, capsules): <https://developer.apple.com/videos/play/wwdc2025/356/>
+- SwiftUI glass morphing (`GlassEffectContainer`, `glassEffectID`, `interactive()`): <https://github.com/conorluddy/LiquidGlassReference>
+- liquid-glass-react (elasticity, MIT): npm `liquid-glass-react@1.1.1`, <https://github.com/rdev/liquid-glass-react>
+- Web Liquid Glass implementations surveyed: liquidGL, @samasante/liquid-glass, liquid-glass-web-react
+- RareUI glass shimmer button: <https://github.com/Codewithswappy/RareUI>
 - Apple HIG, Typography: <https://developers.apple.com/design/human-interface-guidelines/foundations/typography/>
-- Regular vs Clear glass: <https://sarunw.com/posts/glass-effect-regular-vs-clear/>
-- CSS and SVG Liquid Glass techniques: <https://css-tricks.com/getting-clarity-on-apples-liquid-glass/>, <https://medium.com/ekino-france/liquid-glass-in-css-and-svg-839985fcb88d>
-- iOS system colors (community values): <https://gist.github.com/CreatureSurvive/1788cd3d2587886ff70344e716c5af53>, <https://blog.verslu.is/xamarin/ios-macos-dark-mode-dynamic-colors-overview/>
-- BoardUI: <https://www.boardui.com/>, <https://github.com/BoardUI/boardui>
-- RareUI: <https://github.com/Codewithswappy/RareUI>, glass shimmer button docs: <https://mintlify.wiki/Codewithswappy/RareUI/components/glass-shimmer-button>

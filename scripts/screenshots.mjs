@@ -46,10 +46,18 @@ await idle(token, engineer.id);
 await api(token, "POST", "/api/groups", { name: "Launch room", botIds: [primary.id, researcher.id, engineer.id] });
 
 // ---- capture
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium-1194/chrome-linux/chrome" });
-async function shoot(name, url, { width = 1440, height = 900, full = false, theme = "dark", auth = true, before } = {}) {
-  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, colorScheme: theme });
+// GPU rasterization (SwiftShader): the default software path barely blurs backdrop-filter,
+// which would make Liquid Glass look see-through in the captures.
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium-1194/chrome-linux/chrome",
+  args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--enable-gpu-rasterization", "--ignore-gpu-blocklist"],
+});
+// `scale` < 2 keeps very tall full-page captures under the GPU's 16k texture limit.
+async function shoot(name, url, { width = 1440, height = 900, full = false, theme = "dark", auth = true, before, scale = 2 } = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, colorScheme: theme });
   if (auth) await ctx.addInitScript((t) => localStorage.setItem("drake.token", t), token);
+  // Drake is black by default; light mode is an explicit choice.
+  await ctx.addInitScript((t) => localStorage.setItem("drake.theme", t), theme);
   const page = await ctx.newPage();
   await page.goto(BASE + url, { waitUntil: "networkidle" });
   await page.waitForTimeout(900);
@@ -71,7 +79,7 @@ async function shoot(name, url, { width = 1440, height = 900, full = false, them
 
 await shoot("landing", "/", { full: true, auth: false });
 await shoot("landing-light", "/", { theme: "light", auth: false });
-await shoot("landing-mobile", "/", { width: 390, height: 844, full: true, auth: false });
+await shoot("landing-mobile", "/", { width: 390, height: 844, full: true, auth: false, scale: 1.4 });
 await shoot("login", "/login", { auth: false });
 await shoot("app-chat", `/app/bot/${primary.id}`);
 await shoot("app-chat-light", `/app/bot/${primary.id}`, { theme: "light" });
