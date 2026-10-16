@@ -1,0 +1,16 @@
+import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
+
+// The built SPA is served by the app server Worker as static assets.
+export default defineConfig({
+  plugins: [react(), tailwindcss()],
+  build: { outDir: "../server/public", emptyOutDir: true },
+  server: {
+    port: 5173,
+    proxy: {
+      "/api": { target: "http://127.0.0.1:8787", ws: true, changeOrigin: true },
+      "/hooks": "http://127.0.0.1:8787",
+    },
+  },
+});

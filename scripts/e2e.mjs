@@ -1,0 +1,238 @@
+#!/usr/bin/env node
+// End-to-end test against a running server (wrangler dev) + scripts/fake-openrouter.mjs.
+//   node scripts/fake-openrouter.mjs &   (test fixture: scripted model + fake Telegram/Slack APIs)
+//   pnpm --filter @drake/server dev &
+//   node scripts/e2e.mjs
+import crypto from "node:crypto";
+
+const BASE = process.env.DRAKE_URL ?? "http://127.0.0.1:8787";
+const FAKE = process.env.FAKE_URL ?? "http://127.0.0.1:8790";
+let token = "";
+let failures = 0;
+const events = [];
+
+const ok = (cond, msg) => {
+  if (cond) console.log(`  ✓ ${msg}`);
+  else {
+    failures++;
+    console.log(`  ✗ ${msg}`);
+  }
+};
+
+async function api(method, path, body, headers = {}) {
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers },
+    body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = text;
+  }
+  return { status: res.status, json };
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function until(fn, label, timeout = 20000) {
+  const start = Date.now();
+  while (Date.now() - start < timeout) {
+    const v = await fn();
+    if (v) return v;
+    await sleep(250);
+  }
+  throw new Error(`timeout waiting for: ${label}`);
+}
+
+async function lastRun(botId) {
+  const { json } = await api("GET", `/api/bots/${botId}/runs?limit=1`);
+  return json[0];
+}
+
+async function waitIdle(botId, label) {
+  return until(async () => {
+    const r = await lastRun(botId);
+    return r && ["completed", "skipped", "failed", "cancelled"].includes(r.status) ? r : null;
+  }, label);
+}
+
+async function say(botId, text) {
+  const r = await api("POST", `/api/bots/${botId}/messages`, { text });
+  if (r.status !== 202) throw new Error(`send failed ${r.status} ${JSON.stringify(r.json)}`);
+  return r.json;
+}
+
+async function lastAssistant(botId) {
+  const { json } = await api("GET", `/api/bots/${botId}/messages?limit=50`);
+  return [...json].reverse().find((e) => e.kind === "assistant" && e.visible);
+}
+
+async function outbox() {
+  return (await fetch(`${FAKE}/outbox`)).json();
+}
+
+async function main() {
+  const email = `e2e-${Date.now()}@drake.test`;
+  console.log("auth");
+  const su = await api("POST", "/api/auth/signup", { email, password: "correct horse battery", name: "E2E", timezone: "America/New_York" });
+  ok(su.status === 200 && su.json.token, "signup returns a token");
+  token = su.json.token;
+  const me = await api("GET", "/api/me");
+  ok(me.json.email === email, "GET /api/me");
+  const bad = await api("POST", "/api/auth/login", { email, password: "wrong" });
+  ok(bad.status === 401, "wrong password rejected");
+
+  // realtime
+  const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}/api/realtime?token=${token}`);
+  ws.onmessage = (m) => events.push(JSON.parse(m.data));
+  await until(() => events.some((e) => e.type === "hello"), "ws hello");
+  ok(true, "realtime socket connected");
+
+  console.log("bots");
+  const bots = (await api("GET", "/api/bots")).json;
+  ok(bots.length === 1 && bots[0].handle === "primary", "signup creates the Primary bot");
+  const primary = bots[0];
+
+  console.log("chat");
+  await say(primary.id, "hello there");
+  await waitIdle(primary.id, "hello run");
+  ok((await lastAssistant(primary.id))?.text === "Echo: hello there", "direct message gets a reply");
+  ok(events.some((e) => e.type === "message" && e.entry.kind === "assistant"), "reply pushed over realtime");
+  const run1 = await lastRun(primary.id);
+  ok(run1.engine === (process.env.EXPECT_ENGINE ?? "workflows") && run1.usage.cost > 0 && run1.usage.cachedTokens > 0, `run executed on ${process.env.EXPECT_ENGINE ?? "workflows"}, usage + cache tracked`);
+
+  console.log("tools + computer");
+  await say(primary.id, "please write a file");
+  await waitIdle(primary.id, "write run");
+  const file = await api("GET", "/api/computer/file?path=/workspace/hello.md");
+  ok(file.json.content === "# Hello from Drake\n", "write_file wrote to the account computer");
+  await say(primary.id, "run ls");
+  await waitIdle(primary.id, "ls run");
+  ok((await lastAssistant(primary.id))?.text.startsWith("Done. exit code 0"), "shell ls (rule-approved) ran");
+
+  console.log("auto review + approvals");
+  await say(primary.id, "deploy it");
+  const pending = await until(async () => {
+    const { json } = await api("GET", "/api/approvals");
+    return json.length ? json : null;
+  }, "approval");
+  ok(pending[0].tool === "shell" && pending[0].status === "pending", "sensitive call paused for approval");
+  ok(events.some((e) => e.type === "approval.requested"), "approval pushed over realtime");
+  ok((await lastRun(primary.id)).status === "waiting_approval", "run is durably waiting");
+  await api("POST", `/api/approvals/${primary.id}/${pending[0].id}`, { decision: "reject" });
+  await waitIdle(primary.id, "rejected run");
+  ok((await lastAssistant(primary.id))?.text.includes("Not executed"), "rejection reported to the model, command not run");
+
+  console.log("memory");
+  await say(primary.id, "remember that I like brevity");
+  await waitIdle(primary.id, "memory run");
+  const mem = (await api("GET", `/api/bots/${primary.id}/memory`)).json;
+  ok(mem.some((m) => m.scope === "core" && m.content.includes("short answers")), "memory_write stored a core memory");
+  ok(events.some((e) => e.type === "memory.written"), "memory write is visible in realtime");
+
+  console.log("tool search + routines");
+  await say(primary.id, "remind me about standup on weekdays");
+  await waitIdle(primary.id, "routine run");
+  const routines = (await api("GET", `/api/bots/${primary.id}/routines`)).json;
+  ok(routines.length === 1 && routines[0].cron === "0 9 * * 1-5" && routines[0].tz === "America/New_York", "tool_search loaded create_routine; routine stored in bot timezone");
+  ok(routines[0].nextRunAt > Date.now(), "routine has a next run");
+  await api("POST", `/api/bots/${primary.id}/routines/${routines[0].id}/run`);
+  await until(async () => {
+    const { json } = await api("GET", `/api/bots/${primary.id}/messages?limit=20`);
+    return json.some((e) => e.toolCalls?.some((c) => c.function.name === "send_to_user" && c.function.arguments.includes("Standup")));
+  }, "routine send_to_user");
+  ok(true, "routine fired; background work reached the user via send_to_user");
+
+  console.log("multi-bot");
+  const scout = (await api("POST", "/api/bots", { name: "Scout", role: "Research specialist" })).json;
+  ok(scout.handle === "scout", "second bot created");
+  await say(primary.id, "ask @scout to dig in");
+  await waitIdle(primary.id, "send_to_bot run");
+  await until(async () => {
+    const { json } = await api("GET", `/api/bots/${scout.id}/messages?limit=20&activity=1`);
+    return json.some((e) => e.wake?.kind === "bot_message" && e.author === "primary");
+  }, "scout woken by primary");
+  ok(true, "send_to_bot woke the other bot");
+
+  console.log("groups");
+  const g = (await api("POST", "/api/groups", { name: "War room", botIds: [primary.id, scout.id] })).json;
+  ok(g.id, "group created");
+  await api("POST", `/api/groups/${g.id}/messages`, { text: "status check" });
+  const gm = await until(async () => {
+    const { json } = await api("GET", `/api/groups/${g.id}/messages`);
+    return json.filter((m) => m.kind === "assistant").length >= 2 ? json : null;
+  }, "both bots answer in group");
+  ok(gm.length >= 3, "both bots replied in the group thread");
+
+  console.log("webhooks + cost-ladder gate");
+  const detail = (await api("GET", `/api/bots/${primary.id}`)).json;
+  const hookPath = new URL(detail.webhookUrl).pathname;
+  await waitIdle(primary.id, "idle before webhook");
+  const noise = await api("POST", hookPath, "build #42 passed, nothing to do", { "x-drake-event-id": "evt-noise" });
+  ok(noise.status === 202, "webhook accepted");
+  const skipped = await waitIdle(primary.id, "gated run");
+  ok(skipped.status === "skipped", "no-op webhook skipped by the cheap gate (no full turn)");
+  await api("POST", hookPath, "deploy failed on prod", { "x-drake-event-id": "evt-real" });
+  const dup = await api("POST", hookPath, "deploy failed on prod", { "x-drake-event-id": "evt-real" });
+  ok(dup.json.accepted === false, "duplicate webhook deduped");
+  const real = await waitIdle(primary.id, "real webhook run");
+  ok(real.status === "completed", "important webhook passed the gate and ran");
+
+  console.log("telegram");
+  const tgSetup = await api("PUT", "/api/connectors/telegram", { botToken: "123456:TEST" });
+  ok(tgSetup.status === 200 && tgSetup.json.linkUrl.includes("drake_test_bot"), "telegram connector configured");
+  const setWebhook = (await outbox()).reverse().find((o) => o.service === "telegram" && o.method === "setWebhook");
+  ok(setWebhook?.body.url.endsWith(`/hooks/telegram/${me.json.id}`), "telegram webhook registered");
+  const secret = setWebhook.body.secret_token;
+  const tgPost = (update) => fetch(`${BASE}/hooks/telegram/${me.json.id}`, { method: "POST", headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": secret }, body: JSON.stringify(update) });
+  const forged = await fetch(`${BASE}/hooks/telegram/${me.json.id}`, { method: "POST", headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": "nope" }, body: "{}" });
+  ok(forged.status === 403, "forged telegram webhook rejected");
+  await tgPost({ update_id: 1, message: { message_id: 1, chat: { id: 999 }, from: { username: "alice" }, text: `/start ${tgSetup.json.code}` } });
+  await until(async () => (await api("GET", "/api/connectors")).json.telegram.links.length === 1, "telegram linked");
+  ok(true, "telegram chat linked with code");
+  await tgPost({ update_id: 2, message: { message_id: 2, chat: { id: 999 }, from: { username: "alice" }, text: "hi from telegram" } });
+  await until(async () => (await outbox()).some((o) => o.service === "telegram" && o.method === "sendMessage" && o.body.text?.includes("Echo: hi from telegram")), "telegram reply");
+  ok(true, "telegram message answered in telegram");
+
+  console.log("slack");
+  const slSetup = await api("PUT", "/api/connectors/slack", { botToken: "xoxb-test", signingSecret: "shh" });
+  ok(slSetup.status === 200 && slSetup.json.team === "Acme", "slack connector configured");
+  const slackPost = async (payload, secretKey = "shh") => {
+    const raw = JSON.stringify(payload);
+    const ts = Math.floor(Date.now() / 1000);
+    const sig = `v0=${crypto.createHmac("sha256", secretKey).update(`v0:${ts}:${raw}`).digest("hex")}`;
+    return fetch(`${BASE}/hooks/slack/${me.json.id}`, { method: "POST", headers: { "content-type": "application/json", "x-slack-request-timestamp": String(ts), "x-slack-signature": sig }, body: raw });
+  };
+  const challenge = await (await slackPost({ type: "url_verification", challenge: "xyz" })).json();
+  ok(challenge.challenge === "xyz", "slack url_verification");
+  ok((await slackPost({ type: "url_verification", challenge: "x" }, "wrong")).status === 401, "bad slack signature rejected");
+  await slackPost({ type: "event_callback", event_id: "Ev1", event: { type: "app_mention", user: "U1", text: "<@UDRAKE> use scout", channel: "C1", ts: "1.1" } });
+  await sleep(500);
+  await slackPost({ type: "event_callback", event_id: "Ev2", event: { type: "app_mention", user: "U1", text: "<@UDRAKE> hi from slack", channel: "C1", ts: "1.2" } });
+  await until(async () => (await outbox()).some((o) => o.service === "slack" && o.method === "chat.postMessage" && o.body.text?.includes("Echo: hi from slack") && o.body.text.includes("Scout")), "slack reply");
+  ok(true, "slack mention answered in thread by the channel's bound bot");
+
+  console.log("cli device login");
+  const start = (await api("POST", "/api/auth/cli/start")).json;
+  ok(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(start.code), "cli login started");
+  const before = (await api("POST", "/api/auth/cli/poll", { code: start.code, pollSecret: start.pollSecret })).json;
+  ok(before.status === "pending", "cli poll pending before approval");
+  await api("POST", "/api/auth/cli/approve", { code: start.code });
+  const after = (await api("POST", "/api/auth/cli/poll", { code: start.code, pollSecret: start.pollSecret })).json;
+  ok(after.status === "approved" && after.token.startsWith("drk_"), "cli receives token after web approval");
+
+  console.log("summary");
+  const list = (await api("GET", "/api/bots")).json;
+  ok(list.find((b) => b.id === primary.id).unread > 0, "unread counters tracked");
+  ws.close();
+  console.log(failures ? `\n${failures} check(s) failed` : "\nall e2e checks passed");
+  process.exit(failures ? 1 : 0);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

@@ -1,0 +1,124 @@
+// Thin REST client for the Drake app server.
+import type { Approval, BotSummary, Group, MemoryItem, Routine, RunRecord, Skill, TranscriptEntry } from "@drake/core";
+
+const TOKEN_KEY = "drake.token";
+
+export function getToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+export function setToken(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // storage unavailable (private mode) — session-only auth
+  }
+}
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    public detail?: string,
+  ) {
+    super(detail || code);
+  }
+}
+
+async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const token = getToken();
+  const res = await fetch(path, {
+    method,
+    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  const json = text ? JSON.parse(text) : null;
+  if (!res.ok) {
+    if (res.status === 401 && path !== "/api/auth/login") window.dispatchEvent(new Event("drake:unauthorized"));
+    throw new ApiError(res.status, json?.error ?? "error", json?.detail);
+  }
+  return json as T;
+}
+
+export type Entry = TranscriptEntry & { seq?: number };
+
+export interface Me {
+  id: string;
+  email: string;
+  name: string;
+  settings: { timezone?: string; quietHours?: { start: number; end: number } | null; proactive?: { telegram?: boolean; slack?: boolean } };
+}
+
+export interface ConnectorInfo {
+  configured: boolean;
+  username?: string;
+  team?: string;
+  links: { id: string; externalId: string; label: string; activeBotId: string | null; proactive: boolean }[];
+  webhookUrl: string;
+  interactivityUrl?: string;
+}
+
+export const api = {
+  signup: (b: { email: string; password: string; name?: string; timezone?: string }) => req<{ token: string }>("POST", "/api/auth/signup", b),
+  login: (b: { email: string; password: string }) => req<{ token: string }>("POST", "/api/auth/login", b),
+  logout: () => req("POST", "/api/auth/logout"),
+  me: () => req<Me>("GET", "/api/me"),
+  updateSettings: (b: Partial<Me["settings"]>) => req<Me["settings"]>("PATCH", "/api/settings", b),
+  approveCli: (code: string) => req("POST", "/api/auth/cli/approve", { code }),
+  createToken: (label: string) => req<{ token: string }>("POST", "/api/tokens", { label }),
+
+  bots: () => req<BotSummary[]>("GET", "/api/bots"),
+  bot: (id: string) => req<BotSummary & { webhookUrl: string }>("GET", `/api/bots/${id}`),
+  createBot: (b: Partial<BotSummary>) => req<BotSummary>("POST", "/api/bots", b),
+  updateBot: (id: string, b: Partial<BotSummary> & { heartbeatMinutes?: number | null }) => req<BotSummary>("PATCH", `/api/bots/${id}`, b),
+  deleteBot: (id: string) => req("DELETE", `/api/bots/${id}`),
+  messages: (id: string, opts: { before?: number; activity?: boolean } = {}) =>
+    req<Entry[]>("GET", `/api/bots/${id}/messages?limit=150${opts.before ? `&before=${opts.before}` : ""}${opts.activity ? "&activity=1" : ""}`),
+  send: (id: string, text: string, clientId: string) => req<{ entry: Entry; runId: string | null; queued: boolean }>("POST", `/api/bots/${id}/messages`, { text, clientId, surface: "web" }),
+  read: (id: string) => req("POST", `/api/bots/${id}/read`),
+  runs: (id: string) => req<RunRecord[]>("GET", `/api/bots/${id}/runs?limit=30`),
+  cancelRun: (id: string, runId: string) => req<RunRecord>("POST", `/api/bots/${id}/runs/${runId}/cancel`),
+
+  approvals: () => req<Approval[]>("GET", "/api/approvals"),
+  decide: (botId: string, id: string, decision: "approve" | "reject") => req<Approval>("POST", `/api/approvals/${botId}/${id}`, { decision }),
+
+  routines: (id: string) => req<Routine[]>("GET", `/api/bots/${id}/routines`),
+  addRoutine: (id: string, b: { name: string; cron: string; prompt: string; tz?: string }) => req<Routine>("POST", `/api/bots/${id}/routines`, b),
+  updateRoutine: (id: string, rid: string, b: Partial<Routine>) => req<Routine>("PATCH", `/api/bots/${id}/routines/${rid}`, b),
+  deleteRoutine: (id: string, rid: string) => req("DELETE", `/api/bots/${id}/routines/${rid}`),
+  runRoutine: (id: string, rid: string) => req("POST", `/api/bots/${id}/routines/${rid}/run`),
+
+  memory: (id: string) => req<MemoryItem[]>("GET", `/api/bots/${id}/memory`),
+  addMemory: (id: string, b: { scope: string; content: string }) => req<MemoryItem>("POST", `/api/bots/${id}/memory`, b),
+  deleteMemory: (id: string, mid: string) => req("DELETE", `/api/bots/${id}/memory/${mid}`),
+  sharedMemory: () => req<MemoryItem[]>("GET", "/api/memory/shared"),
+  deleteShared: (mid: string) => req("DELETE", `/api/memory/shared/${mid}`),
+
+  skills: () => req<Skill[]>("GET", "/api/skills"),
+  addSkill: (b: { name: string; description: string; body: string }) => req("POST", "/api/skills", b),
+  deleteSkill: (id: string) => req("DELETE", `/api/skills/${id}`),
+
+  groups: () => req<Group[]>("GET", "/api/groups"),
+  createGroup: (b: { name: string; botIds: string[] }) => req<Group>("POST", "/api/groups", b),
+  deleteGroup: (id: string) => req("DELETE", `/api/groups/${id}`),
+  groupMessages: (id: string) => req<Entry[]>("GET", `/api/groups/${id}/messages`),
+  sendGroup: (id: string, text: string) => req<Entry>("POST", `/api/groups/${id}/messages`, { text }),
+
+  computer: () => req<{ provider: string; state: string; detail?: string }>("GET", "/api/computer"),
+  files: (path: string) => req<{ name: string; type: "file" | "dir"; size?: number }[]>("GET", `/api/computer/files?path=${encodeURIComponent(path)}`),
+  file: (path: string) => req<{ path: string; content: string }>("GET", `/api/computer/file?path=${encodeURIComponent(path)}`),
+  sleepComputer: () => req("POST", "/api/computer/sleep"),
+
+  connectors: () => req<{ telegram: ConnectorInfo; slack: ConnectorInfo }>("GET", "/api/connectors"),
+  setupTelegram: (botToken: string) => req<{ username: string; linkUrl: string; code: string }>("PUT", "/api/connectors/telegram", { botToken }),
+  telegramLink: () => req<{ linkUrl: string; code: string }>("POST", "/api/connectors/telegram/link"),
+  setupSlack: (botToken: string, signingSecret: string) => req<{ team: string }>("PUT", "/api/connectors/slack", { botToken, signingSecret }),
+  removeConnector: (kind: string) => req("DELETE", `/api/connectors/${kind}`),
+  updateLink: (id: string, b: { proactive?: boolean; activeBotId?: string }) => req("PATCH", `/api/links/${id}`, b),
+  deleteLink: (id: string) => req("DELETE", `/api/links/${id}`),
+};

@@ -1,0 +1,882 @@
+// BotAgent: one Durable Object per named bot. Owns the bot's transcript, inbox (router),
+// runs, approvals, memory and routines, and executes harness steps for the run engines.
+import { DurableObject } from "cloudflare:workers";
+import {
+  EMPTY_USAGE,
+  Harness,
+  OpenRouter,
+  WAKE_PRIORITY,
+  approvalEventName,
+  id as newId,
+  nextCronRun,
+  rankMemories,
+  runPlan,
+  safeJsonParse,
+  selectBatch,
+  type Approval,
+  type BotConfig,
+  type BotStatus,
+  type BotSummary,
+  type HarnessStore,
+  type MemoryItem,
+  type MemoryScope,
+  type NewEntry,
+  type PlanIO,
+  type ReplyTarget,
+  type Routine,
+  type RunRecord,
+  type ServerEvent,
+  type StepInput,
+  type StepOutput,
+  type Surface,
+  type ToolCall,
+  type ToolRuntime,
+  type TranscriptEntry,
+  type WakeEvent,
+  type WakeKind,
+} from "@drake/core";
+import { deliverProactive, deliverReply, notifyApproval } from "../connectors/delivery";
+import { makeEngine } from "../engine";
+import type { Env } from "../env";
+import { browse } from "../browser";
+
+export interface WakeInput {
+  kind: WakeKind;
+  text: string;
+  surface: Surface;
+  author?: string;
+  thread?: string;
+  replyTo?: ReplyTarget | null;
+  dedupeKey?: string;
+  meta?: Record<string, unknown>;
+}
+
+const ACTIVE = new Set(["queued", "running", "waiting_approval"]);
+
+type TranscriptRow = {
+  seq: number;
+  id: string;
+  run_id: string | null;
+  thread: string;
+  kind: string;
+  role: string;
+  text: string;
+  author: string | null;
+  surface: string | null;
+  tool_calls: string | null;
+  tool_call_id: string | null;
+  tool_name: string | null;
+  visible: number;
+  wake: string | null;
+  created_at: number;
+};
+
+type InboxRow = {
+  id: string;
+  kind: string;
+  priority: number;
+  dedupe_key: string;
+  surface: string;
+  text: string;
+  author: string | null;
+  thread: string;
+  reply_to: string | null;
+  meta: string | null;
+  received_at: number;
+  status: string;
+  run_id: string | null;
+};
+
+export class BotAgent extends DurableObject<Env> {
+  private sql: SqlStorage;
+  private pending: Promise<unknown>[] = [];
+  private waiters = new Map<string, (v: { decision: "approved" | "rejected" }) => void>();
+  private accountCache: { skills: { name: string; description: string }[]; team: { handle: string; name: string; role: string }[]; at: number } | null = null;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.migrate();
+  }
+
+  private migrate(): void {
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS transcript (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT NOT NULL UNIQUE, run_id TEXT, thread TEXT NOT NULL, kind TEXT NOT NULL, role TEXT NOT NULL,
+        text TEXT NOT NULL, author TEXT, surface TEXT, tool_calls TEXT, tool_call_id TEXT, tool_name TEXT,
+        visible INTEGER NOT NULL, wake TEXT, created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS transcript_thread ON transcript(thread, seq);
+      CREATE INDEX IF NOT EXISTS transcript_run ON transcript(run_id);
+      CREATE TABLE IF NOT EXISTS inbox (
+        id TEXT PRIMARY KEY, kind TEXT NOT NULL, priority INTEGER NOT NULL, dedupe_key TEXT NOT NULL UNIQUE,
+        surface TEXT NOT NULL, text TEXT NOT NULL, author TEXT, thread TEXT NOT NULL, reply_to TEXT, meta TEXT,
+        received_at INTEGER NOT NULL, status TEXT NOT NULL, run_id TEXT
+      );
+      CREATE INDEX IF NOT EXISTS inbox_status ON inbox(status);
+      CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, status TEXT NOT NULL, data TEXT NOT NULL, started_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS run_steps (run_id TEXT NOT NULL, name TEXT NOT NULL, output TEXT NOT NULL, PRIMARY KEY (run_id, name));
+      CREATE TABLE IF NOT EXISTS approvals (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, status TEXT NOT NULL, data TEXT NOT NULL, expires_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS memory (id TEXT PRIMARY KEY, scope TEXT NOT NULL, content TEXT NOT NULL, tags TEXT NOT NULL, created_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS routines (id TEXT PRIMARY KEY, data TEXT NOT NULL, enabled INTEGER NOT NULL, next_run_at INTEGER);
+      CREATE TABLE IF NOT EXISTS compaction (thread TEXT PRIMARY KEY, summary TEXT NOT NULL, cutoff_seq INTEGER NOT NULL, cutoff_id TEXT NOT NULL);
+    `);
+  }
+
+  // ================================================================ kv / config
+
+  private kvGet<T>(k: string, fallback: T): T {
+    const r = this.sql.exec<{ v: string }>(`SELECT v FROM kv WHERE k = ?`, k).toArray()[0];
+    return r ? (JSON.parse(r.v) as T) : fallback;
+  }
+  private kvSet(k: string, v: unknown): void {
+    this.sql.exec(`INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`, k, JSON.stringify(v));
+  }
+
+  private config(): BotConfig {
+    const c = this.kvGet<BotConfig | null>("config", null);
+    if (!c) throw new Error("bot not initialised");
+    return c;
+  }
+
+  async init(cfg: BotConfig): Promise<void> {
+    this.kvSet("config", cfg);
+    this.scheduleAlarm();
+  }
+
+  async configure(patch: Partial<BotConfig>): Promise<BotConfig> {
+    const next = { ...this.config(), ...patch, id: this.config().id, accountId: this.config().accountId };
+    this.kvSet("config", next);
+    this.accountCache = null;
+    this.scheduleAlarm();
+    return next;
+  }
+
+  async destroy(): Promise<void> {
+    const runs = this.activeRun();
+    if (runs) await makeEngine(this.env).cancel(runs.id).catch(() => {});
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+  }
+
+  // ================================================================ summary
+
+  private status(): BotStatus {
+    const run = this.activeRun();
+    if (run) return run.status === "waiting_approval" ? "waiting" : "working";
+    const last = this.sql.exec<{ status: string }>(`SELECT status FROM runs ORDER BY started_at DESC LIMIT 1`).toArray()[0];
+    return last?.status === "failed" ? "error" : "idle";
+  }
+
+  async summary(): Promise<Pick<BotSummary, "status" | "unread" | "attention" | "lastMessage">> {
+    const last = this.sql
+      .exec<TranscriptRow>(`SELECT * FROM transcript WHERE thread = 'dm' AND visible = 1 ORDER BY seq DESC LIMIT 1`)
+      .toArray()[0];
+    const attention = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM approvals WHERE status = 'pending'`).one().n;
+    let lastText = last?.text ?? "";
+    if (last && !lastText && last.tool_calls) {
+      const send = (JSON.parse(last.tool_calls) as ToolCall[]).find((c) => c.function.name === "send_to_user");
+      if (send) lastText = String(safeJsonParse<{ text?: string }>(send.function.arguments, {}).text ?? "");
+    }
+    return {
+      status: this.status(),
+      unread: this.kvGet("unread", 0),
+      attention,
+      lastMessage: last ? { text: lastText.slice(0, 200), at: last.created_at } : null,
+    };
+  }
+
+  async markRead(): Promise<void> {
+    this.kvSet("unread", 0);
+    this.emitNow({ type: "bot.updated", bot: { id: this.config().id, unread: 0 } });
+  }
+
+  // ================================================================ transcript
+
+  private rowToEntry(r: TranscriptRow): TranscriptEntry {
+    return {
+      id: r.id,
+      botId: this.config().id,
+      runId: r.run_id,
+      thread: r.thread,
+      kind: r.kind as TranscriptEntry["kind"],
+      role: r.role as TranscriptEntry["role"],
+      text: r.text,
+      author: r.author,
+      surface: r.surface as Surface | null,
+      toolCalls: r.tool_calls ? JSON.parse(r.tool_calls) : null,
+      toolCallId: r.tool_call_id,
+      toolName: r.tool_name,
+      visible: !!r.visible,
+      wake: r.wake ? JSON.parse(r.wake) : null,
+      createdAt: r.created_at,
+    };
+  }
+
+  private appendEntry(e: NewEntry): TranscriptEntry {
+    const entryId = newId("ent");
+    const createdAt = e.createdAt ?? Date.now();
+    this.sql.exec(
+      `INSERT INTO transcript (id, run_id, thread, kind, role, text, author, surface, tool_calls, tool_call_id, tool_name, visible, wake, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      entryId,
+      e.runId ?? null,
+      e.thread,
+      e.kind,
+      e.role,
+      e.text ?? "",
+      e.author ?? null,
+      e.surface ?? null,
+      e.toolCalls ? JSON.stringify(e.toolCalls) : null,
+      e.toolCallId ?? null,
+      e.toolName ?? null,
+      e.visible ? 1 : 0,
+      e.wake ? JSON.stringify(e.wake) : null,
+      createdAt,
+    );
+    const entry: TranscriptEntry = { ...e, id: entryId, botId: this.config().id, createdAt };
+    if (entry.visible && entry.role === "assistant") {
+      const unread = this.kvGet("unread", 0) + 1;
+      this.kvSet("unread", unread);
+      this.emitNow({ type: "bot.updated", bot: { id: entry.botId, unread, lastMessage: { text: entry.text.slice(0, 200), at: createdAt } } });
+    }
+    return entry;
+  }
+
+  async messages(opts: { thread?: string; before?: number; limit?: number; activity?: boolean } = {}): Promise<TranscriptEntry[]> {
+    const thread = opts.thread ?? "dm";
+    const limit = Math.min(opts.limit ?? 100, 500);
+    const rows = this.sql
+      .exec<TranscriptRow>(
+        `SELECT * FROM transcript WHERE thread = ? AND seq < ? ${opts.activity ? "" : "AND (visible = 1 OR kind IN ('tool_call','tool_result','user','system_note'))"} ORDER BY seq DESC LIMIT ?`,
+        thread,
+        opts.before ?? Number.MAX_SAFE_INTEGER,
+        limit,
+      )
+      .toArray();
+    return rows.reverse().map((r) => ({ ...this.rowToEntry(r), seq: r.seq }) as TranscriptEntry & { seq: number });
+  }
+
+  // ================================================================ inbox / router
+
+  async postUserMessage(input: { text: string; surface: Surface; author?: string; replyTo?: ReplyTarget | null; thread?: string; dedupeKey?: string }) {
+    const thread = input.thread ?? "dm";
+    const entry = this.appendEntry({
+      runId: null,
+      thread,
+      kind: "user",
+      role: "user",
+      text: input.text,
+      author: input.author ?? null,
+      surface: input.surface,
+      visible: true,
+      wake: { kind: "user_message", surface: input.surface, at: Date.now(), author: input.author },
+    });
+    this.emitNow({ type: "message", botId: this.config().id, entry });
+    const r = await this.wake({
+      kind: "user_message",
+      text: input.text,
+      surface: input.surface,
+      author: input.author,
+      thread,
+      replyTo: input.replyTo ?? { kind: input.surface === "cli" ? "cli" : "web" },
+      dedupeKey: input.dedupeKey ?? `msg:${entry.id}`,
+      meta: { entryId: entry.id },
+    });
+    return { entry, runId: r.runId, queued: r.queued };
+  }
+
+  /** Every wake goes through here: dedupe → inbox → (maybe) start a run. */
+  async wake(input: WakeInput): Promise<{ eventId: string | null; runId: string | null; queued: boolean; duplicate: boolean }> {
+    const evId = newId("evt");
+    const dedupeKey = input.dedupeKey ?? `${input.kind}:${evId}`;
+    const dup = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM inbox WHERE dedupe_key = ?`, dedupeKey).one().n > 0;
+    if (dup) return { eventId: null, runId: null, queued: false, duplicate: true };
+    this.sql.exec(
+      `INSERT INTO inbox (id, kind, priority, dedupe_key, surface, text, author, thread, reply_to, meta, received_at, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+      evId,
+      input.kind,
+      WAKE_PRIORITY[input.kind],
+      dedupeKey,
+      input.surface,
+      input.text,
+      input.author ?? null,
+      input.thread ?? "dm",
+      input.replyTo ? JSON.stringify(input.replyTo) : null,
+      input.meta ? JSON.stringify(input.meta) : null,
+      Date.now(),
+    );
+    const active = this.activeRun();
+    if (active) {
+      // Coalesce: the active run folds this event in at its next model step.
+      return { eventId: evId, runId: active.id, queued: true, duplicate: false };
+    }
+    const runId = await this.kick();
+    return { eventId: evId, runId, queued: false, duplicate: false };
+  }
+
+  private rowToEvent(r: InboxRow): WakeEvent {
+    return {
+      id: r.id,
+      botId: this.config().id,
+      kind: r.kind as WakeKind,
+      priority: r.priority,
+      dedupeKey: r.dedupe_key,
+      surface: r.surface as Surface,
+      text: r.text,
+      author: r.author ?? undefined,
+      thread: r.thread,
+      replyTo: r.reply_to ? JSON.parse(r.reply_to) : undefined,
+      meta: r.meta ? JSON.parse(r.meta) : undefined,
+      receivedAt: r.received_at,
+      status: r.status as WakeEvent["status"],
+      runId: r.run_id ?? undefined,
+    };
+  }
+
+  private activeRun(): RunRecord | null {
+    const r = this.sql
+      .exec<{ data: string }>(`SELECT data FROM runs WHERE status IN ('queued','running','waiting_approval') ORDER BY started_at DESC LIMIT 1`)
+      .toArray()[0];
+    return r ? (JSON.parse(r.data) as RunRecord) : null;
+  }
+
+  /** Start a run for the next batch of pending events if nothing is running. */
+  private async kick(): Promise<string | null> {
+    if (this.activeRun()) return null;
+    const pending = this.sql.exec<InboxRow>(`SELECT * FROM inbox WHERE status = 'pending' ORDER BY received_at`).toArray().map((r) => this.rowToEvent(r));
+    const batch = selectBatch(pending);
+    if (batch.length === 0) return null;
+    const lead = [...batch].sort((a, b) => b.priority - a.priority)[0];
+    const latestHuman = [...batch].reverse().find((e) => e.kind === "user_message");
+    const engine = makeEngine(this.env);
+    const run: RunRecord = {
+      id: newId("run"),
+      botId: this.config().id,
+      engine: engine.name,
+      status: "queued",
+      wakeIds: batch.map((e) => e.id),
+      primaryKind: lead.kind,
+      surface: (latestHuman ?? lead).surface,
+      replyTo: (latestHuman ?? lead).replyTo ?? null,
+      thread: lead.thread,
+      steps: 0,
+      usage: { ...EMPTY_USAGE },
+      loadedTools: [],
+      startedAt: Date.now(),
+    };
+    // Synchronous claim (no await between check and insert) — the DO is single-threaded.
+    this.saveRunSync(run);
+    for (const e of batch) this.sql.exec(`UPDATE inbox SET status = 'running', run_id = ? WHERE id = ?`, run.id, e.id);
+    this.emitNow({ type: "run.status", botId: run.botId, run });
+    this.emitNow({ type: "bot.updated", bot: { id: run.botId, status: "working" } });
+    try {
+      if (engine.name === "inline") this.ctx.waitUntil(this.runInline(run.id));
+      else await engine.start({ runId: run.id, botId: run.botId, accountId: this.config().accountId });
+    } catch (err) {
+      run.status = "failed";
+      run.error = `engine start failed: ${(err as Error).message}`;
+      run.endedAt = Date.now();
+      this.saveRunSync(run);
+      for (const e of batch) this.sql.exec(`UPDATE inbox SET status = 'pending', run_id = NULL WHERE id = ?`, e.id);
+      this.emitNow({ type: "run.status", botId: run.botId, run });
+      throw err;
+    }
+    this.scheduleAlarm();
+    return run.id;
+  }
+
+  private async runInline(runId: string): Promise<void> {
+    const io: PlanIO = {
+      step: (name, input) => this.step(runId, name, input) as any,
+      waitForEvent: (name, timeoutMs) =>
+        new Promise((resolve) => {
+          const t = setTimeout(() => {
+            this.waiters.delete(name);
+            resolve(null);
+          }, timeoutMs);
+          this.waiters.set(name, (v) => {
+            clearTimeout(t);
+            this.waiters.delete(name);
+            resolve(v);
+          });
+        }),
+    };
+    await runPlan(io, { maxIterations: Number(this.env.MAX_ITERATIONS) || 24 });
+  }
+
+  private saveRunSync(run: RunRecord): void {
+    this.sql.exec(
+      `INSERT INTO runs (id, status, data, started_at, updated_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET status = excluded.status, data = excluded.data, updated_at = excluded.updated_at`,
+      run.id,
+      run.status,
+      JSON.stringify(run),
+      run.startedAt,
+      Date.now(),
+    );
+  }
+
+  private getRunSync(runId: string): RunRecord {
+    const r = this.sql.exec<{ data: string }>(`SELECT data FROM runs WHERE id = ?`, runId).toArray()[0];
+    if (!r) throw new Error(`unknown run ${runId}`);
+    return JSON.parse(r.data) as RunRecord;
+  }
+
+  async runs(limit = 20): Promise<RunRecord[]> {
+    return this.sql
+      .exec<{ data: string }>(`SELECT data FROM runs ORDER BY started_at DESC LIMIT ?`, limit)
+      .toArray()
+      .map((r) => JSON.parse(r.data) as RunRecord);
+  }
+
+  async cancelRun(runId: string): Promise<RunRecord> {
+    const run = this.getRunSync(runId);
+    if (!ACTIVE.has(run.status)) return run;
+    run.status = "cancelled";
+    this.saveRunSync(run);
+    // Unblock any approval wait so the plan reaches its cancel check.
+    for (const a of this.sql.exec<{ data: string }>(`SELECT data FROM approvals WHERE run_id = ? AND status = 'pending'`, runId).toArray()) {
+      const ap = JSON.parse(a.data) as Approval;
+      await this.resolveApproval(ap.id, "reject").catch(() => {});
+    }
+    const engine = makeEngine(this.env);
+    await engine.cancel(runId).catch(() => {});
+    // The engine may never reach "finish" after a terminate — close out here.
+    run.endedAt = Date.now();
+    this.saveRunSync(run);
+    this.sql.exec(`UPDATE inbox SET status = 'consumed' WHERE run_id = ?`, runId);
+    this.emitNow({ type: "run.status", botId: run.botId, run });
+    this.scheduleAlarm(Date.now() + 100);
+    return run;
+  }
+
+  // ================================================================ step execution
+
+  /** Execute one durable step. Memoised by (runId, name) so engine retries never repeat side effects. */
+  async step(runId: string, name: string, input: StepInput): Promise<StepOutput> {
+    const memo = this.sql.exec<{ output: string }>(`SELECT output FROM run_steps WHERE run_id = ? AND name = ?`, runId, name).toArray()[0];
+    if (memo) return JSON.parse(memo.output) as StepOutput;
+    await this.loadAccountContext();
+    const run = this.getRunSync(runId);
+    const harness = this.harness(run);
+    let out: StepOutput;
+    try {
+      out = await harness.step(runId, input);
+    } finally {
+      await this.flush();
+    }
+    this.sql.exec(`INSERT OR REPLACE INTO run_steps (run_id, name, output) VALUES (?, ?, ?)`, runId, name, JSON.stringify(out));
+    if (input.kind === "finish") {
+      this.emitNow({ type: "bot.updated", bot: { id: run.botId, ...(await this.summary()) } });
+      this.scheduleAlarm(Date.now() + 50); // start the next batch, if any
+      await this.flush();
+    }
+    return out;
+  }
+
+  private harness(run: RunRecord): Harness {
+    if (!this.env.OPENROUTER_API_KEY) {
+      // Fail loudly and honestly instead of faking a response.
+      const err = new Error("OPENROUTER_API_KEY is not configured on the server.");
+      return new Harness({
+        llm: { chat: async () => Promise.reject(err) },
+        models: this.models(),
+        store: this.store(),
+        runtime: this.runtime(run),
+        limits: { maxIterations: Number(this.env.MAX_ITERATIONS) || 24 },
+      });
+    }
+    return new Harness({
+      llm: new OpenRouter({ apiKey: this.env.OPENROUTER_API_KEY, baseUrl: this.env.OPENROUTER_BASE_URL, appUrl: this.env.PUBLIC_URL, appName: "Drake" }),
+      models: this.models(),
+      store: this.store(),
+      runtime: this.runtime(run),
+      limits: { maxIterations: Number(this.env.MAX_ITERATIONS) || 24 },
+    });
+  }
+
+  private models() {
+    return { main: this.env.DEFAULT_MODEL, fast: this.env.FAST_MODEL, review: this.env.REVIEW_MODEL };
+  }
+
+  private async loadAccountContext(): Promise<void> {
+    if (this.accountCache && Date.now() - this.accountCache.at < 30_000) return;
+    const cfg = this.config();
+    const [skills, team] = await Promise.all([
+      this.env.DB.prepare(`SELECT name, description FROM skills WHERE account_id = ? ORDER BY name`).bind(cfg.accountId).all<{ name: string; description: string }>(),
+      this.env.DB.prepare(`SELECT handle, name, role FROM bots WHERE account_id = ? AND id != ? ORDER BY created_at`).bind(cfg.accountId, cfg.id).all<{ handle: string; name: string; role: string }>(),
+    ]);
+    this.accountCache = { skills: skills.results ?? [], team: team.results ?? [], at: Date.now() };
+  }
+
+  private store(): HarnessStore {
+    const self = this;
+    return {
+      bot: () => self.config(),
+      getRun: (runId) => self.getRunSync(runId),
+      saveRun: (run) => self.saveRunSync(run),
+      history(thread) {
+        const c = self.sql.exec<{ cutoff_seq: number }>(`SELECT cutoff_seq FROM compaction WHERE thread = ?`, thread).toArray()[0];
+        return self.sql
+          .exec<TranscriptRow>(`SELECT * FROM transcript WHERE thread = ? AND seq > ? ORDER BY seq`, thread, c?.cutoff_seq ?? 0)
+          .toArray()
+          .map((r) => self.rowToEntry(r));
+      },
+      compaction(thread) {
+        const c = self.sql.exec<{ summary: string; cutoff_id: string }>(`SELECT summary, cutoff_id FROM compaction WHERE thread = ?`, thread).toArray()[0];
+        return c ? { summary: c.summary, cutoffId: c.cutoff_id } : null;
+      },
+      setCompaction(thread, summary, cutoffId) {
+        const seq = self.sql.exec<{ seq: number }>(`SELECT seq FROM transcript WHERE id = ?`, cutoffId).one().seq;
+        self.sql.exec(
+          `INSERT INTO compaction (thread, summary, cutoff_seq, cutoff_id) VALUES (?, ?, ?, ?)
+           ON CONFLICT(thread) DO UPDATE SET summary = excluded.summary, cutoff_seq = excluded.cutoff_seq, cutoff_id = excluded.cutoff_id`,
+          thread,
+          summary,
+          seq,
+          cutoffId,
+        );
+      },
+      append: (e) => self.appendEntry(e),
+      findToolCall(runId, callId) {
+        const rows = self.sql
+          .exec<TranscriptRow>(`SELECT * FROM transcript WHERE run_id = ? AND tool_calls IS NOT NULL AND tool_calls LIKE ?`, runId, `%${callId}%`)
+          .toArray();
+        for (const r of rows) {
+          const calls = JSON.parse(r.tool_calls!) as ToolCall[];
+          const call = calls.find((c) => c.id === callId);
+          if (call) return { call, entry: self.rowToEntry(r) };
+        }
+        return null;
+      },
+      coreMemory: () => self.memoriesSync("core"),
+      skillsIndex: () => self.accountCache?.skills ?? [],
+      team: () => self.accountCache?.team ?? [],
+      runEvents: (runId) =>
+        self.sql
+          .exec<InboxRow>(`SELECT * FROM inbox WHERE run_id = ? ORDER BY received_at`, runId)
+          .toArray()
+          .map((r) => self.rowToEvent(r)),
+      takeNewEvents(runId, thread) {
+        const rows = self.sql.exec<InboxRow>(`SELECT * FROM inbox WHERE status = 'pending' AND thread = ? ORDER BY received_at`, thread).toArray();
+        for (const r of rows) self.sql.exec(`UPDATE inbox SET status = 'running', run_id = ? WHERE id = ?`, runId, r.id);
+        return rows.map((r) => ({ ...self.rowToEvent(r), runId, status: "running" as const }));
+      },
+      markEvents(runId, status) {
+        self.sql.exec(`UPDATE inbox SET status = ? WHERE run_id = ?`, status, runId);
+      },
+      createApproval(a) {
+        self.sql.exec(`INSERT INTO approvals (id, run_id, status, data, expires_at) VALUES (?, ?, ?, ?, ?)`, a.id, a.runId, a.status, JSON.stringify(a), a.expiresAt);
+        const run = self.getRunSync(a.runId);
+        self.track(notifyApproval(self.env, self.config(), a, run.replyTo ?? null));
+        self.emitNow({ type: "bot.updated", bot: { id: a.botId, status: "waiting", attention: self.pendingApprovalCount() } });
+      },
+      getApproval: (aid) => self.getApprovalSync(aid),
+      updateApproval(a) {
+        self.sql.exec(`UPDATE approvals SET status = ?, data = ? WHERE id = ?`, a.status, JSON.stringify(a), a.id);
+      },
+      emit: (e) => self.emitNow(e),
+      deliverReply: (run, text, target) => deliverReply(self.env, self.config(), text, target ?? null, run.thread),
+    };
+  }
+
+  private runtime(run: RunRecord): ToolRuntime {
+    const self = this;
+    const cfg = this.config();
+    const computer = this.env.COMPUTER.get(this.env.COMPUTER.idFromName(cfg.accountId));
+    return {
+      botId: cfg.id,
+      botHandle: cfg.handle,
+      computer: {
+        exec: (c, o) => computer.exec(c, o),
+        readFile: (p) => computer.readFile(p),
+        writeFile: (p, c) => computer.writeFile(p, c),
+        listFiles: (p) => computer.listFiles(p),
+        status: () => computer.status(),
+      },
+      async sendToUser(text, urgency) {
+        const fresh = self.getRunSync(run.id);
+        return deliverProactive(self.env, cfg, text, urgency, { thread: fresh.thread, replyTo: fresh.replyTo ?? null, humanInitiated: fresh.primaryKind === "user_message" });
+      },
+      async memorySearch(query, limit) {
+        const local = self.memoriesSync();
+        const shared = await self.env.DB.prepare(`SELECT id, content, tags, bot_id, created_at FROM shared_memory WHERE account_id = ? ORDER BY created_at DESC LIMIT 500`)
+          .bind(cfg.accountId)
+          .all<{ id: string; content: string; tags: string; bot_id: string | null; created_at: number }>();
+        const sharedItems: MemoryItem[] = (shared.results ?? []).map((r) => ({ id: r.id, scope: "shared", content: r.content, tags: JSON.parse(r.tags), botId: r.bot_id, createdAt: r.created_at }));
+        return rankMemories([...local, ...sharedItems], query, limit);
+      },
+      memoryWrite: (scope, content, tags) => self.addMemory(scope, content, tags),
+      createRoutine: (i) => self.addRoutine(i),
+      listRoutines: () => self.routines(),
+      deleteRoutine: (rid) => self.deleteRoutine(rid),
+      async saveSkill(i) {
+        const name = i.name.toLowerCase().replace(/[^a-z0-9-]+/g, "-").slice(0, 60) || "skill";
+        const sid = newId("skl");
+        await self.env.DB.prepare(
+          `INSERT INTO skills (id, account_id, name, description, body, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(account_id, name) DO UPDATE SET description = excluded.description, body = excluded.body`,
+        )
+          .bind(sid, cfg.accountId, name, i.description, i.body, cfg.handle, Date.now())
+          .run();
+        self.accountCache = null;
+        return { id: sid, name, description: i.description, body: i.body, createdBy: cfg.handle, createdAt: Date.now() };
+      },
+      async loadSkill(name) {
+        const r = await self.env.DB.prepare(`SELECT * FROM skills WHERE account_id = ? AND name = ?`).bind(cfg.accountId, name).first<any>();
+        return r ? { id: r.id, name: r.name, description: r.description, body: r.body, createdBy: r.created_by, createdAt: r.created_at } : null;
+      },
+      async sendToBot(handle, text) {
+        const target = await self.env.DB.prepare(`SELECT id FROM bots WHERE account_id = ? AND handle = ?`).bind(cfg.accountId, handle).first<{ id: string }>();
+        if (!target) return { ok: false, detail: `No bot @${handle} on this account.` };
+        if (target.id === cfg.id) return { ok: false, detail: "You can't message yourself." };
+        const fresh = self.getRunSync(run.id);
+        const stub = self.env.BOT.get(self.env.BOT.idFromName(target.id));
+        const isGroup = fresh.thread !== "dm";
+        const r = await stub.wake({
+          kind: "bot_message",
+          text,
+          surface: "system",
+          author: cfg.handle,
+          thread: isGroup ? fresh.thread : "dm",
+          replyTo: isGroup ? { kind: "group", groupId: fresh.thread } : null,
+          dedupeKey: `bot:${run.id}:${handle}:${text.length}:${text.slice(0, 40)}`,
+        });
+        return { ok: true, detail: r.duplicate ? "Already delivered." : `Delivered to @${handle}${r.queued ? " (queued behind its current work)" : ""}.` };
+      },
+      fetch: (input, init) => fetch(input, init),
+      browser: this.env.BROWSER ? (url, actions) => browse(this.env.BROWSER!, url, actions) : undefined,
+    };
+  }
+
+  // ================================================================ approvals
+
+  private getApprovalSync(aid: string): Approval | null {
+    const r = this.sql.exec<{ data: string }>(`SELECT data FROM approvals WHERE id = ?`, aid).toArray()[0];
+    return r ? (JSON.parse(r.data) as Approval) : null;
+  }
+
+  private pendingApprovalCount(): number {
+    return this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM approvals WHERE status = 'pending'`).one().n;
+  }
+
+  async approvals(status?: string): Promise<Approval[]> {
+    const rows = status
+      ? this.sql.exec<{ data: string }>(`SELECT data FROM approvals WHERE status = ? ORDER BY rowid DESC LIMIT 100`, status).toArray()
+      : this.sql.exec<{ data: string }>(`SELECT data FROM approvals ORDER BY rowid DESC LIMIT 100`).toArray();
+    const now = Date.now();
+    return rows.map((r) => JSON.parse(r.data) as Approval).map((a) => (a.status === "pending" && a.expiresAt < now ? { ...a, status: "expired" as const } : a));
+  }
+
+  async resolveApproval(aid: string, decision: "approve" | "reject"): Promise<Approval> {
+    const a = this.getApprovalSync(aid);
+    if (!a) throw new Error("approval not found");
+    if (a.status !== "pending") return a;
+    if (a.expiresAt < Date.now()) {
+      a.status = "expired";
+    } else {
+      a.status = decision === "approve" ? "approved" : "rejected";
+    }
+    a.resolvedAt = Date.now();
+    this.sql.exec(`UPDATE approvals SET status = ?, data = ? WHERE id = ?`, a.status, JSON.stringify(a), a.id);
+    this.emitNow({ type: "approval.resolved", botId: a.botId, approval: a });
+    this.emitNow({ type: "bot.updated", bot: { id: a.botId, attention: this.pendingApprovalCount() } });
+    if (a.status !== "expired") {
+      const ev = { decision: a.status === "approved" ? ("approved" as const) : ("rejected" as const) };
+      const waiter = this.waiters.get(approvalEventName(a.id));
+      if (waiter) waiter(ev);
+      else await makeEngine(this.env).signal(a.runId, approvalEventName(a.id), ev).catch((err) => console.error("signal failed", err));
+    }
+    await this.flush();
+    return a;
+  }
+
+  // ================================================================ memory
+
+  private memoriesSync(scope?: MemoryScope): MemoryItem[] {
+    const rows = scope
+      ? this.sql.exec<any>(`SELECT * FROM memory WHERE scope = ? ORDER BY created_at`, scope).toArray()
+      : this.sql.exec<any>(`SELECT * FROM memory ORDER BY created_at`).toArray();
+    return rows.map((r) => ({ id: r.id, scope: r.scope, content: r.content, tags: JSON.parse(r.tags), botId: this.config().id, createdAt: r.created_at }));
+  }
+
+  async memories(): Promise<MemoryItem[]> {
+    return this.memoriesSync();
+  }
+
+  async addMemory(scope: MemoryScope, content: string, tags: string[] = []): Promise<MemoryItem> {
+    const cfg = this.config();
+    const item: MemoryItem = { id: newId("mem"), scope, content, tags, botId: cfg.id, createdAt: Date.now() };
+    if (scope === "shared") {
+      await this.env.DB.prepare(`INSERT INTO shared_memory (id, account_id, content, tags, bot_id, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+        .bind(item.id, cfg.accountId, content, JSON.stringify(tags), cfg.id, item.createdAt)
+        .run();
+    } else {
+      this.sql.exec(`INSERT INTO memory (id, scope, content, tags, created_at) VALUES (?, ?, ?, ?, ?)`, item.id, scope, content, JSON.stringify(tags), item.createdAt);
+    }
+    // Memory writes are always visible (a lesson from the reference design's critics).
+    this.emitNow({ type: "memory.written", botId: cfg.id, item });
+    return item;
+  }
+
+  async deleteMemory(mid: string): Promise<boolean> {
+    const n = this.sql.exec(`DELETE FROM memory WHERE id = ?`, mid).rowsWritten;
+    return n > 0;
+  }
+
+  // ================================================================ routines
+
+  async routines(): Promise<Routine[]> {
+    return this.sql
+      .exec<{ data: string }>(`SELECT data FROM routines ORDER BY rowid`)
+      .toArray()
+      .map((r) => JSON.parse(r.data) as Routine);
+  }
+
+  async addRoutine(i: { name: string; cron: string; prompt: string; tz?: string; enabled?: boolean }): Promise<Routine> {
+    const cfg = this.config();
+    const tz = i.tz || cfg.timezone || "UTC";
+    const r: Routine = {
+      id: newId("rtn"),
+      botId: cfg.id,
+      name: i.name,
+      cron: i.cron,
+      tz,
+      prompt: i.prompt,
+      enabled: i.enabled ?? true,
+      nextRunAt: nextCronRun(i.cron, Date.now(), tz),
+      createdAt: Date.now(),
+    };
+    this.saveRoutine(r);
+    this.scheduleAlarm();
+    return r;
+  }
+
+  async updateRoutine(rid: string, patch: Partial<Pick<Routine, "name" | "cron" | "prompt" | "tz" | "enabled">>): Promise<Routine | null> {
+    const cur = (await this.routines()).find((r) => r.id === rid);
+    if (!cur) return null;
+    const next: Routine = { ...cur, ...patch };
+    next.nextRunAt = next.enabled ? nextCronRun(next.cron, Date.now(), next.tz) : null;
+    this.saveRoutine(next);
+    this.scheduleAlarm();
+    return next;
+  }
+
+  async deleteRoutine(rid: string): Promise<boolean> {
+    const n = this.sql.exec(`DELETE FROM routines WHERE id = ?`, rid).rowsWritten;
+    this.scheduleAlarm();
+    return n > 0;
+  }
+
+  async runRoutineNow(rid: string) {
+    const r = (await this.routines()).find((x) => x.id === rid);
+    if (!r) throw new Error("routine not found");
+    return this.fireRoutine(r, Date.now(), true);
+  }
+
+  private saveRoutine(r: Routine): void {
+    this.sql.exec(
+      `INSERT INTO routines (id, data, enabled, next_run_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET data = excluded.data, enabled = excluded.enabled, next_run_at = excluded.next_run_at`,
+      r.id,
+      JSON.stringify(r),
+      r.enabled ? 1 : 0,
+      r.nextRunAt,
+    );
+  }
+
+  private async fireRoutine(r: Routine, at: number, manual = false) {
+    const res = await this.wake({
+      kind: "routine",
+      text: r.prompt ? `Routine "${r.name}" fired.\n\n${r.prompt}` : "",
+      surface: "system",
+      author: `routine:${r.name}`,
+      dedupeKey: manual ? `routine:${r.id}:manual:${at}` : `routine:${r.id}:${at}`,
+      meta: { routineId: r.id },
+    });
+    r.lastRunAt = at;
+    if (!manual) r.nextRunAt = nextCronRun(r.cron, at, r.tz);
+    this.saveRoutine(r);
+    return res;
+  }
+
+  // ================================================================ alarms
+
+  private scheduleAlarm(at?: number): void {
+    const candidates: number[] = [];
+    if (at) candidates.push(at);
+    const next = this.sql.exec<{ t: number | null }>(`SELECT MIN(next_run_at) AS t FROM routines WHERE enabled = 1`).one().t;
+    if (next) candidates.push(next);
+    const cfg = this.kvGet<BotConfig | null>("config", null);
+    if (cfg?.heartbeatMinutes) {
+      const last = this.kvGet("last_heartbeat", Date.now());
+      candidates.push(last + cfg.heartbeatMinutes * 60_000);
+    }
+    if (this.activeRun()) candidates.push(Date.now() + 5 * 60_000); // watchdog
+    const pendingCount = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM inbox WHERE status = 'pending'`).one().n;
+    if (pendingCount > 0 && !this.activeRun()) candidates.push(Date.now() + 100);
+    if (candidates.length === 0) return;
+    this.ctx.storage.setAlarm(Math.max(Date.now() + 10, Math.min(...candidates)));
+  }
+
+  async alarm(): Promise<void> {
+    const now = Date.now();
+    // 1. Routines that are due.
+    const due = this.sql
+      .exec<{ data: string }>(`SELECT data FROM routines WHERE enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= ?`, now)
+      .toArray()
+      .map((r) => JSON.parse(r.data) as Routine);
+    for (const r of due) await this.fireRoutine(r, r.nextRunAt!).catch((e) => console.error("routine", e));
+
+    // 2. Heartbeat (opt-in; gated by the cheap model before any full turn).
+    const cfg = this.kvGet<BotConfig | null>("config", null);
+    if (cfg?.heartbeatMinutes) {
+      const last = this.kvGet("last_heartbeat", 0);
+      if (now - last >= cfg.heartbeatMinutes * 60_000) {
+        this.kvSet("last_heartbeat", now);
+        await this.wake({ kind: "heartbeat", text: "", surface: "system", dedupeKey: `hb:${Math.floor(now / 60_000)}` }).catch(() => {});
+      }
+    }
+
+    // 3. Watchdog: a run whose engine died must not block the bot forever.
+    const active = this.activeRun();
+    if (active && active.status !== "waiting_approval") {
+      const updated = this.sql.exec<{ updated_at: number }>(`SELECT updated_at FROM runs WHERE id = ?`, active.id).one().updated_at;
+      if (now - updated > 15 * 60_000) {
+        const st = await makeEngine(this.env).status(active.id).catch(() => "unknown");
+        if (st === "errored" || st === "terminated" || st === "complete" || st === "unknown") {
+          await this.step(active.id, "finish-watchdog", { kind: "finish", status: "failed", error: `run engine stopped (${st})` });
+        }
+      }
+    }
+
+    // 4. Start the next batch.
+    await this.kick().catch((e) => console.error("kick", e));
+    this.scheduleAlarm();
+    await this.flush();
+  }
+
+  // ================================================================ realtime
+
+  private hub() {
+    return this.env.HUB.get(this.env.HUB.idFromName(this.config().accountId));
+  }
+
+  private emitNow(event: ServerEvent): void {
+    this.track(this.hub().publish(event));
+  }
+
+  private track(p: Promise<unknown>): void {
+    this.pending.push(p.catch((e) => console.error("background task failed", e)));
+  }
+
+  private async flush(): Promise<void> {
+    const list = this.pending;
+    this.pending = [];
+    await Promise.all(list);
+  }
+}

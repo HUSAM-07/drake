@@ -1,0 +1,3 @@
+OPENROUTER_API_KEY=sk-or-...
+INTERNAL_SECRET=change-me-internal
+ENCRYPTION_KEY=change-me-32-bytes-or-longer-secret

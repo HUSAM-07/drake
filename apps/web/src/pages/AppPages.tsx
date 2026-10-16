@@ -1,0 +1,532 @@
+import { ArrowLeft, Check, Copy, File, Folder, Hash, Inbox, KeyRound, MessageCircle, Moon, Plus, RefreshCw, Send, Sparkles, Terminal, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import type { MemoryItem, Skill } from "@drake/core";
+import { ApprovalCard, Composer } from "../components/Chat";
+import { Avatar, clock, Empty, Field, Markdown, SlackIcon, Thinking } from "../components/ui";
+import { api, type ConnectorInfo } from "../lib/api";
+import { actions, toast, useStore } from "../lib/store";
+
+/** iOS-style large title header. */
+function PageHeader({ title, sub, icon, actions: right }: { title: string; sub?: string; icon: ReactNode; actions?: ReactNode }) {
+  return (
+    <header className="shrink-0 px-5 pt-16 pb-2 sm:px-8 md:pt-8">
+      <div className="mx-auto flex max-w-[860px] items-end gap-3">
+        <span className="squircle mb-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-[13px] bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.4),0_6px_16px_-8px_rgb(255_255_255/0.25)]">{icon}</span>
+        <div className="min-w-0 flex-1">
+          <h1 className="text-[34px] leading-[41px] font-semibold tracking-[-0.045em]">{title}</h1>
+          {sub && <div className="truncate text-[15px] text-muted">{sub}</div>}
+        </div>
+        {right}
+      </div>
+    </header>
+  );
+}
+
+function Page({ children, width = 860 }: { children: ReactNode; width?: number }) {
+  return (
+    <div className="flex-1 overflow-y-auto">
+      <div className="mx-auto w-full px-4 pt-4 pb-12 sm:px-8" style={{ maxWidth: width }}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- inbox
+
+export function InboxPage() {
+  const approvals = useStore((s) => s.approvals);
+  const bots = useStore((s) => s.bots);
+  const navigate = useNavigate();
+  const unread = Object.values(bots).filter((b) => b.unread > 0);
+  return (
+    <div className="flex h-full flex-1 flex-col">
+      <PageHeader title="Inbox" sub="Decisions your bots are waiting on, and what's new" icon={<Inbox size={21} strokeWidth={2.2} />} />
+      <Page>
+        <h2 className="section-label mb-2 pl-4">Needs your approval · {approvals.length}</h2>
+        <div className="space-y-3">
+          {approvals.map((a) => (
+            <ApprovalCard key={a.id} approval={a} />
+          ))}
+          {approvals.length === 0 && <div className="rounded-[var(--radius-xl)] border border-dashed border-line-2 p-6 text-center text-sm text-muted">Nothing waiting. Sensitive actions that Auto Review flags show up here, and on Telegram or Slack if they're connected.</div>}
+        </div>
+        <h2 className="section-label mt-8 mb-2 pl-4">Unread</h2>
+        <div className="space-y-1.5">
+          {unread.map((b) => (
+            <button key={b.id} onClick={() => navigate(`/app/bot/${b.id}`)} className="flex w-full items-center gap-3 rounded-[16px] bg-surface shadow-[0_0_0_0.5px_var(--line)] px-3 py-2.5 text-left hover:border-line-2">
+              <Avatar emoji={b.emoji} color={b.color} size={28} />
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13.5px] font-medium">{b.name}</span>
+                <span className="block truncate text-[12.5px] text-muted">{b.lastMessage?.text}</span>
+              </span>
+              <span className="rounded-full bg-accent px-2 text-[11px] leading-5 font-semibold text-on-accent">{b.unread}</span>
+            </button>
+          ))}
+          {unread.length === 0 && <div className="text-sm text-muted">You're all caught up.</div>}
+        </div>
+      </Page>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- group
+
+export function GroupPage() {
+  const { id = "" } = useParams();
+  const group = useStore((s) => s.groups.find((g) => g.id === id));
+  const messages = useStore((s) => s.groupMessages[id]);
+  const bots = useStore((s) => s.bots);
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (id) actions.loadGroup(id).catch(() => {});
+  }, [id]);
+  if (!group) return <Empty icon={<Hash size={18} />} title="Group not found" />;
+  const members = group.botIds.map((b) => bots[b]).filter(Boolean);
+  const working = members.filter((m) => m.status === "working");
+  return (
+    <div className="relative flex h-full min-w-0 flex-1 flex-col">
+      <PageHeader
+        title={group.name}
+        sub={members.map((m) => m.name).join(", ")}
+        icon={<Hash size={21} strokeWidth={2.2} />}
+        actions={
+          <button
+            className="btn btn-outline btn-icon h-10 w-10"
+            aria-label="Delete group"
+            onClick={async () => {
+              if (!confirm(`Delete group ${group.name}?`)) return;
+              await api.deleteGroup(group.id);
+              actions.setGroups(await api.groups());
+              navigate("/app");
+            }}
+          >
+            <Trash2 size={15} />
+          </button>
+        }
+      />
+      <div className="scroll-edge flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-[760px] space-y-5 px-4 pt-6 pb-40 sm:px-6">
+          {messages?.length === 0 && (
+            <Empty icon={<MessageCircle size={18} />} title="A room for your bots">
+              Every member sees your messages. They hand off to each other with @mentions, like <span className="font-mono">@{members[1]?.handle ?? "scout"}</span>.
+            </Empty>
+          )}
+          {messages?.map((m) => {
+            const b = m.botId ? bots[m.botId] : null;
+            if (m.kind === "user")
+              return (
+                <div key={m.id} className="rise flex justify-end">
+                  <div className="bubble-me max-w-[82%] px-4 py-2.5 text-[16px] leading-[1.38] whitespace-pre-wrap">{m.text}</div>
+                </div>
+              );
+            return (
+              <div key={m.id} className="rise flex gap-3">
+                {b ? <Avatar emoji={b.emoji} color={b.color} size={30} /> : <span className="h-[30px] w-[30px]" />}
+                <div className="min-w-0 flex-1">
+                  <div className="mb-1 text-[13px]">
+                    <span className="font-semibold">{b?.name ?? m.author}</span> <span className="text-[12px] text-faint">{clock(m.createdAt)}</span>
+                  </div>
+                  <div className="bubble-them inline-block max-w-full px-4 py-2.5">
+                    <Markdown text={m.text} />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+          {working.length > 0 && <Thinking label={`${working.map((w) => w.name).join(", ")} working`} />}
+        </div>
+      </div>
+      <Composer
+        placeholder={`Message ${group.name}`}
+        onSend={async (t) => {
+          try {
+            await api.sendGroup(group.id, t);
+          } catch (err) {
+            toast((err as Error).message, "err");
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- computer
+
+export function ComputerPage() {
+  const [status, setStatus] = useState<{ provider: string; state: string; detail?: string } | null>(null);
+  const [path, setPath] = useState("/workspace");
+  const [items, setItems] = useState<{ name: string; type: "file" | "dir"; size?: number }[] | null>(null);
+  const [file, setFile] = useState<{ path: string; content: string } | null>(null);
+  const [err, setErr] = useState("");
+  const load = async (p = path) => {
+    setErr("");
+    setFile(null);
+    try {
+      setItems(await api.files(p));
+    } catch (e) {
+      setItems([]);
+      setErr((e as Error).message);
+    }
+  };
+  useEffect(() => {
+    api.computer().then(setStatus);
+  }, []);
+  useEffect(() => {
+    load(path);
+  }, [path]); // eslint-disable-line react-hooks/exhaustive-deps
+  const crumbs = path.split("/").filter(Boolean);
+  return (
+    <div className="flex h-full flex-1 flex-col">
+      <PageHeader
+        title="Computer"
+        sub="One always-on Linux machine, shared by every bot on your account"
+        icon={<Terminal size={21} strokeWidth={2.2} />}
+        actions={
+          <button className="btn btn-ghost h-8 w-8 p-0" onClick={() => { load(); api.computer().then(setStatus); }} aria-label="Refresh">
+            <RefreshCw size={15} />
+          </button>
+        }
+      />
+      <Page width={960}>
+        <div className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] mb-5 flex flex-wrap items-center gap-4 p-4">
+          <span className={`h-2.5 w-2.5 rounded-full ${status?.state === "running" ? "bg-ok" : "bg-muted"}`} />
+          <div className="min-w-0 flex-1">
+            <div className="text-[14px] font-medium capitalize">{status ? `${status.state} · ${status.provider}` : "Checking…"}</div>
+            <div className="text-[12.5px] text-muted">{status?.detail}</div>
+          </div>
+          {status?.provider === "cloudflare-container" && status.state === "running" && (
+            <button className="btn btn-outline h-8" onClick={async () => { await api.sleepComputer(); setStatus(await api.computer()); toast("Computer is going to sleep"); }}>
+              <Moon size={14} /> Sleep now
+            </button>
+          )}
+        </div>
+        <div className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] overflow-hidden">
+          <div className="flex items-center gap-1 border-b border-line px-3 py-2 font-mono text-[12.5px]">
+            <button className="rounded px-1.5 py-0.5 text-muted hover:bg-surface-2 hover:text-text" onClick={() => setPath("/")}>/</button>
+            {crumbs.map((c, i) => (
+              <span key={i} className="flex items-center gap-1">
+                <button className="rounded px-1.5 py-0.5 hover:bg-surface-2" onClick={() => setPath(`/${crumbs.slice(0, i + 1).join("/")}`)}>{c}</button>
+                {i < crumbs.length - 1 && <span className="text-muted">/</span>}
+              </span>
+            ))}
+          </div>
+          {file ? (
+            <div>
+              <div className="flex items-center gap-2 border-b border-line px-3 py-2 text-[12.5px]">
+                <button className="btn btn-ghost h-7 px-2" onClick={() => setFile(null)}><ArrowLeft size={13} /> Back</button>
+                <span className="font-mono text-muted">{file.path}</span>
+              </div>
+              <pre className="max-h-[60vh] overflow-auto p-4 font-mono text-[12.5px] whitespace-pre-wrap">{file.content}</pre>
+            </div>
+          ) : (
+            <div className="divide-y divide-line">
+              {path !== "/" && (
+                <button className="flex w-full items-center gap-2.5 px-4 py-2 text-left text-[13px] text-muted hover:bg-surface-2" onClick={() => setPath(path.split("/").slice(0, -1).join("/") || "/")}>
+                  <ArrowLeft size={14} /> ..
+                </button>
+              )}
+              {items?.map((it) => (
+                <button
+                  key={it.name}
+                  className="flex w-full items-center gap-2.5 px-4 py-2 text-left text-[13px] hover:bg-surface-2"
+                  onClick={async () => {
+                    const p = `${path === "/" ? "" : path}/${it.name}`;
+                    if (it.type === "dir") setPath(p);
+                    else setFile(await api.file(p));
+                  }}
+                >
+                  {it.type === "dir" ? <Folder size={15} className="text-accent" /> : <File size={15} className="text-muted" />}
+                  <span className="flex-1 font-mono text-[12.5px]">{it.name}</span>
+                  {it.size != null && <span className="text-[11.5px] text-muted">{it.size < 1024 ? `${it.size} B` : `${(it.size / 1024).toFixed(1)} KB`}</span>}
+                </button>
+              ))}
+              {items?.length === 0 && <div className="px-4 py-8 text-center text-sm text-muted">{err || "Empty. Ask a bot to make something."}</div>}
+            </div>
+          )}
+        </div>
+      </Page>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- skills & shared memory
+
+export function SkillsPage() {
+  const [skills, setSkills] = useState<Skill[] | null>(null);
+  const [shared, setShared] = useState<MemoryItem[] | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [form, setForm] = useState<{ name: string; description: string; body: string } | null>(null);
+  const load = () => {
+    api.skills().then(setSkills);
+    api.sharedMemory().then(setShared);
+  };
+  useEffect(load, []);
+  return (
+    <div className="flex h-full flex-1 flex-col">
+      <PageHeader title="Skills & memory" sub="Reusable playbooks and facts every bot on your account can use" icon={<Sparkles size={21} strokeWidth={2.2} />} actions={<button className="btn btn-primary h-8" onClick={() => setForm({ name: "", description: "", body: "" })}><Plus size={14} /> Skill</button>} />
+      <Page>
+        {form && (
+          <div className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] mb-5 space-y-3 p-4">
+            <Field label="Name"><input className="input font-mono" placeholder="weekly-report" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
+            <Field label="When to use it"><input className="input" placeholder="Compile the weekly metrics report" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field>
+            <Field label="Instructions (Markdown)"><textarea className="input min-h-40 font-mono text-[12.5px]" value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} /></Field>
+            <div className="flex justify-end gap-2">
+              <button className="btn btn-ghost" onClick={() => setForm(null)}>Cancel</button>
+              <button className="btn btn-primary" onClick={async () => { try { await api.addSkill(form); setForm(null); load(); } catch (e) { toast((e as Error).message, "err"); } }}>Save skill</button>
+            </div>
+          </div>
+        )}
+        <h2 className="section-label mb-2 pl-4">Skills · {skills?.length ?? 0}</h2>
+        <div className="space-y-2">
+          {skills?.map((s) => (
+            <div key={s.id} className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] overflow-hidden">
+              <button className="flex w-full items-center gap-3 px-4 py-3 text-left" onClick={() => setOpen(open === s.id ? null : s.id)}>
+                <Sparkles size={15} className="text-accent" />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-mono text-[13px] font-medium">{s.name}</span>
+                  <span className="block truncate text-[12.5px] text-muted">{s.description}</span>
+                </span>
+                <span className="text-[11.5px] text-muted">by {s.createdBy ?? "you"}</span>
+              </button>
+              {open === s.id && (
+                <div className="border-t border-line px-4 py-3">
+                  <Markdown text={s.body} />
+                  <button className="btn btn-ghost mt-3 h-7 px-2 text-[12px] text-err" onClick={async () => { await api.deleteSkill(s.id); load(); }}><Trash2 size={12} /> Delete</button>
+                </div>
+              )}
+            </div>
+          ))}
+          {skills?.length === 0 && <div className="rounded-[var(--radius-xl)] border border-dashed border-line-2 p-6 text-center text-sm text-muted">No skills yet. After a bot finishes a task you'll want again, ask it to "save that as a skill".</div>}
+        </div>
+        <h2 className="section-label mt-8 mb-2 pl-4">Shared memory · {shared?.length ?? 0}</h2>
+        <div className="space-y-1.5">
+          {shared?.map((m) => (
+            <div key={m.id} className="group flex items-start gap-2 rounded-[16px] bg-surface shadow-[0_0_0_0.5px_var(--line)] px-3 py-2.5 text-[13px]">
+              <span className="flex-1">{m.content}</span>
+              <button className="opacity-0 group-hover:opacity-100" onClick={async () => { await api.deleteShared(m.id); load(); }} aria-label="Forget"><Trash2 size={13} className="text-muted hover:text-err" /></button>
+            </div>
+          ))}
+          {shared?.length === 0 && <div className="text-sm text-muted">Facts every bot should know land here.</div>}
+        </div>
+      </Page>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- connectors
+
+function CopyField({ value, label }: { value: string; label: string }) {
+  return (
+    <Field label={label}>
+      <div className="flex gap-2">
+        <input className="input font-mono text-[11.5px]" readOnly value={value} />
+        <button className="btn btn-outline h-10 w-10 p-0" onClick={() => navigator.clipboard.writeText(value).then(() => toast("Copied"))} aria-label={`Copy ${label}`}><Copy size={14} /></button>
+      </div>
+    </Field>
+  );
+}
+
+function Links({ info, kind, onChange }: { info: ConnectorInfo; kind: string; onChange: () => void }) {
+  const bots = useStore((s) => Object.values(s.bots));
+  if (info.links.length === 0) return null;
+  return (
+    <div className="space-y-1.5">
+      <span className="label">{kind === "telegram" ? "Linked chats" : "Channels"}</span>
+      {info.links.map((l) => (
+        <div key={l.id} className="flex flex-wrap items-center gap-2 rounded-[16px] bg-surface shadow-[0_0_0_0.5px_var(--line)]-2 px-3 py-2 text-[13px]">
+          <span className="min-w-0 flex-1 truncate font-medium">{l.label || l.externalId}</span>
+          <select className="input h-8 w-auto text-[12.5px]" value={l.activeBotId ?? ""} onChange={async (e) => { await api.updateLink(l.id, { activeBotId: e.target.value }); onChange(); }}>
+            <option value="">Default bot</option>
+            {bots.map((b) => <option key={b.id} value={b.id}>{b.emoji} {b.name}</option>)}
+          </select>
+          <label className="flex items-center gap-1.5 text-[12px] text-muted">
+            <input type="checkbox" checked={l.proactive} onChange={async () => { await api.updateLink(l.id, { proactive: !l.proactive }); onChange(); }} /> proactive
+          </label>
+          <button onClick={async () => { await api.deleteLink(l.id); onChange(); }} aria-label="Unlink"><Trash2 size={13} className="text-muted hover:text-err" /></button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function ConnectPage() {
+  const [info, setInfo] = useState<{ telegram: ConnectorInfo; slack: ConnectorInfo } | null>(null);
+  const [tgToken, setTgToken] = useState("");
+  const [tgLink, setTgLink] = useState("");
+  const [slack, setSlack] = useState({ botToken: "", signingSecret: "" });
+  const [busy, setBusy] = useState("");
+  const load = () => api.connectors().then(setInfo);
+  useEffect(() => {
+    load();
+  }, []);
+  const run = async (key: string, fn: () => Promise<void>) => {
+    setBusy(key);
+    try {
+      await fn();
+      await load();
+    } catch (e) {
+      toast((e as Error).message, "err");
+    } finally {
+      setBusy("");
+    }
+  };
+  return (
+    <div className="flex h-full flex-1 flex-col">
+      <PageHeader title="Connect apps" sub="Talk to your bots from where you already are" icon={<KeyRound size={21} strokeWidth={2.2} />} />
+      <Page>
+        <div className="space-y-5">
+          <section className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
+            <div className="flex items-center gap-3">
+              <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.45)]"><Send size={20} strokeWidth={2.3} /></span>
+              <div className="flex-1">
+                <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Telegram</h2>
+                <p className="text-[12.5px] text-muted">{info?.telegram.configured ? `Connected as @${info.telegram.username}` : "Chat with any bot from Telegram. Approvals arrive as buttons."}</p>
+              </div>
+              {info?.telegram.configured && <span className="chip text-ok"><Check size={12} /> connected</span>}
+            </div>
+            {!info?.telegram.configured ? (
+              <>
+                <ol className="list-decimal space-y-1 pl-5 text-[13px] text-text-2">
+                  <li>Message <span className="font-mono">@BotFather</span> on Telegram and send <span className="font-mono">/newbot</span>.</li>
+                  <li>Paste the token it gives you below.</li>
+                  <li>Open the link Drake gives you to link your chat.</li>
+                </ol>
+                <div className="flex gap-2">
+                  <input className="input font-mono text-[12.5px]" placeholder="123456789:AA…" value={tgToken} onChange={(e) => setTgToken(e.target.value)} />
+                  <button className="btn btn-primary h-10" disabled={!tgToken || busy === "tg"} onClick={() => run("tg", async () => { const r = await api.setupTelegram(tgToken.trim()); setTgLink(r.linkUrl); setTgToken(""); })}>Connect</button>
+                </div>
+              </>
+            ) : (
+              <>
+                {tgLink ? (
+                  <a className="btn btn-accent w-full" href={tgLink} target="_blank" rel="noreferrer">Open Telegram to link this chat →</a>
+                ) : (
+                  <button className="btn btn-outline w-full" onClick={() => run("tglink", async () => setTgLink((await api.telegramLink()).linkUrl))}>Link another chat</button>
+                )}
+                <Links info={info.telegram} kind="telegram" onChange={load} />
+                <p className="text-[12px] text-muted">In Telegram: just type to talk · <span className="font-mono">/bots</span> · <span className="font-mono">/use &lt;handle&gt;</span> · <span className="font-mono">/routines</span></p>
+                <button className="btn btn-ghost h-8 text-[12.5px] text-err" onClick={() => run("tgdel", async () => { await api.removeConnector("telegram"); setTgLink(""); })}>Disconnect Telegram</button>
+              </>
+            )}
+          </section>
+
+          <section className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
+            <div className="flex items-center gap-3">
+              <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.35)]"><SlackIcon size={20} /></span>
+              <div className="flex-1">
+                <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Slack</h2>
+                <p className="text-[12.5px] text-muted">{info?.slack.configured ? `Connected to ${info.slack.team}` : "Team bots in your workspace. Mention them in a channel or DM them."}</p>
+              </div>
+              {info?.slack.configured && <span className="chip text-ok"><Check size={12} /> connected</span>}
+            </div>
+            {info && (
+              <div className="space-y-3">
+                <ol className="list-decimal space-y-1 pl-5 text-[13px] text-text-2">
+                  <li>Create a Slack app (api.slack.com/apps) with bot scopes <span className="font-mono">app_mentions:read chat:write im:history im:read</span>.</li>
+                  <li>Enable Event Subscriptions with the Request URL below; subscribe to <span className="font-mono">app_mention</span> and <span className="font-mono">message.im</span>.</li>
+                  <li>Enable Interactivity with the second URL (for approval buttons), then install the app.</li>
+                </ol>
+                <CopyField label="Events request URL" value={info.slack.webhookUrl} />
+                <CopyField label="Interactivity URL" value={info.slack.interactivityUrl ?? ""} />
+              </div>
+            )}
+            {!info?.slack.configured ? (
+              <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                <input className="input font-mono text-[12.5px]" placeholder="xoxb-…" value={slack.botToken} onChange={(e) => setSlack({ ...slack, botToken: e.target.value })} />
+                <input className="input font-mono text-[12.5px]" placeholder="Signing secret" value={slack.signingSecret} onChange={(e) => setSlack({ ...slack, signingSecret: e.target.value })} />
+                <button className="btn btn-primary h-10" disabled={!slack.botToken || !slack.signingSecret || busy === "slack"} onClick={() => run("slack", async () => { await api.setupSlack(slack.botToken.trim(), slack.signingSecret.trim()); setSlack({ botToken: "", signingSecret: "" }); })}>Connect</button>
+              </div>
+            ) : (
+              <>
+                <Links info={info.slack} kind="slack" onChange={load} />
+                <p className="text-[12px] text-muted">In a channel: <span className="font-mono">@drake use &lt;handle&gt;</span> binds a bot to that channel.</p>
+                <button className="btn btn-ghost h-8 text-[12.5px] text-err" onClick={() => run("sldel", () => api.removeConnector("slack") as Promise<any>)}>Disconnect Slack</button>
+              </>
+            )}
+          </section>
+
+          <section className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-3 p-5">
+            <div className="flex items-center gap-3">
+              <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.3)]"><Terminal size={20} strokeWidth={2.3} /></span>
+              <div>
+                <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Terminal</h2>
+                <p className="text-[12.5px] text-muted">The Drake CLI: an interactive TUI plus scriptable commands.</p>
+              </div>
+            </div>
+            <pre className="rounded-[14px] bg-surface-2 p-3 font-mono text-[12.5px]">{`npm i -g drake-cli\ndrake login --server ${location.origin}\ndrake            # interactive\ndrake send primary "what's on today?"`}</pre>
+          </section>
+        </div>
+      </Page>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- settings
+
+export function SettingsPage() {
+  const me = useStore((s) => s.me);
+  const [tz, setTz] = useState(me?.settings.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const [qh, setQh] = useState({ on: !!me?.settings.quietHours, start: me?.settings.quietHours?.start ?? 22, end: me?.settings.quietHours?.end ?? 7 });
+  const [token, setToken] = useState("");
+  const save = async () => {
+    const settings = await api.updateSettings({ timezone: tz, quietHours: qh.on ? { start: qh.start, end: qh.end } : null });
+    if (me) actions.setMe({ ...me, settings });
+    toast("Settings saved", "ok");
+  };
+  return (
+    <div className="flex h-full flex-1 flex-col">
+      <PageHeader title="Settings" sub={me?.email} icon={<KeyRound size={21} strokeWidth={2.2} />} />
+      <Page>
+        <div className="space-y-5">
+          <section className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
+            <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Notifications</h2>
+            <Field label="Timezone"><input className="input" value={tz} onChange={(e) => setTz(e.target.value)} /></Field>
+            <label className="flex items-center gap-2 text-[13.5px]">
+              <input type="checkbox" checked={qh.on} onChange={() => setQh({ ...qh, on: !qh.on })} /> Quiet hours: hold proactive Telegram/Slack messages (urgent ones still come through)
+            </label>
+            {qh.on && (
+              <div className="flex items-center gap-2 text-[13px]">
+                from <input type="number" min={0} max={23} className="input w-20" value={qh.start} onChange={(e) => setQh({ ...qh, start: Number(e.target.value) })} />
+                to <input type="number" min={0} max={23} className="input w-20" value={qh.end} onChange={(e) => setQh({ ...qh, end: Number(e.target.value) })} />
+              </div>
+            )}
+            <button className="btn btn-primary" onClick={save}>Save</button>
+          </section>
+          <section className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-3 p-5">
+            <h2 className="text-[17px] font-semibold tracking-[-0.02em]">API tokens</h2>
+            <p className="text-[13px] text-muted">For scripts and integrations: <span className="font-mono">Authorization: Bearer drk_…</span></p>
+            {token ? <CopyField label="New token (shown once)" value={token} /> : <button className="btn btn-outline" onClick={async () => setToken((await api.createToken("settings")).token)}>Create token</button>}
+          </section>
+        </div>
+      </Page>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- CLI login approval
+
+export function CliApprovePage() {
+  const [params] = useSearchParams();
+  const [code, setCode] = useState(params.get("code") ?? "");
+  const [done, setDone] = useState(false);
+  const me = useStore((s) => s.me);
+  const valid = useMemo(() => /^[A-Z0-9]{4}-[A-Z0-9]{4}$/i.test(code.trim()), [code]);
+  return (
+    <div className="flex h-full flex-1 items-center justify-center p-6">
+      <div className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] w-full max-w-sm p-6 text-center">
+        <Terminal className="mx-auto text-accent" />
+        <h1 className="mt-3 text-lg font-semibold">Sign in the Drake CLI</h1>
+        {done ? (
+          <p className="mt-2 text-sm text-muted">Done. Your terminal is signed in as {me?.email}. You can close this tab.</p>
+        ) : (
+          <>
+            <p className="mt-2 text-sm text-muted">Confirm the code shown in your terminal.</p>
+            <input className="input mt-4 text-center font-mono text-lg tracking-widest uppercase" value={code} onChange={(e) => setCode(e.target.value)} placeholder="ABCD-1234" />
+            <button className="btn btn-primary mt-3 w-full" disabled={!valid} onClick={async () => { try { await api.approveCli(code.trim()); setDone(true); } catch (e) { toast((e as Error).message, "err"); } }}>Approve</button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
