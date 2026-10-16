@@ -11,7 +11,8 @@
     "typecheck": "pnpm -r typecheck",
     "dev:server": "pnpm --filter @drake/server dev",
     "dev:web": "pnpm --filter @drake/web dev",
-    "e2e": "node scripts/e2e.mjs"
+    "e2e": "node scripts/e2e.mjs",
+    "deploy": "scripts/deploy.sh"
   },
   "devDependencies": {
     "typescript": "5.9.3",

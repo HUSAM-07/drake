@@ -12,7 +12,7 @@
     "run_worker_first": ["/api/*", "/hooks/*", "/internal/*"]
   },
   "vars": {
-    "PUBLIC_URL": "https://drake.example.com",
+    "PUBLIC_URL": "https://drake.morrow-invitations.workers.dev",
     "OPENROUTER_BASE_URL": "https://openrouter.ai/api/v1",
     "DEFAULT_MODEL": "anthropic/claude-sonnet-4.5",
     "FAST_MODEL": "anthropic/claude-haiku-4.5",
@@ -21,7 +21,7 @@
     "COMPUTER_SLEEP_AFTER_MINUTES": "15",
     "MAX_ITERATIONS": "24"
   },
-  "d1_databases": [{ "binding": "DB", "database_name": "drake", "database_id": "REPLACE_WITH_D1_ID", "migrations_dir": "migrations" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "drake", "database_id": "f6bcdbcd-1958-4a56-bae4-5d2abb342771", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "drake-files" }],
   "durable_objects": {
     "bindings": [

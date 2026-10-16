@@ -104,8 +104,14 @@ npx wrangler r2 bucket create drake-files
 npx wrangler secret put OPENROUTER_API_KEY
 npx wrangler secret put INTERNAL_SECRET
 npx wrangler secret put ENCRYPTION_KEY
-pnpm db:migrate && pnpm --filter @drake/web build && npx wrangler deploy
+pnpm db:migrate
+cd ../.. && pnpm run deploy                    # scripts/deploy.sh: builds the web app, then wrangler deploy
 ```
+
+`scripts/deploy.sh` builds the `Computer` container image with Docker when its daemon is
+running. Otherwise it starts Podman and builds through `scripts/podman-docker.sh`, a
+`docker` shim that drops wrangler's buildx-only flags and reports the digest the
+registry actually received (Podman recompresses layers on push).
 
 Set `PUBLIC_URL` to your deployed URL; Telegram and Slack webhooks are registered
 against it. Models are configurable with `DEFAULT_MODEL`, `FAST_MODEL` and
