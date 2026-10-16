@@ -1,0 +1,26 @@
+{
+  "name": "@drake/temporal",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Drake durable run engine on Temporal: worker + HTTP bridge (deployable on Cloudflare Containers).",
+  "scripts": {
+    "build": "tsup",
+    "start": "node dist/main.js",
+    "dev": "tsup && node dist/main.js",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "echo 'covered by scripts/e2e-temporal.mjs'"
+  },
+  "dependencies": {
+    "@temporalio/activity": "1.24.0",
+    "@temporalio/client": "1.24.0",
+    "@temporalio/worker": "1.24.0",
+    "@temporalio/workflow": "1.24.0"
+  },
+  "devDependencies": {
+    "@drake/core": "workspace:*",
+    "@types/node": "22.20.5",
+    "tsup": "8.5.1",
+    "typescript": "5.9.3"
+  }
+}

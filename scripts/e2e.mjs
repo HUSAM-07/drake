@@ -102,7 +102,7 @@ async function main() {
   ok((await lastAssistant(primary.id))?.text === "Echo: hello there", "direct message gets a reply");
   ok(events.some((e) => e.type === "message" && e.entry.kind === "assistant"), "reply pushed over realtime");
   const run1 = await lastRun(primary.id);
-  ok(run1.engine === "workflows" && run1.usage.cost > 0 && run1.usage.cachedTokens > 0, "run executed on Workflows, usage + cache tracked");
+  ok(run1.engine === (process.env.EXPECT_ENGINE ?? "workflows") && run1.usage.cost > 0 && run1.usage.cachedTokens > 0, `run executed on ${process.env.EXPECT_ENGINE ?? "workflows"}, usage + cache tracked`);
 
   console.log("tools + computer");
   await say(primary.id, "please write a file");
@@ -184,7 +184,7 @@ async function main() {
   console.log("telegram");
   const tgSetup = await api("PUT", "/api/connectors/telegram", { botToken: "123456:TEST" });
   ok(tgSetup.status === 200 && tgSetup.json.linkUrl.includes("drake_test_bot"), "telegram connector configured");
-  const setWebhook = (await outbox()).find((o) => o.service === "telegram" && o.method === "setWebhook");
+  const setWebhook = (await outbox()).reverse().find((o) => o.service === "telegram" && o.method === "setWebhook");
   ok(setWebhook?.body.url.endsWith(`/hooks/telegram/${me.json.id}`), "telegram webhook registered");
   const secret = setWebhook.body.secret_token;
   const tgPost = (update) => fetch(`${BASE}/hooks/telegram/${me.json.id}`, { method: "POST", headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": secret }, body: JSON.stringify(update) });

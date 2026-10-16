@@ -1,0 +1,121 @@
+import { Menu } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
+import { BotPanel } from "../components/BotPanel";
+import { ChatView } from "../components/Chat";
+import { CommandPalette, NewBotDialog, NewGroupDialog } from "../components/Dialogs";
+import { Sidebar } from "../components/Sidebar";
+import { Thinking } from "../components/ui";
+import { api, getToken, setToken } from "../lib/api";
+import { actions, disconnect, useStore } from "../lib/store";
+import { CliApprovePage, ComputerPage, ConnectPage, GroupPage, InboxPage, SettingsPage, SkillsPage } from "./AppPages";
+
+function BotRoute({ panelOpen, setPanelOpen }: { panelOpen: boolean; setPanelOpen: (v: boolean) => void }) {
+  const { id = "" } = useParams();
+  const bot = useStore((s) => s.bots[id]);
+  if (!bot) return <Navigate to="/app" replace />;
+  return (
+    <>
+      <ChatView bot={bot} panelOpen={panelOpen} onTogglePanel={() => setPanelOpen(!panelOpen)} />
+      {panelOpen && (
+        <div className="fixed inset-y-0 right-0 z-30 w-full max-w-[380px] shadow-panel lg:static lg:z-auto lg:w-[360px] lg:shadow-none">
+          <BotPanel bot={bot} onClose={() => setPanelOpen(false)} />
+        </div>
+      )}
+    </>
+  );
+}
+
+function Home() {
+  const bots = useStore((s) => Object.values(s.bots));
+  const first = bots.filter((b) => !b.hidden).sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.createdAt - b.createdAt)[0];
+  return first ? <Navigate to={`/app/bot/${first.id}`} replace /> : <div className="flex flex-1 items-center justify-center text-sm text-muted">Create your first bot with the + button.</div>;
+}
+
+export function AppShell() {
+  const [ready, setReady] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const [newBot, setNewBot] = useState(false);
+  const [newGroup, setNewGroup] = useState(false);
+  const [palette, setPalette] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const logout = useCallback(async () => {
+    await api.logout().catch(() => {});
+    setToken(null);
+    disconnect();
+    navigate("/login");
+  }, [navigate]);
+
+  useEffect(() => {
+    if (!getToken()) {
+      navigate(`/login?next=${encodeURIComponent(location.pathname + location.search)}`, { replace: true });
+      return;
+    }
+    actions
+      .boot()
+      .then(() => setReady(true))
+      .catch(() => {
+        setToken(null);
+        navigate("/login", { replace: true });
+      });
+    const onUnauthorized = () => {
+      setToken(null);
+      navigate("/login", { replace: true });
+    };
+    window.addEventListener("drake:unauthorized", onUnauthorized);
+    return () => window.removeEventListener("drake:unauthorized", onUnauthorized);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPalette((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => setDrawer(false), [location.pathname]);
+
+  if (!ready) {
+    return (
+      <div className="flex h-full items-center justify-center">
+        <Thinking label="Waking your bots" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full overflow-hidden">
+      <div className={`fixed inset-y-0 left-0 z-40 w-[284px] border-r border-line transition-transform md:static md:translate-x-0 ${drawer ? "translate-x-0" : "-translate-x-full"}`}>
+        <Sidebar onNew={() => setNewBot(true)} onNewGroup={() => setNewGroup(true)} onSearch={() => setPalette(true)} onLogout={logout} onNavigate={() => setDrawer(false)} />
+      </div>
+      {drawer && <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setDrawer(false)} />}
+      <button className="btn btn-ghost fixed top-3 left-3 z-20 h-8 w-8 p-0 md:hidden" onClick={() => setDrawer(true)} aria-label="Open sidebar">
+        <Menu size={18} />
+      </button>
+      <main className="relative flex min-w-0 flex-1">
+        <Routes>
+          <Route index element={<Home />} />
+          <Route path="bot/:id" element={<BotRoute panelOpen={panelOpen} setPanelOpen={setPanelOpen} />} />
+          <Route path="group/:id" element={<GroupPage />} />
+          <Route path="inbox" element={<InboxPage />} />
+          <Route path="computer" element={<ComputerPage />} />
+          <Route path="skills" element={<SkillsPage />} />
+          <Route path="connect" element={<ConnectPage />} />
+          <Route path="settings" element={<SettingsPage />} />
+          <Route path="cli" element={<CliApprovePage />} />
+          <Route path="*" element={<Navigate to="/app" replace />} />
+        </Routes>
+      </main>
+      <NewBotDialog open={newBot} onClose={() => setNewBot(false)} />
+      <NewGroupDialog open={newGroup} onClose={() => setNewGroup(false)} />
+      <CommandPalette open={palette} onClose={() => setPalette(false)} onNewBot={() => setNewBot(true)} />
+    </div>
+  );
+}

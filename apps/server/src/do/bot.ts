@@ -250,7 +250,7 @@ export class BotAgent extends DurableObject<Env> {
     const limit = Math.min(opts.limit ?? 100, 500);
     const rows = this.sql
       .exec<TranscriptRow>(
-        `SELECT * FROM transcript WHERE thread = ? AND seq < ? ${opts.activity ? "" : "AND (visible = 1 OR kind IN ('tool_call','tool_result'))"} ORDER BY seq DESC LIMIT ?`,
+        `SELECT * FROM transcript WHERE thread = ? AND seq < ? ${opts.activity ? "" : "AND (visible = 1 OR kind IN ('tool_call','tool_result','user','system_note'))"} ORDER BY seq DESC LIMIT ?`,
         thread,
         opts.before ?? Number.MAX_SAFE_INTEGER,
         limit,
