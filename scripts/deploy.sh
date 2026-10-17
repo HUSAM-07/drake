@@ -11,6 +11,9 @@ if ! docker info >/dev/null 2>&1; then
   command -v podman >/dev/null || { echo "Neither a Docker daemon nor podman is available" >&2; exit 1; }
   # `podman machine start` fails if the VM is already running; only start it when it's down.
   podman info >/dev/null 2>&1 || podman machine start
+  # The VM's clock drifts while the Mac sleeps, and apt then rejects Ubuntu's package
+  # index as "not valid yet". Set it from the host clock.
+  podman machine ssh "sudo date -u -s '$(date -u +%Y-%m-%dT%H:%M:%S)'" >/dev/null 2>&1 || true
   export WRANGLER_DOCKER_BIN="$ROOT/scripts/podman-docker.sh"
   echo "Building the container image with Podman"
 fi
