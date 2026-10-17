@@ -91,11 +91,25 @@ type InboxRow = {
   run_id: string | null;
 };
 
+/** One prompt line per connected account, so the bot knows what it can reach and which tools to load. */
+function describeConnections(env: Env, rows: { kind: string; public: string }[]): string[] {
+  const lines: string[] = [];
+  for (const r of rows) {
+    const pub = safeJsonParse<Record<string, unknown>>(r.public, {});
+    if (r.kind === "google" && googleAvailable(env)) {
+      const services = [pub.gmail && "Gmail", pub.drive && "Drive (files Drake created or the user opened with it)", pub.docs && "Docs"].filter(Boolean).join(", ");
+      lines.push(`Google (${pub.email ?? "connected"}): ${services}. Tools: gmail_search, gmail_read, gmail_draft, gmail_send, drive_search, docs_create, docs_read, docs_append. Load them with tool_search, e.g. "gmail".`);
+    } else if (r.kind === "telegram") lines.push(`Telegram (@${pub.username ?? "bot"}): the user can talk to you there; send_to_user also reaches linked chats.`);
+    else if (r.kind === "slack") lines.push(`Slack (${pub.team ?? "workspace"}): the user can talk to you there; send_to_user also reaches linked channels.`);
+  }
+  return lines;
+}
+
 export class BotAgent extends DurableObject<Env> {
   private sql: SqlStorage;
   private pending: Promise<unknown>[] = [];
   private waiters = new Map<string, (v: { decision: "approved" | "rejected" }) => void>();
-  private accountCache: { skills: { name: string; description: string }[]; team: { handle: string; name: string; role: string }[]; at: number } | null = null;
+  private accountCache: { skills: { name: string; description: string }[]; team: { handle: string; name: string; role: string }[]; connections: string[]; at: number } | null = null;
   /** The account's OpenRouter key, cached briefly. A missing key is never cached, so connecting one takes effect on the next step. */
   private llmKey: { key: string; at: number } | null = null;
 
@@ -531,14 +545,20 @@ export class BotAgent extends DurableObject<Env> {
     return { main: this.env.DEFAULT_MODEL, fast: this.env.FAST_MODEL, review: this.env.REVIEW_MODEL };
   }
 
+  /** Called when the account's connections change, so the next turn sees them immediately. */
+  async refreshAccountContext(): Promise<void> {
+    this.accountCache = null;
+  }
+
   private async loadAccountContext(): Promise<void> {
     if (this.accountCache && Date.now() - this.accountCache.at < 30_000) return;
     const cfg = this.config();
-    const [skills, team] = await Promise.all([
+    const [skills, team, connectors] = await Promise.all([
       this.env.DB.prepare(`SELECT name, description FROM skills WHERE account_id = ? ORDER BY name`).bind(cfg.accountId).all<{ name: string; description: string }>(),
       this.env.DB.prepare(`SELECT handle, name, role FROM bots WHERE account_id = ? AND id != ? ORDER BY created_at`).bind(cfg.accountId, cfg.id).all<{ handle: string; name: string; role: string }>(),
+      this.env.DB.prepare(`SELECT kind, public FROM connectors WHERE account_id = ? AND kind IN ('google', 'telegram', 'slack') ORDER BY kind`).bind(cfg.accountId).all<{ kind: string; public: string }>(),
     ]);
-    this.accountCache = { skills: skills.results ?? [], team: team.results ?? [], at: Date.now() };
+    this.accountCache = { skills: skills.results ?? [], team: team.results ?? [], connections: describeConnections(this.env, connectors.results ?? []), at: Date.now() };
   }
 
   private store(): HarnessStore {
@@ -584,6 +604,7 @@ export class BotAgent extends DurableObject<Env> {
       coreMemory: () => self.memoriesSync("core"),
       skillsIndex: () => self.accountCache?.skills ?? [],
       team: () => self.accountCache?.team ?? [],
+      connections: () => self.accountCache?.connections ?? [],
       runEvents: (runId) =>
         self.sql
           .exec<InboxRow>(`SELECT * FROM inbox WHERE run_id = ? ORDER BY received_at`, runId)

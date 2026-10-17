@@ -278,12 +278,17 @@ async function main() {
   await say(primary.id, "check my email");
   await waitIdle(primary.id, "gmail search run");
   ok(/alice@example\.com/.test((await lastAssistant(primary.id))?.text ?? ""), "bot found Gmail tools with tool_search and searched the inbox");
+  const sys = (await (await fetch(`${FAKE}/last-system`)).json()).system;
+  ok(/# Connected accounts/.test(sys) && /Google \(e2e\.user@gmail\.test\): Gmail/.test(sys) && /gmail_search/.test(sys), "right after connecting, the bot's prompt lists Google and its tools");
   await say(primary.id, "email bob a hello");
   await waitIdle(primary.id, "gmail send run");
   const sentMail = (await outbox()).find((o) => o.service === "google" && o.method === "gmail.send");
   ok(sentMail && /To: bob@example\.com/.test(sentMail.body.decoded) && /Subject: Hello from Drake/.test(sentMail.body.decoded), "bot sent a correctly formed email");
   ok((await api("DELETE", "/api/connectors/google")).status === 200 && (await outbox()).some((o) => o.service === "google" && o.method === "revoke"), "disconnect revokes the token at Google");
   ok(!(await api("GET", "/api/connectors/google")).json.configured, "disconnect removes the connection");
+  await say(primary.id, "hello after disconnect");
+  await waitIdle(primary.id, "post-disconnect run");
+  ok(!/Google \(/.test((await (await fetch(`${FAKE}/last-system`)).json()).system), "after disconnecting, the prompt no longer lists Google");
 
   console.log("cli device login");
   const start = (await api("POST", "/api/auth/cli/start")).json;

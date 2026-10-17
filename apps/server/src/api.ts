@@ -74,6 +74,12 @@ async function ownBot(c: Context<AppEnv>): Promise<BotRow | null> {
   return c.env.DB.prepare(`SELECT * FROM bots WHERE id = ? AND account_id = ?`).bind(c.req.param("id"), c.get("account").id).first<BotRow>();
 }
 
+/** Drop every bot's cached account context (skills, teammates, connections) so changes apply on the next turn. */
+async function refreshBots(env: Env, accountId: string): Promise<void> {
+  const rows = await env.DB.prepare(`SELECT id FROM bots WHERE account_id = ?`).bind(accountId).all<{ id: string }>();
+  await Promise.all((rows.results ?? []).map((r) => botStub(env, r.id).refreshAccountContext().catch(() => {})));
+}
+
 const notFound = (c: Context) => c.json({ error: "not_found" }, 404);
 
 /** Untyped JSON response (avoids Hono's deep type inference on RPC-returned shapes). */
@@ -159,6 +165,7 @@ app.get("/api/google/oauth/callback", async (c) => {
   if (!accountId || !code) return done("expired");
   try {
     await completeGoogleAuth(c.env, accountId, code);
+    await refreshBots(c.env, accountId);
     return done("connected");
   } catch (err) {
     console.error("google oauth failed", err);
@@ -583,6 +590,7 @@ api.post("/connectors/google/start", async (c) => {
 
 api.delete("/connectors/google", async (c) => {
   await disconnectGoogle(c.env, c.get("account").id);
+  await refreshBots(c.env, c.get("account").id);
   return c.json({ ok: true });
 });
 

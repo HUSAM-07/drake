@@ -10,6 +10,8 @@ import http from "node:http";
 
 const port = Number(process.env.PORT ?? 8790);
 const outbox = [];
+/** System prompt of the latest main-model call (not the gate/review/summary helpers), for prompt assertions. */
+let lastBotSystem = "";
 
 const text = (m) => (typeof m?.content === "string" ? m.content : Array.isArray(m?.content) ? m.content.map((p) => p.text ?? "").join("") : "");
 let n = 0;
@@ -71,6 +73,7 @@ const server = http.createServer(async (req, res) => {
   };
 
   if (url.pathname === "/outbox") return json(200, outbox);
+  if (url.pathname === "/last-system") return json(200, { system: lastBotSystem });
   if (url.pathname.startsWith("/telegram/")) {
     const method = url.pathname.split("/").pop();
     const body = raw ? JSON.parse(raw) : {};
@@ -139,6 +142,8 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname.endsWith("/chat/completions")) {
     const body = JSON.parse(raw);
+    const sys0 = text(body.messages?.[0]);
+    if (/running on Drake/.test(sys0)) lastBotSystem = sys0;
     const r = reply(body);
     return json(200, {
       id: `gen-${Date.now()}`,

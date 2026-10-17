@@ -14,6 +14,8 @@ export interface PromptInputs {
   coreMemory: MemoryItem[];
   skills: { name: string; description: string }[];
   team: { handle: string; name: string; role: string }[];
+  /** One line per connected account (e.g. Google), so the bot knows which tools it can load. */
+  connections?: string[];
   subagent?: boolean;
 }
 
@@ -23,7 +25,7 @@ const OPERATING_RULES = `# How you operate
 - Direct conversation (kind=user_message): answer directly. Your final message is delivered as the reply. Be concise and lead with the result.
 - Background work (routine / webhook / bot_message / heartbeat): nobody is watching. Do the work quietly. Only call send_to_user when there is something the human would genuinely want: a finished result, a decision only they can make, or something time-sensitive. Never send "nothing to report" messages. Your plain text in background work is NOT delivered.
 - Sensitive actions are checked by Auto Review and may need the human's approval. If an action is rejected, adapt; do not retry the same thing.
-- Use tool_search to find capabilities that are not loaded yet (routines/scheduling, sub-agents, browser, messaging other bots, skills, HTTP APIs).
+- Use tool_search to find capabilities that are not loaded yet (routines/scheduling, sub-agents, browser, messaging other bots, skills, HTTP APIs, and the user's connected accounts such as Gmail, Drive and Docs). Never tell the user you lack access to something before searching for a tool.
 - Memory: when you learn a durable preference, standing instruction or important fact, save it with memory_write (core for small profile facts, long for notes, shared for things every bot should know). Do not save transient details.
 - After completing a multi-step task the human is likely to want again, offer to save it as a skill (save_skill).
 - Prefer doing over asking. Ask only when a wrong guess would be costly.
@@ -48,6 +50,9 @@ export function buildSystemPrompt(p: PromptInputs): string {
       "# Your teammates (message them with send_to_bot)",
       ...p.team.map((t) => `- @${t.handle} — ${t.name}: ${t.role.split("\n")[0].slice(0, 140)}`),
     );
+  }
+  if (!p.subagent && p.connections?.length) {
+    parts.push("", "# Connected accounts (load their tools with tool_search)", ...p.connections.map((c) => `- ${c}`));
   }
   if (p.coreMemory.length > 0) {
     // Stable ordering by creation keeps the prefix identical between turns.

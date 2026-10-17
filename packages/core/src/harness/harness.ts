@@ -49,6 +49,8 @@ export interface HarnessStore {
   coreMemory(): MemoryItem[];
   skillsIndex(): { name: string; description: string }[];
   team(): { handle: string; name: string; role: string }[];
+  /** Lines describing the account's connected services (optional). */
+  connections?(): string[];
   /** Events attached to the run when it started. */
   runEvents(runId: string): WakeEvent[];
   /** Pending events on the thread that arrived mid-run; attaches them to the run. */
@@ -380,6 +382,7 @@ export class Harness {
       coreMemory: store.coreMemory(),
       skills: store.skillsIndex(),
       team: store.team(),
+      connections: store.connections?.() ?? [],
     });
     const comp = store.compaction(run.thread);
     let history = store.history(run.thread);
