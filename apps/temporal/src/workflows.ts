@@ -1,7 +1,7 @@
-// Temporal workflow for one Drake run. Runs the same core plan as the Cloudflare
+// Temporal workflow for one shipwith run. Runs the same core plan as the Cloudflare
 // Workflows engine; every step is an activity that calls the app server's BotAgent.
 import { condition, defineQuery, defineSignal, proxyActivities, setHandler } from "@temporalio/workflow";
-import { runPlan, type PlanIO, type StepInput, type StepOutput } from "@drake/core";
+import { runPlan, type PlanIO, type StepInput, type StepOutput } from "@shipwith/core";
 import type * as activities from "./activities";
 
 export interface AgentRunInput {

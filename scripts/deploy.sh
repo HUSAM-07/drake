@@ -21,7 +21,7 @@ fi
 cd "$ROOT"
 # Fall back to the pinned pnpm when it isn't installed globally.
 if command -v pnpm >/dev/null; then PNPM=(pnpm); else PNPM=(npx -y pnpm@10.28.0); fi
-"${PNPM[@]}" --filter @drake/web build
+"${PNPM[@]}" --filter @shipwith/web build
 cd apps/server
 # --env="" targets the top-level (production) config rather than `dev`.
 npx wrangler deploy --env="" "$@"

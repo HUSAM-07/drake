@@ -5,16 +5,23 @@
   "compatibility_date": "2026-09-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
-  "routes": [{ "pattern": "drake.ihusam.tech", "custom_domain": true }],
+  // app.shipwith.si is the home. drake.ihusam.tech (the old name) stays attached: page loads
+  // redirect, but /api, /hooks and /f keep working for old CLIs, webhooks and chat links.
+  "routes": [
+    { "pattern": "app.shipwith.si", "custom_domain": true },
+    { "pattern": "drake.ihusam.tech", "custom_domain": true }
+  ],
   "workers_dev": true,
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/hooks/*", "/internal/*", "/f/*"]
+    // Every request reaches the Worker first so it can redirect the old hostname; it hands
+    // everything that isn't an API route to ASSETS (see src/index.ts).
+    "run_worker_first": true
   },
   "vars": {
-    "PUBLIC_URL": "https://drake.ihusam.tech",
+    "PUBLIC_URL": "https://app.shipwith.si",
     "GOOGLE_CLIENT_ID": "441175152068-bcpsa7mof9h3qlr528k5l7u1kqbpjohd.apps.googleusercontent.com",
     "OPENROUTER_BASE_URL": "https://openrouter.ai/api/v1",
     "DEFAULT_MODEL": "anthropic/claude-sonnet-4.5",

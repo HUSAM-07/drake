@@ -1,4 +1,4 @@
-// Shared domain types for Drake. Runtime-agnostic: used by the Cloudflare server,
+// Shared domain types for shipwith. Runtime-agnostic: used by the Cloudflare server,
 // the Temporal worker, the web app and the CLI.
 
 export type Surface = "web" | "cli" | "telegram" | "slack" | "api" | "system";

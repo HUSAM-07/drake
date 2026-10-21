@@ -1,11 +1,11 @@
-// Google connector: one Google account per Drake account, used by the Gmail / Drive / Docs
+// Google connector: one Google account per shipwith account, used by the Gmail / Drive / Docs
 // tools. OAuth runs server-side (confidential client). The refresh token is stored encrypted
 // as the "google" connector and access tokens are refreshed on demand.
 //
 // CSRF: `state` is HMAC-signed and carries the account id, and it must match a nonce cookie
 // set on the browser that started the flow, so nobody can attach their Google account to
-// someone else's Drake account (or the reverse) with a crafted link.
-import type { GoogleToolName } from "@drake/core";
+// someone else's shipwith account (or the reverse) with a crafted link.
+import type { GoogleToolName } from "@shipwith/core";
 import { b64url, fromB64url, hmacSha256Hex, randomToken, timingSafeEqual } from "../crypto";
 import type { Env } from "../env";
 import { getConnector, putConnector } from "./store";
@@ -21,7 +21,7 @@ export const GOOGLE_SCOPES = [
   "https://www.googleapis.com/auth/documents",
 ];
 
-export const STATE_COOKIE = "drake_google_oauth";
+export const STATE_COOKIE = "shipwith_google_oauth";
 
 interface GoogleConfig {
   refreshToken: string;
@@ -102,7 +102,7 @@ class GoogleAuthError extends Error {
 /** Finishes the flow: trades the code for tokens and stores them for the account. */
 export async function completeGoogleAuth(env: Env, accountId: string, code: string): Promise<{ email: string }> {
   const t = await tokenRequest(env, { code, grant_type: "authorization_code", redirect_uri: redirectUri(env) });
-  if (!t.refresh_token) throw new Error("Google didn't return a refresh token. Remove Drake at myaccount.google.com/permissions and connect again.");
+  if (!t.refresh_token) throw new Error("Google didn't return a refresh token. Remove shipwith at myaccount.google.com/permissions and connect again.");
   const info = (await (await fetch(endpoints(env).userinfo, { headers: { authorization: `Bearer ${t.access_token}` } })).json()) as { email?: string };
   const granted = (t.scope ?? "").split(" ");
   const pub = {
@@ -224,7 +224,7 @@ export async function googleTool(env: Env, accountId: string, tool: GoogleToolNa
       const r = await api<{ files?: { id: string; name: string; mimeType: string; modifiedTime: string; webViewLink?: string }[] }>(
         `${ep.drive}/files?${new URLSearchParams({ q, pageSize: "25", orderBy: "modifiedTime desc", fields: "files(id,name,mimeType,modifiedTime,webViewLink)" })}`,
       );
-      if (!r.files?.length) return "No files found. Drake only sees Drive files it created or the user opened with it.";
+      if (!r.files?.length) return "No files found. shipwith only sees Drive files it created or the user opened with it.";
       return r.files.map((f) => `- ${f.name} (${f.mimeType.replace("application/vnd.google-apps.", "google ")}) · modified ${f.modifiedTime} · ${f.webViewLink ?? f.id}`).join("\n");
     }
     case "docs_create": {

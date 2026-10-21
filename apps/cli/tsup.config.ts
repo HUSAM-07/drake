@@ -5,7 +5,7 @@ export default defineConfig({
   format: ["esm"],
   platform: "node",
   target: "node22",
-  noExternal: ["@drake/core"],
+  noExternal: ["@shipwith/core"],
   banner: { js: "#!/usr/bin/env node" },
   clean: true,
   splitting: false,

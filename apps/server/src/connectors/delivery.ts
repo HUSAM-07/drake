@@ -2,7 +2,7 @@
 //  - replies go back to where the wake came from (telegram chat, slack thread, group, web/cli)
 //  - proactive send_to_user goes to the web inbox (always) plus linked connectors,
 //    respecting quiet hours unless urgent
-import type { Approval, BotConfig, ReplyTarget } from "@drake/core";
+import type { Approval, BotConfig, ReplyTarget } from "@shipwith/core";
 import type { AccountSettings, Env } from "../env";
 import { slackApproval, slackSend } from "./slack";
 import { telegramApproval, telegramSend } from "./telegram";

@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // End-to-end test against a running server (wrangler dev) + scripts/fake-openrouter.mjs.
 //   node scripts/fake-openrouter.mjs &   (test fixture: scripted model + fake Telegram/Slack APIs)
-//   pnpm --filter @drake/server dev &
+//   pnpm --filter @shipwith/server dev &
 //   node scripts/e2e.mjs
 import crypto from "node:crypto";
+import http from "node:http";
 
-const BASE = process.env.DRAKE_URL ?? "http://127.0.0.1:8787";
+const BASE = process.env.SHIPWITH_URL ?? process.env.DRAKE_URL ?? "http://127.0.0.1:8787";
 const FAKE = process.env.FAKE_URL ?? "http://127.0.0.1:8790";
 let token = "";
 let failures = 0;
@@ -75,8 +76,9 @@ async function outbox() {
 }
 
 async function main() {
-  const email = `e2e-${Date.now()}@drake.test`;
+  const email = `e2e-${Date.now()}@shipwith.test`;
   console.log("auth");
+  ok((await api("GET", "/api/health")).json.name === "shipwith", "health reports the shipwith name");
   const su = await api("POST", "/api/auth/signup", { email, password: "correct horse battery", name: "E2E", timezone: "America/New_York" });
   ok(su.status === 200 && su.json.token, "signup returns a token");
   token = su.json.token;
@@ -148,7 +150,7 @@ async function main() {
   await say(primary.id, "please write a file");
   await waitIdle(primary.id, "write run");
   const file = await api("GET", "/api/computer/file?path=/workspace/hello.md");
-  ok(file.json.content === "# Hello from Drake\n", "write_file wrote to the account computer");
+  ok(file.json.content === "# Hello from shipwith\n", "write_file wrote to the account computer");
   await say(primary.id, "run ls");
   await waitIdle(primary.id, "ls run");
   ok((await lastAssistant(primary.id))?.text.startsWith("Done. exit code 0"), "shell ls (rule-approved) ran");
@@ -211,11 +213,12 @@ async function main() {
   const detail = (await api("GET", `/api/bots/${primary.id}`)).json;
   const hookPath = new URL(detail.webhookUrl).pathname;
   await waitIdle(primary.id, "idle before webhook");
-  const noise = await api("POST", hookPath, "build #42 passed, nothing to do", { "x-drake-event-id": "evt-noise" });
+  const noise = await api("POST", hookPath, "build #42 passed, nothing to do", { "x-shipwith-event-id": "evt-noise" });
   ok(noise.status === 202, "webhook accepted");
   const skipped = await waitIdle(primary.id, "gated run");
   ok(skipped.status === "skipped", "no-op webhook skipped by the cheap gate (no full turn)");
-  await api("POST", hookPath, "deploy failed on prod", { "x-drake-event-id": "evt-real" });
+  // The duplicate arrives with the pre-rename header name: both names dedupe the same event.
+  await api("POST", hookPath, "deploy failed on prod", { "x-shipwith-event-id": "evt-real" });
   const dup = await api("POST", hookPath, "deploy failed on prod", { "x-drake-event-id": "evt-real" });
   ok(dup.json.accepted === false, "duplicate webhook deduped");
   const real = await waitIdle(primary.id, "real webhook run");
@@ -223,7 +226,7 @@ async function main() {
 
   console.log("telegram");
   const tgSetup = await api("PUT", "/api/connectors/telegram", { botToken: "123456:TEST" });
-  ok(tgSetup.status === 200 && tgSetup.json.linkUrl.includes("drake_test_bot"), "telegram connector configured");
+  ok(tgSetup.status === 200 && tgSetup.json.linkUrl.includes("shipwith_test_bot"), "telegram connector configured");
   const setWebhook = (await outbox()).reverse().find((o) => o.service === "telegram" && o.method === "setWebhook");
   ok(setWebhook?.body.url.endsWith(`/hooks/telegram/${me.json.id}`), "telegram webhook registered");
   const secret = setWebhook.body.secret_token;
@@ -249,9 +252,18 @@ async function main() {
   const challenge = await (await slackPost({ type: "url_verification", challenge: "xyz" })).json();
   ok(challenge.challenge === "xyz", "slack url_verification");
   ok((await slackPost({ type: "url_verification", challenge: "x" }, "wrong")).status === 401, "bad slack signature rejected");
-  await slackPost({ type: "event_callback", event_id: "Ev1", event: { type: "app_mention", user: "U1", text: "<@UDRAKE> use scout", channel: "C1", ts: "1.1" } });
+  // A button posted before the rename carries action_id "drake_approve"; it must still work.
+  await say(primary.id, "deploy it");
+  const legacyPending = await until(async () => (await api("GET", "/api/approvals")).json.find((a) => a.status === "pending"), "approval for slack button");
+  const formBody = `payload=${encodeURIComponent(JSON.stringify({ type: "block_actions", user: { id: "U1" }, actions: [{ action_id: "drake_approve", value: `${primary.id}|${legacyPending.id}` }] }))}`;
+  const its = Math.floor(Date.now() / 1000);
+  const isig = `v0=${crypto.createHmac("sha256", "shh").update(`v0:${its}:${formBody}`).digest("hex")}`;
+  const ires = await fetch(`${BASE}/hooks/slack/${me.json.id}/interactive`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "x-slack-request-timestamp": String(its), "x-slack-signature": isig }, body: formBody });
+  await waitIdle(primary.id, "slack-approved run");
+  ok(ires.status === 200 && !(await api("GET", "/api/approvals")).json.some((a) => a.id === legacyPending.id) && !(await lastAssistant(primary.id))?.text.includes("Not executed"), "a pre-rename Slack approval button (drake_approve) still approves");
+  await slackPost({ type: "event_callback", event_id: "Ev1", event: { type: "app_mention", user: "U1", text: "<@USHIPWITH> use scout", channel: "C1", ts: "1.1" } });
   await sleep(500);
-  await slackPost({ type: "event_callback", event_id: "Ev2", event: { type: "app_mention", user: "U1", text: "<@UDRAKE> hi from slack", channel: "C1", ts: "1.2" } });
+  await slackPost({ type: "event_callback", event_id: "Ev2", event: { type: "app_mention", user: "U1", text: "<@USHIPWITH> hi from slack", channel: "C1", ts: "1.2" } });
   await until(async () => (await outbox()).some((o) => o.service === "slack" && o.method === "chat.postMessage" && o.body.text?.includes("Echo: hi from slack") && o.body.text.includes("Scout")), "slack reply");
   ok(true, "slack mention answered in thread by the channel's bound bot");
 
@@ -263,7 +275,7 @@ async function main() {
   const gq = gUrl.searchParams;
   const cookie = (startRes.headers.get("set-cookie") ?? "").split(";")[0];
   ok(
-    gq.get("client_id") === "test-client.apps.googleusercontent.com" && gq.get("access_type") === "offline" && gq.get("scope").includes("gmail.readonly") && gq.get("redirect_uri").endsWith("/api/google/oauth/callback") && cookie.startsWith("drake_google_oauth="),
+    gq.get("client_id") === "test-client.apps.googleusercontent.com" && gq.get("access_type") === "offline" && gq.get("scope").includes("gmail.readonly") && gq.get("redirect_uri").endsWith("/api/google/oauth/callback") && cookie.startsWith("shipwith_google_oauth="),
     "start returns a consent URL and sets the state cookie",
   );
   const state = gq.get("state");
@@ -283,12 +295,25 @@ async function main() {
   await say(primary.id, "email bob a hello");
   await waitIdle(primary.id, "gmail send run");
   const sentMail = (await outbox()).find((o) => o.service === "google" && o.method === "gmail.send");
-  ok(sentMail && /To: bob@example\.com/.test(sentMail.body.decoded) && /Subject: Hello from Drake/.test(sentMail.body.decoded), "bot sent a correctly formed email");
+  ok(sentMail && /To: bob@example\.com/.test(sentMail.body.decoded) && /Subject: Hello from shipwith/.test(sentMail.body.decoded), "bot sent a correctly formed email");
   ok((await api("DELETE", "/api/connectors/google")).status === 200 && (await outbox()).some((o) => o.service === "google" && o.method === "revoke"), "disconnect revokes the token at Google");
   ok(!(await api("GET", "/api/connectors/google")).json.configured, "disconnect removes the connection");
   await say(primary.id, "hello after disconnect");
   await waitIdle(primary.id, "post-disconnect run");
   ok(!/Google \(/.test((await (await fetch(`${FAKE}/last-system`)).json()).system), "after disconnecting, the prompt no longer lists Google");
+
+  console.log("old hostname");
+  const viaHost = (path, host) =>
+    new Promise((resolve, reject) => {
+      const u = new URL(BASE);
+      http.get({ hostname: u.hostname, port: u.port, path, headers: { host } }, (res) => {
+        res.resume();
+        resolve({ status: res.statusCode, location: res.headers.location ?? "" });
+      }).on("error", reject);
+    });
+  const oldPage = await viaHost("/app/connect?from=old", "drake.ihusam.tech");
+  ok(oldPage.status === 301 && oldPage.location.endsWith("/app/connect?from=old") && !oldPage.location.includes("drake.ihusam.tech"), "drake.ihusam.tech page loads redirect to the new address");
+  ok((await viaHost("/api/health", "drake.ihusam.tech")).status === 200, "drake.ihusam.tech still serves the API (old CLIs, webhooks)");
 
   console.log("cli device login");
   const start = (await api("POST", "/api/auth/cli/start")).json;

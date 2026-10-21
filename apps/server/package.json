@@ -1,5 +1,5 @@
 {
-  "name": "@drake/server",
+  "name": "@shipwith/server",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
     "test": "echo 'server is covered by scripts/e2e.mjs'"
   },
   "dependencies": {
-    "@drake/core": "workspace:*",
+    "@shipwith/core": "workspace:*",
     "@cloudflare/puppeteer": "1.4.0",
     "hono": "4.13.13"
   },

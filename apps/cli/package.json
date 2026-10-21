@@ -1,10 +1,10 @@
 {
-  "name": "drake-cli",
-  "version": "0.1.0",
-  "description": "Drake in your terminal: talk to your always-on bots, approve actions, manage routines.",
-  "homepage": "https://drake.ihusam.tech",
+  "name": "shipwith",
+  "version": "0.2.0",
+  "description": "shipwith in your terminal: talk to your always-on bots, approve actions, manage routines.",
+  "homepage": "https://app.shipwith.si",
   "keywords": [
-    "drake",
+    "shipwith",
     "ai",
     "agents",
     "always-on",
@@ -14,7 +14,7 @@
   ],
   "type": "module",
   "bin": {
-    "drake": "dist/index.js"
+    "shipwith": "dist/index.js"
   },
   "files": [
     "dist",
@@ -36,7 +36,7 @@
     "react": "19.3.1"
   },
   "devDependencies": {
-    "@drake/core": "workspace:*",
+    "@shipwith/core": "workspace:*",
     "@types/node": "22.20.5",
     "@types/react": "19.3.0",
     "tsup": "8.5.1",

@@ -38,7 +38,7 @@ function reply(body) {
     const called = (name) => msgs.some((m) => m.tool_calls?.some((c) => c.function.name === name));
     if (has("gmail_search") && /check my email/i.test(u) && !called("gmail_search")) return { tool_calls: [call("gmail_search", { query: "is:unread" })] };
     if (has("gmail_send") && /email bob/i.test(u) && !called("gmail_send")) {
-      return { tool_calls: [call("gmail_send", { to: "bob@example.com", subject: "Hello from Drake", body: "Hi Bob, this was sent by Drake." })] };
+      return { tool_calls: [call("gmail_send", { to: "bob@example.com", subject: "Hello from shipwith", body: "Hi Bob, this was sent by shipwith." })] };
     }
     if (has("send_to_bot") && /ask @(\w+)/i.test(u) && !msgs.some((m) => m.tool_calls?.some((c) => c.function.name === "send_to_bot"))) {
       return { tool_calls: [call("send_to_bot", { handle: u.match(/ask @(\w+)/i)[1], text: "Can you look into this?" })] };
@@ -51,7 +51,7 @@ function reply(body) {
   if (/check my email/i.test(u)) return { tool_calls: [call("tool_search", { query: "gmail inbox email" })] };
   if (/email bob/i.test(u)) return { tool_calls: [call("tool_search", { query: "send email gmail" })] };
   if (/run ls/i.test(u)) return { tool_calls: [call("shell", { command: "ls /workspace" })] };
-  if (/write a file/i.test(u)) return { tool_calls: [call("write_file", { path: "hello.md", content: "# Hello from Drake\n" })] };
+  if (/write a file/i.test(u)) return { tool_calls: [call("write_file", { path: "hello.md", content: "# Hello from shipwith\n" })] };
   if (/deploy/i.test(u)) return { tool_calls: [call("shell", { command: "npm publish" })] };
   if (/remind me/i.test(u)) return { tool_calls: [call("tool_search", { query: "schedule a recurring routine" })] };
   if (/ask @\w+/i.test(u)) return { tool_calls: [call("tool_search", { query: "message another bot" })] };
@@ -78,13 +78,13 @@ const server = http.createServer(async (req, res) => {
     const method = url.pathname.split("/").pop();
     const body = raw ? JSON.parse(raw) : {};
     outbox.push({ service: "telegram", method, body });
-    if (method === "getMe") return json(200, { ok: true, result: { username: "drake_test_bot", first_name: "Drake" } });
+    if (method === "getMe") return json(200, { ok: true, result: { username: "shipwith_test_bot", first_name: "shipwith" } });
     return json(200, { ok: true, result: { message_id: outbox.length } });
   }
   if (url.pathname.startsWith("/slack/")) {
     const method = url.pathname.split("/").pop();
     outbox.push({ service: "slack", method, body: raw ? JSON.parse(raw) : {} });
-    if (method === "auth.test") return json(200, { ok: true, team_id: "T1", user_id: "UDRAKE", team: "Acme", user: "drake" });
+    if (method === "auth.test") return json(200, { ok: true, team_id: "T1", user_id: "USHIPWITH", team: "Acme", user: "shipwith" });
     return json(200, { ok: true, ts: String(Date.now() / 1000) });
   }
   // Fake Google: OAuth token endpoint, userinfo, Gmail, Drive and Docs (GOOGLE_TEST_BASE=<this>/google).
@@ -125,7 +125,7 @@ const server = http.createServer(async (req, res) => {
       record("docs.batchUpdate", JSON.parse(raw));
       return json(200, {});
     }
-    if (path === "/docs/v1/documents/doc1") return json(200, { title: "Plan", body: { content: [{ paragraph: { elements: [{ textRun: { content: "Ship Drake.\n" } }] } }] } });
+    if (path === "/docs/v1/documents/doc1") return json(200, { title: "Plan", body: { content: [{ paragraph: { elements: [{ textRun: { content: "Ship shipwith.\n" } }] } }] } });
     return json(404, { error: { message: `fake google: no route ${req.method} ${path}` } });
   }
   // Bring-your-own-key: key introspection and the OAuth PKCE code exchange.
@@ -143,7 +143,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname.endsWith("/chat/completions")) {
     const body = JSON.parse(raw);
     const sys0 = text(body.messages?.[0]);
-    if (/running on Drake/.test(sys0)) lastBotSystem = sys0;
+    if (/running on shipwith/.test(sys0)) lastBotSystem = sys0;
     const r = reply(body);
     return json(200, {
       id: `gen-${Date.now()}`,

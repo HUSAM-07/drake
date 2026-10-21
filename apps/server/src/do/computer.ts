@@ -15,7 +15,7 @@
 // Local dev / no container configured: a "virtual" computer whose filesystem lives in
 // this DO's SQLite and whose shell supports a safe built-in command set.
 import { DurableObject } from "cloudflare:workers";
-import type { ExecResult } from "@drake/core";
+import type { ExecResult } from "@shipwith/core";
 import type { Env } from "../env";
 
 const dec = new TextDecoder();
@@ -159,7 +159,7 @@ export class Computer extends DurableObject<Env> {
     if (this.kvGet("dirty_since")) await this.backup().catch((err) => console.error("workspace backup failed", err));
     let id: string | null = null;
     try {
-      const snap = await c.snapshotContainer({ name: `drake-${Date.now()}` });
+      const snap = await c.snapshotContainer({ name: `shipwith-${Date.now()}` });
       id = snap.id;
       this.kvSet("snapshot", id);
       this.kvSet("snapshot_at", String(Date.now()));
@@ -355,7 +355,7 @@ export class Computer extends DurableObject<Env> {
           res = ok(`${new Date().toUTCString()}\n`);
           break;
         case "whoami":
-          res = ok("drake\n");
+          res = ok("shipwith\n");
           break;
         case "ls": {
           const dir = args.filter((a) => !a.startsWith("-"))[0] ?? cwd;

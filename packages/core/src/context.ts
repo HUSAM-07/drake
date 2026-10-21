@@ -38,7 +38,7 @@ Work autonomously with your tools, then reply with a concise final report: what 
 export function buildSystemPrompt(p: PromptInputs): string {
   const parts: string[] = [];
   parts.push(
-    `You are ${p.bot.name} (@${p.bot.handle}), an AI teammate running on Drake.`,
+    `You are ${p.bot.name} (@${p.bot.handle}), an AI teammate running on shipwith.`,
     "",
     `# Your role\n${p.bot.role.trim() || "A helpful, proactive generalist assistant."}`,
     "",

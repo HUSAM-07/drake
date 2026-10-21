@@ -30,7 +30,7 @@ importers:
         specifier: 19.3.1
         version: 19.3.1
     devDependencies:
-      '@drake/core':
+      '@shipwith/core':
         specifier: workspace:*
         version: link:../../packages/core
       '@types/node':
@@ -51,7 +51,7 @@ importers:
       '@cloudflare/puppeteer':
         specifier: 1.4.0
         version: 1.4.0
-      '@drake/core':
+      '@shipwith/core':
         specifier: workspace:*
         version: link:../../packages/core
       hono:
@@ -83,7 +83,7 @@ importers:
         specifier: 1.24.0
         version: 1.24.0
     devDependencies:
-      '@drake/core':
+      '@shipwith/core':
         specifier: workspace:*
         version: link:../../packages/core
       '@types/node':
@@ -98,7 +98,7 @@ importers:
 
   apps/web:
     dependencies:
-      '@drake/core':
+      '@shipwith/core':
         specifier: workspace:*
         version: link:../../packages/core
       lucide-react:

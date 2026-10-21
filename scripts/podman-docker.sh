@@ -11,7 +11,7 @@
 #    IMAGE_REGISTRY_DOESNT_CONTAIN_IMAGE. The shim saves the pushed digest
 #    (--digestfile) and reports it when wrangler inspects the pushed tag.
 set -euo pipefail
-STATE="${PODMAN_DIGEST_DIR:-${TMPDIR:-/tmp}/drake-podman-digests}"
+STATE="${PODMAN_DIGEST_DIR:-${TMPDIR:-/tmp}/shipwith-podman-digests}"
 mkdir -p "$STATE"
 key() { echo "$1" | tr '/:@' '___'; }
 

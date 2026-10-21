@@ -121,8 +121,8 @@ export class OpenRouter implements LLM {
       headers: {
         "content-type": "application/json",
         authorization: `Bearer ${this.opts.apiKey}`,
-        "HTTP-Referer": this.opts.appUrl ?? "https://drake.dev",
-        "X-Title": this.opts.appName ?? "Drake",
+        "HTTP-Referer": this.opts.appUrl ?? "https://app.shipwith.si",
+        "X-Title": this.opts.appName ?? "shipwith",
       },
       body: JSON.stringify(body),
     });

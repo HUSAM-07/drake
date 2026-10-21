@@ -1,7 +1,7 @@
 // AccountHub: one Durable Object per account. Fans realtime events out to every
 // connected web/CLI client (hibernatable WebSockets) and owns group-chat threads.
 import { DurableObject } from "cloudflare:workers";
-import { id as newId, type ClientEvent, type ServerEvent, type TranscriptEntry } from "@drake/core";
+import { id as newId, type ClientEvent, type ServerEvent, type TranscriptEntry } from "@shipwith/core";
 import type { Env } from "../env";
 
 interface GroupRow {
@@ -32,12 +32,12 @@ export class AccountHub extends DurableObject<Env> {
   }
 
   async fetch(request: Request): Promise<Response> {
-    const accountId = request.headers.get("x-drake-account") ?? "";
+    const accountId = request.headers.get("x-shipwith-account") ?? "";
     if (accountId) this.sql.exec(`INSERT OR REPLACE INTO kv (k, v) VALUES ('account', ?)`, accountId);
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return new Response("expected websocket", { status: 426 });
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
-    this.ctx.acceptWebSocket(server, [request.headers.get("x-drake-client") ?? "web"]);
+    this.ctx.acceptWebSocket(server, [request.headers.get("x-shipwith-client") ?? "web"]);
     server.send(JSON.stringify({ type: "hello", accountId, at: Date.now() } satisfies ServerEvent));
     return new Response(null, { status: 101, webSocket: client });
   }

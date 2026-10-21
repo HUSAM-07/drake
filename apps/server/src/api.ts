@@ -12,7 +12,7 @@ import {
   type BotConfig,
   type BotSummary,
   type StepInput,
-} from "@drake/core";
+} from "@shipwith/core";
 import {
   accountForToken,
   approveCliLogin,
@@ -135,7 +135,7 @@ export async function createBot(env: Env, accountId: string, input: Partial<{ na
 
 // =================================================================== public
 
-app.get("/api/health", (c) => c.json({ ok: true, name: "drake", engine: c.env.RUN_ENGINE, llm: "byok", at: Date.now() }));
+app.get("/api/health", (c) => c.json({ ok: true, name: "shipwith", engine: c.env.RUN_ENGINE, llm: "byok", at: Date.now() }));
 
 // Signed file links (see files.ts): fetched by <img> tags, the model provider and the bots' computers.
 app.get("/f/:id/:sig", async (c) => {
@@ -181,7 +181,7 @@ app.post("/api/auth/signup", async (c) => {
   if (exists) return c.json({ error: "email_taken" }, 409);
   const acct = await createAccount(c.env, b.email, b.password, b.name ?? "");
   if (b.timezone) await c.env.DB.prepare(`UPDATE accounts SET settings = ? WHERE id = ?`).bind(JSON.stringify({ timezone: b.timezone }), acct.id).run();
-  await createBot(c.env, acct.id, { name: "Primary", handle: "primary", role: PRIMARY_ROLE, emoji: "🐉", color: "#f97316", timezone: b.timezone || "UTC" });
+  await createBot(c.env, acct.id, { name: "Primary", handle: "primary", role: PRIMARY_ROLE, emoji: "⛵", color: "#f97316", timezone: b.timezone || "UTC" });
   const token = await issueToken(c.env, acct.id, "web", "web");
   return c.json({ token, account: { id: acct.id, email: acct.email, name: acct.name } });
 });
@@ -210,8 +210,8 @@ app.get("/api/realtime", async (c) => {
   const acct = await accountForToken(c.env, bearer(c));
   if (!acct) return c.text("unauthorized", 401);
   const req = new Request(c.req.raw);
-  req.headers.set("x-drake-account", acct.id);
-  req.headers.set("x-drake-client", c.req.query("client") ?? "web");
+  req.headers.set("x-shipwith-account", acct.id);
+  req.headers.set("x-shipwith-client", c.req.query("client") ?? "web");
   return hubStub(c.env, acct.id).fetch(req);
 });
 
@@ -681,13 +681,13 @@ app.post("/hooks/wake/:botId/:secret", async (c) => {
   const r = await c.env.DB.prepare(`SELECT * FROM bots WHERE id = ?`).bind(c.req.param("botId")).first<BotRow>();
   if (!r || !timingSafeEqual(r.webhook_secret, c.req.param("secret"))) return c.json({ error: "not_found" }, 404);
   const raw = await c.req.text();
-  const source = c.req.header("x-drake-source") ?? c.req.header("user-agent")?.split("/")[0] ?? "webhook";
+  const source = c.req.header("x-shipwith-source") ?? c.req.header("x-drake-source") ?? c.req.header("user-agent")?.split("/")[0] ?? "webhook";
   const res = await botStub(c.env, r.id).wake({
     kind: "webhook",
     text: `Webhook from ${source}:\n${raw.slice(0, 8000)}`,
     surface: "api",
     author: source,
-    dedupeKey: c.req.header("x-drake-event-id") ? `wh:${c.req.header("x-drake-event-id")}` : undefined,
+    dedupeKey: (c.req.header("x-shipwith-event-id") ?? c.req.header("x-drake-event-id")) ? `wh:${c.req.header("x-shipwith-event-id") ?? c.req.header("x-drake-event-id")}` : undefined,
   });
   return c.json({ accepted: !res.duplicate, runId: res.runId }, 202);
 });
@@ -730,7 +730,8 @@ app.post("/hooks/slack/:accountId/interactive", async (c) => {
 
 app.post("/internal/step", async (c) => {
   const secret = c.env.INTERNAL_SECRET;
-  if (!secret || !timingSafeEqual(c.req.header("x-drake-internal") ?? "", secret)) return c.json({ error: "forbidden" }, 403);
+  // x-drake-internal: accepted while an older Temporal bridge is still running.
+  if (!secret || !timingSafeEqual(c.req.header("x-shipwith-internal") ?? c.req.header("x-drake-internal") ?? "", secret)) return c.json({ error: "forbidden" }, 403);
   const b = await c.req.json<{ botId: string; runId: string; name: string; input: StepInput }>();
   return c.json(await botStub(c.env, b.botId).step(b.runId, b.name, b.input));
 });

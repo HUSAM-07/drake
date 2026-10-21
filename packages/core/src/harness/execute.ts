@@ -87,7 +87,7 @@ export async function executeTool(
         const timer = setTimeout(() => ctrl.abort(), 20_000);
         try {
           const res = await rt.fetch(url, {
-            headers: { "user-agent": "DrakeBot/0.1 (+https://drake.dev)", accept: "text/html,application/json,text/plain,*/*" },
+            headers: { "user-agent": "shipwithBot/0.1 (+https://app.shipwith.si)", accept: "text/html,application/json,text/plain,*/*" },
             signal: ctrl.signal,
           });
           const type = res.headers.get("content-type") ?? "";

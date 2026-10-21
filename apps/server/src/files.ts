@@ -2,7 +2,7 @@
 // unguessable URL (/f/<id>/<sig>) so the model provider can fetch it for vision, the bot's
 // computer can download it to process it, and <img> tags can show it without auth headers.
 // The signature never expires, so the URL is stable and prompt caching keeps working.
-import { id as newId, type Attachment } from "@drake/core";
+import { id as newId, type Attachment } from "@shipwith/core";
 import { hmacSha256Hex, timingSafeEqual } from "./crypto";
 import type { Env } from "./env";
 

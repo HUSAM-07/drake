@@ -339,7 +339,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "drive_search",
-    description: "List Google Drive files Drake can access (files it created or the user opened with Drake), optionally filtered by name.",
+    description: "List Google Drive files shipwith can access (files it created or the user opened with shipwith), optionally filtered by name.",
     parameters: { type: "object", properties: { name: str("Part of the file name (optional)") } },
     core: false,
     sensitive: false,

@@ -1,4 +1,4 @@
-# Drake's always-on computer: one per account, shared by all of the account's bots.
+# shipwith's always-on computer: one per account, shared by all of the account's bots.
 # Runs on Cloudflare Containers; the Computer Durable Object execs into it and
 # snapshots /workspace to R2 before it sleeps.
 FROM ubuntu:24.04
@@ -9,7 +9,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
-RUN useradd -m -s /bin/bash drake && mkdir -p /workspace && chown drake:drake /workspace
+# uid 1000 matches the old "drake" user, so /workspace restored from older backups keeps its owner.
+RUN useradd -m -u 1000 -s /bin/bash shipwith && mkdir -p /workspace && chown shipwith:shipwith /workspace
 WORKDIR /workspace
 # Keep the container alive; all work arrives through exec.
 CMD ["sleep", "infinity"]

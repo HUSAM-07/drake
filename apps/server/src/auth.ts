@@ -1,7 +1,7 @@
 import type { Context, Next } from "hono";
 import { hashPassword, randomCode, randomToken, sha256, verifyPassword } from "./crypto";
 import type { AccountRow, Env } from "./env";
-import { id as newId } from "@drake/core";
+import { id as newId } from "@shipwith/core";
 
 export type AppEnv = { Bindings: Env; Variables: { account: AccountRow } };
 
@@ -73,7 +73,7 @@ export async function startCliLogin(env: Env): Promise<{ code: string; pollSecre
 export async function approveCliLogin(env: Env, code: string, accountId: string): Promise<boolean> {
   const row = await env.DB.prepare(`SELECT * FROM cli_logins WHERE code = ? AND expires_at > ? AND account_id IS NULL`).bind(code.toUpperCase(), Date.now()).first();
   if (!row) return false;
-  const token = await issueToken(env, accountId, "cli", "drake cli");
+  const token = await issueToken(env, accountId, "cli", "shipwith cli");
   await env.DB.prepare(`UPDATE cli_logins SET account_id = ?, token = ? WHERE code = ?`).bind(accountId, token, code.toUpperCase()).run();
   return true;
 }

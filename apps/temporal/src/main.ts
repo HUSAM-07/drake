@@ -1,4 +1,4 @@
-// Drake Temporal process: a Temporal worker (task queue "drake-runs") plus a small
+// shipwith Temporal process: a Temporal worker (task queue "drake-runs") plus a small
 // authenticated HTTP bridge, because Cloudflare Workers can't speak Temporal's gRPC.
 //
 //   POST /runs                  {runId, botId, accountId}   → start workflow (id = runId)
@@ -85,7 +85,7 @@ async function main() {
       return send(500, { error: (err as Error).message });
     }
   });
-  server.listen(port, () => console.log(`drake temporal bridge on :${port} → ${address}/${namespace} queue=${TASK_QUEUE}`));
+  server.listen(port, () => console.log(`shipwith temporal bridge on :${port} → ${address}/${namespace} queue=${TASK_QUEUE}`));
 
   await worker.run();
 }

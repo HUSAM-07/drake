@@ -1,7 +1,7 @@
 // Browser tool backed by Cloudflare Browser Rendering (headless Chromium).
 import puppeteer from "@cloudflare/puppeteer";
-import type { BrowserAction } from "@drake/core";
-import { htmlToText } from "@drake/core";
+import type { BrowserAction } from "@shipwith/core";
+import { htmlToText } from "@shipwith/core";
 
 export async function browse(binding: Fetcher, url: string, actions: BrowserAction[]): Promise<string> {
   const browser = await puppeteer.launch(binding as any);

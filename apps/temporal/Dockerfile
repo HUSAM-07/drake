@@ -1,4 +1,4 @@
-# Drake Temporal engine image: Temporal dev server (SQLite) + Drake worker + HTTP bridge.
+# shipwith Temporal engine image: Temporal dev server (SQLite) + shipwith worker + HTTP bridge.
 # Runs on Cloudflare Containers (see cloudflare/wrangler.jsonc) or anywhere Docker runs.
 # For production durability, point TEMPORAL_ADDRESS at Temporal Cloud (or a managed
 # cluster) and set RUN_EMBEDDED_TEMPORAL=0 — the image then runs only worker + bridge.
@@ -10,8 +10,8 @@ RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY packages/core packages/core
 COPY apps/temporal apps/temporal
-RUN pnpm install --frozen-lockfile --filter @drake/temporal... && pnpm --filter @drake/temporal build \
- && pnpm --filter @drake/temporal deploy --prod --legacy /out
+RUN pnpm install --frozen-lockfile --filter @shipwith/temporal... && pnpm --filter @shipwith/temporal build \
+ && pnpm --filter @shipwith/temporal deploy --prod --legacy /out
 
 FROM node:22-bookworm-slim
 ARG TEMPORAL_CLI_VERSION=1.4.1

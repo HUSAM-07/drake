@@ -35,7 +35,7 @@ import {
   type TranscriptEntry,
   type WakeEvent,
   type WakeKind,
-} from "@drake/core";
+} from "@shipwith/core";
 import { deliverProactive, deliverReply, notifyApproval } from "../connectors/delivery";
 import { googleAvailable, googleTool } from "../connectors/google";
 import { noKeyMessage, resolveOpenRouterKey } from "../connectors/openrouter";
@@ -97,7 +97,7 @@ function describeConnections(env: Env, rows: { kind: string; public: string }[])
   for (const r of rows) {
     const pub = safeJsonParse<Record<string, unknown>>(r.public, {});
     if (r.kind === "google" && googleAvailable(env)) {
-      const services = [pub.gmail && "Gmail", pub.drive && "Drive (files Drake created or the user opened with it)", pub.docs && "Docs"].filter(Boolean).join(", ");
+      const services = [pub.gmail && "Gmail", pub.drive && "Drive (files shipwith created or the user opened with it)", pub.docs && "Docs"].filter(Boolean).join(", ");
       lines.push(`Google (${pub.email ?? "connected"}): ${services}. Tools: gmail_search, gmail_read, gmail_draft, gmail_send, drive_search, docs_create, docs_read, docs_append. Load them with tool_search, e.g. "gmail".`);
     } else if (r.kind === "telegram") lines.push(`Telegram (@${pub.username ?? "bot"}): the user can talk to you there; send_to_user also reaches linked chats.`);
     else if (r.kind === "slack") lines.push(`Slack (${pub.team ?? "workspace"}): the user can talk to you there; send_to_user also reaches linked channels.`);
@@ -533,7 +533,7 @@ export class BotAgent extends DurableObject<Env> {
       });
     }
     return new Harness({
-      llm: new OpenRouter({ apiKey, baseUrl: this.env.OPENROUTER_BASE_URL, appUrl: this.env.PUBLIC_URL, appName: "Drake" }),
+      llm: new OpenRouter({ apiKey, baseUrl: this.env.OPENROUTER_BASE_URL, appUrl: this.env.PUBLIC_URL, appName: "shipwith" }),
       models: this.models(),
       store: this.store(),
       runtime: this.runtime(run),
