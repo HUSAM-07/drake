@@ -1,6 +1,6 @@
-# Drake design system: monochrome Liquid Glass
+# shipwith design system: monochrome Liquid Glass
 
-Drake has two faces with one shared set of tokens:
+shipwith has two faces with one shared set of tokens:
 
 - **The marketing site** speaks the **Vercel Ship** language: pure black, Geist
   type, a hairline grid with crosshair markers, mono eyebrows, and white pill
@@ -114,10 +114,10 @@ settle like a liquid rather than snapping into place.
 - **Nav:** sticky, 64px, translucent black with a bottom hairline. A `26` tag sits
   next to the wordmark, links are muted grey, and the actions are *Log In*
   (outline pill) and *Sign Up* (white pill).
-- **Hero:** a mono status chip (`drake --status always on`), and the headline
-  *Meet Drake, the always‑on agent.* with *always‑on* in Geist Pixel. Below it are
-  the cheeky line, a white pill CTA and the mono install pill. On the right, the
-  ASCII Drakeposting panel (monochrome) and the terminal quip.
+- **Hero:** a mono status chip (`shipwith --status always on`), and the headline
+  *Meet shipwith, the always‑on agent.* with *always‑on* in Geist Pixel. Below it are
+  the cheeky line, a white pill CTA ("Start shipping") and the mono install pill. On
+  the right, the ASCII ship panel (monochrome) and the terminal quip.
 - **Sections, in order:**
   1. Stats (Pixel numerals)
   2. **The schedule**: a Ship-agenda-style timeline of a bot's Tuesday, with
@@ -137,17 +137,21 @@ settle like a liquid rather than snapping into place.
 
 ## 6. Character
 
-- **ASCII Drakeposting hero.** A two-panel caricature of Drake (the artist),
-  rendered in ASCII by `scripts/ascii-drake.mjs` from original vector art in
-  `scripts/art/`. *Nah* to agents that clock out (dimmed, struck through) and
-  *yeah* to Drake, the always‑on agent (a white pill).
+- **Name:** always lowercase, *shipwith*: in the wordmark, headings and copy, matching
+  the domain (app.shipwith.si) and the CLI command.
+- **Mark:** a lowercase "s" drawn as a single round-capped stroke on the white
+  squircle (`Logo` in `components/ui.tsx`, `public/favicon.svg`).
+- **ASCII ship hero** (`<ShipHero />` in `components/AsciiArt.tsx`). A sailboat
+  under way, rendered in ASCII by `scripts/ascii-art.mjs` from original vector art
+  (`scripts/art/ship.svg`, 96 columns, depth shading), with a mono footer strip:
+  *shipwith · always on* and *ships while you sleep*.
   - The glyphs shimmer along the shading ramp and scan in on load.
-  - The footer says Drake (the agent) isn't affiliated with Drake (the artist).
-    Have someone check publicity and endorsement rules before a public launch.
-  - The ASCII dragon (`<AsciiDrake />`) remains as a one-line fallback.
+  - To redraw it, edit the SVG (grey level sets glyph density) and re-run the
+    generator. It needs Playwright, or `playwright-core` plus a local Chrome, as
+    its header explains.
 - **Copy:** "It works nights, skips lunch, and only bugs you when it actually
   matters. Your coffee machine could never." and `uptime → 24/7 · 0 naps ·
-  started from the bottom`.
+  ships while you sleep`.
 - **Pixel type:** Geist Pixel for the "machine" voice: *always‑on*, uptime
   numerals and step numbers.
 

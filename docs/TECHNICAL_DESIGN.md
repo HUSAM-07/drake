@@ -1,6 +1,9 @@
-# Drake — Technical Design
+# shipwith — Technical Design
 
-Drake is an always-on, proactive agent system. It follows the reference architecture in
+shipwith is an always-on, proactive agent system (formerly *Drake*). It runs at
+app.shipwith.si; the old drake.ihusam.tech still serves the API, webhooks and file links
+and redirects page loads. Cloudflare resource names (Worker, D1, R2, Workflow) and the
+Temporal queue keep their original `drake` names so no data had to move. It follows the reference architecture in
 [`ARCHITECTURE.md`](./ARCHITECTURE.md), with three platform choices:
 
 | Concern            | Choice                                                                          |
@@ -13,8 +16,8 @@ Drake is an always-on, proactive agent system. It follows the reference architec
 ## 1. Repository layout
 
 ```
-drake/
-├─ packages/core        @drake/core: runtime-agnostic harness (no Cloudflare/Node APIs)
+shipwith/   (repo HUSAM-07/drake)
+├─ packages/core        @shipwith/core: runtime-agnostic harness (no Cloudflare/Node APIs)
 │   ├─ types.ts           shared domain + wire types
 │   ├─ llm/openrouter.ts  OpenRouter client (tools, prompt caching, usage/cost)
 │   ├─ harness/           turn loop, run plan, tool registry, tool search, sub-agents
@@ -35,7 +38,7 @@ drake/
 │   └─ db/schema.sql      D1 schema
 ├─ apps/temporal        Temporal worker + HTTP bridge (Node), Dockerfile for CF Containers
 ├─ apps/web             React 19 + Vite + Tailwind 4: landing page + app UI
-└─ apps/cli             `drake` CLI (Ink / React for terminals), published as an npm bin
+└─ apps/cli             `shipwith` CLI (Ink / React for terminals), published on npm as `shipwith`
 ```
 
 ## 2. Domain model
@@ -154,7 +157,7 @@ returns `{"verdict":"allow|ask|deny","reason"}`. The checks run in this order:
 The prompt is assembled in a fixed, cache-friendly order:
 
 ```
-[system]  identity + Drake operating rules + bot role       ← stable, cache breakpoint 1
+[system]  identity + shipwith operating rules + bot role       ← stable, cache breakpoint 1
           core memory (≤ 2k tokens)
           skill index (name: description)                    ← changes rarely
 [tools]   core tools + already-loaded deferred tools (sorted, append-only per run)
@@ -207,7 +210,7 @@ The prompt is assembled in a fixed, cache-friendly order:
 
 > Implementation note: the design first assumed the `@cloudflare/sandbox` SDK. Its 1.0
 > release turned out to be a file layer over the native Containers API that needs a
-> shim binary in the image, so Drake uses the native Containers API directly. That
+> shim binary in the image, so shipwith uses the native Containers API directly. That
 > gives exec plus snapshot-based sleep and wake without any extra moving parts.
 
 ## 8. Surfaces & protocol
@@ -250,7 +253,7 @@ back as `callback_query`.
 `X-Slack-Signature` (v0 HMAC-SHA256, 5-minute timestamp window) and answers
 `url_verification`. It handles `app_mention` and `message.im` events, plus interactive
 approval buttons. Replies go to the same thread with `chat.postMessage`. A channel can
-be bound to a bot by mentioning `@drake use <bot>`.
+be bound to a bot by mentioning `@shipwith use <bot>`.
 
 **Delivery** (`connectors/delivery.ts`). A reply goes back to the surface the wake came
 from. A proactive `send_to_user` goes to the web app (always) and to every linked
@@ -276,7 +279,7 @@ Both engines run the same `runPlan`, so their behaviour is identical.
 - Every BotAgent RPC checks that the bot belongs to the caller's account. The Worker
   resolves this from D1 before it builds the stub.
 - Connector secrets are stored in D1 and encrypted with AES-GCM using `ENCRYPTION_KEY`.
-- Internal step endpoint: `X-Drake-Internal: <INTERNAL_SECRET>`, compared in constant
+- Internal step endpoint: `X-Shipwith-Internal: <INTERNAL_SECRET>` (the old `X-Drake-Internal` is still accepted), compared in constant
   time.
 - Auto Review plus approvals guard sensitive tools. Bots in one account share a computer
   on purpose; the account is the isolation boundary.
@@ -297,7 +300,7 @@ Both engines run the same `runPlan`, so their behaviour is identical.
 
 ## 12. Testing strategy
 
-- `@drake/core` unit tests (vitest) cover cron, router, context assembly and
+- `@shipwith/core` unit tests (vitest) cover cron, router, context assembly and
   compaction, review rules, and the plan loop driven by a scripted fake model.
 - Server end-to-end: `wrangler dev` (local Workers runtime with DOs, Workflows and D1)
   pointed at a local fake OpenRouter (`scripts/fake-openrouter.mjs`, a test fixture
