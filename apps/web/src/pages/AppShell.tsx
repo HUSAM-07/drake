@@ -77,8 +77,8 @@ export function AppShell() {
       setToken(null);
       navigate("/login", { replace: true });
     };
-    window.addEventListener("drake:unauthorized", onUnauthorized);
-    return () => window.removeEventListener("drake:unauthorized", onUnauthorized);
+    window.addEventListener("shipwith:unauthorized", onUnauthorized);
+    return () => window.removeEventListener("shipwith:unauthorized", onUnauthorized);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {

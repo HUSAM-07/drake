@@ -2,7 +2,7 @@ import { Blocks, ChevronDown, Cpu, EyeOff, Hash, Inbox, LogOut, Moon, Plus, Sear
 import { motion } from "motion/react";
 import { useMemo, useState, type ReactNode } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import type { BotSummary } from "@drake/core";
+import type { BotSummary } from "@shipwith/core";
 import { useStore } from "../lib/store";
 import { morphSpring } from "../lib/liquid";
 import { Avatar, LiquidButton, Logo, timeAgo } from "./ui";
@@ -13,7 +13,7 @@ export function useTheme(): [boolean, () => void] {
     const next = dark ? "light" : "dark";
     document.documentElement.dataset.theme = next;
     try {
-      localStorage.setItem("drake.theme", next);
+      localStorage.setItem("shipwith.theme", next);
     } catch {
       // ignore
     }
@@ -124,7 +124,7 @@ export function Sidebar({ onNew, onNewGroup, onSearch, onLogout, onNavigate }: {
     <aside className="glass flex h-full w-full flex-col overflow-hidden rounded-[var(--radius-2xl)]">
       <div className="relative flex items-center gap-2.5 px-4 pt-4 pb-3">
         <Logo size={30} />
-        <span className="text-[19px] font-bold tracking-[-0.03em]">Drake</span>
+        <span className="text-[19px] font-bold tracking-[-0.03em]">shipwith</span>
         <span className={`ml-1 h-2 w-2 rounded-full ${connected ? "bg-[var(--text)] shadow-[0_0_8px_var(--text)]" : "bg-faint"}`} title={connected ? "Live" : "Reconnecting…"} />
         <LiquidButton className="btn-glass btn-icon ml-auto h-8 w-8" onClick={onNew} aria-label="New bot" title="New bot">
           <Plus size={18} strokeWidth={2.2} />

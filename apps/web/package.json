@@ -1,5 +1,5 @@
 {
-  "name": "@drake/web",
+  "name": "@shipwith/web",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,7 +11,7 @@
     "test": "echo 'web is covered by scripts/screenshots.mjs'"
   },
   "dependencies": {
-    "@drake/core": "workspace:*",
+    "@shipwith/core": "workspace:*",
     "lucide-react": "1.58.0",
     "marked": "18.1.1",
     "motion": "14.3.0",

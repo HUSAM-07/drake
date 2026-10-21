@@ -56,7 +56,7 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
                 <Logo size={72} />
               </motion.span>
             </Link>
-            <h1 className="mt-6 text-[28px] leading-[34px] font-semibold tracking-[-0.045em]">{mode === "signup" ? "Hire your first bot" : "Sign in to Drake"}</h1>
+            <h1 className="mt-6 text-[28px] leading-[34px] font-semibold tracking-[-0.045em]">{mode === "signup" ? "Hire your first bot" : "Sign in to shipwith"}</h1>
             <p className="mt-2 text-[15px] text-muted">{mode === "signup" ? "It gets its own computer, memory and schedule." : "Your bots kept working while you were away."}</p>
           </div>
           <form onSubmit={submit} className="relative mt-8">
@@ -77,7 +77,7 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
             </LiquidButton>
           </form>
           <p className="relative mt-6 text-center text-[15px] text-muted">
-            {mode === "signup" ? "Already have an account? " : "New to Drake? "}
+            {mode === "signup" ? "Already have an account? " : "New to shipwith? "}
             <Link className="font-medium text-text underline decoration-[var(--faint)] underline-offset-4 hover:decoration-[var(--text)]" to={mode === "signup" ? `/login${location.search}` : `/signup${location.search}`}>
               {mode === "signup" ? "Sign in" : "Create one"}
             </Link>
@@ -85,7 +85,7 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
         </div>
         <div className="mt-6 flex items-center justify-center gap-2 text-[13px] text-text-2">
           <span className="flex -space-x-2">
-            {["🐉", "🦉", "🦖"].map((e) => (
+            {["⛵", "🦉", "🦖"].map((e) => (
               <span key={e} className="rounded-full ring-2 ring-[var(--bg)]"><Avatar emoji={e} size={24} /></span>
             ))}
           </span>

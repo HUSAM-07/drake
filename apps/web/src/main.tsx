@@ -8,11 +8,11 @@ import { AuthPage } from "./pages/Auth";
 import { Landing } from "./pages/Landing";
 import { PrivacyPage, TermsPage } from "./pages/Legal";
 
-// Drake is black by default; light is an explicit opt-in from the sidebar toggle.
+// shipwith is black by default; light is an explicit opt-in from the sidebar toggle.
 function applyTheme() {
   let pref: string | null = null;
   try {
-    pref = localStorage.getItem("drake.theme");
+    pref = localStorage.getItem("shipwith.theme") ?? localStorage.getItem("drake.theme");
   } catch {
     // storage unavailable
   }

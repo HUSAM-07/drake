@@ -1,6 +1,6 @@
 // OpenRouter OAuth (PKCE): the browser keeps the verifier, OpenRouter sends back a code,
 // and the server trades code + verifier for a key, so the key itself never reaches this page.
-const VERIFIER = "drake:openrouter-verifier";
+const VERIFIER = "shipwith:openrouter-verifier";
 
 function b64url(bytes: ArrayBuffer | Uint8Array): string {
   return btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -16,7 +16,7 @@ export async function startOpenRouterConnect(authUrl: string): Promise<void> {
   url.searchParams.set("callback_url", openRouterCallbackUrl());
   url.searchParams.set("code_challenge", challenge);
   url.searchParams.set("code_challenge_method", "S256");
-  url.searchParams.set("key_label", "Drake");
+  url.searchParams.set("key_label", "shipwith");
   location.assign(url.toString());
 }
 

@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { Button as AriaButton, Dialog, Modal as AriaModal, ModalOverlay, Switch as AriaSwitch } from "react-aria-components";
-import type { BotStatus } from "@drake/core";
+import type { BotStatus } from "@shipwith/core";
 import { installSpecular, morphSpring, useElastic } from "../lib/liquid";
 import { useStore } from "../lib/store";
 
@@ -34,7 +34,7 @@ marked.use({
 
 export function Markdown({ text, className = "" }: { text: string; className?: string }) {
   const html = useMemo(() => marked.parse(text, { async: false }) as string, [text]);
-  return <div className={`prose-drake ${className}`} dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div className={`prose-shipwith ${className}`} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 // ---------------------------------------------------------------- avatar & status
@@ -253,7 +253,7 @@ export function Empty({ icon, title, children }: { icon: ReactNode; title: strin
   );
 }
 
-/** Drake app icon: a monochrome squircle with a glass highlight (inverts with the theme). */
+/** shipwith app icon: a lowercase "s" on a monochrome squircle with a glass highlight (inverts with the theme). */
 export function Logo({ size = 26 }: { size?: number }) {
   const gid = useId().replace(/:/g, "");
   return (
@@ -266,7 +266,7 @@ export function Logo({ size = 26 }: { size?: number }) {
       </defs>
       <path d="M32 0c19.6 0 25.6 1.6 28.8 4.8C64 8 64 14 64 32s0 24-3.2 27.2C57.6 62.4 51.6 64 32 64S6.4 62.4 3.2 59.2C0 56 0 50 0 32S0 8 3.2 4.8C6.4 1.6 12.4 0 32 0Z" fill="var(--text)" />
       <path d="M32 0c19.6 0 25.6 1.6 28.8 4.8C64 8 64 14 64 32H0C0 14 0 8 3.2 4.8 6.4 1.6 12.4 0 32 0Z" fill={`url(#${gid}h)`} />
-      <path d="M19 46V18h13c9.6 0 15.6 5.6 15.6 14S41.6 46 32 46H19Zm7-6.1h5.9c5.2 0 8.6-3 8.6-7.9s-3.4-7.9-8.6-7.9H26v15.8Z" fill="var(--bg)" />
+      <path d="M42 23.5C40 19.6 36.4 18 32 18c-6 0-10 3-10 7.5 0 4.6 4 6.1 10 7.1s10 2.6 10 7.3c0 4.6-4 7.6-10 7.6-5 0-8.8-1.7-11-5.7" fill="none" stroke="var(--bg)" strokeWidth={7} strokeLinecap="round" />
     </svg>
   );
 }
@@ -290,7 +290,7 @@ export function GlassDefs() {
   )}`;
   return (
     <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden>
-      <filter id="drake-lens" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
+      <filter id="shipwith-lens" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
         <feImage href={map} x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="map" />
         <feDisplacementMap in="SourceGraphic" in2="map" scale="38" xChannelSelector="R" yChannelSelector="G" />
       </filter>

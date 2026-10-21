@@ -1,12 +1,21 @@
-// Thin REST client for the Drake app server.
-import type { Approval, Attachment, BotSummary, Group, MemoryItem, Routine, RunRecord, Skill, TranscriptEntry } from "@drake/core";
+// Thin REST client for the shipwith app server.
+import type { Approval, Attachment, BotSummary, Group, MemoryItem, Routine, RunRecord, Skill, TranscriptEntry } from "@shipwith/core";
 import type { PreparedImage } from "./images";
 
-const TOKEN_KEY = "drake.token";
+const TOKEN_KEY = "shipwith.token";
+/** Where the token lived before the rename; read once and moved. */
+const LEGACY_TOKEN_KEY = "drake.token";
 
 export function getToken(): string | null {
   try {
-    return localStorage.getItem(TOKEN_KEY);
+    const token = localStorage.getItem(TOKEN_KEY);
+    if (token) return token;
+    const legacy = localStorage.getItem(LEGACY_TOKEN_KEY);
+    if (legacy) {
+      localStorage.setItem(TOKEN_KEY, legacy);
+      localStorage.removeItem(LEGACY_TOKEN_KEY);
+    }
+    return legacy;
   } catch {
     return null;
   }
@@ -40,7 +49,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   const text = await res.text();
   const json = text ? JSON.parse(text) : null;
   if (!res.ok) {
-    if (res.status === 401 && path !== "/api/auth/login") window.dispatchEvent(new Event("drake:unauthorized"));
+    if (res.status === 401 && path !== "/api/auth/login") window.dispatchEvent(new Event("shipwith:unauthorized"));
     throw new ApiError(res.status, json?.error ?? "error", json?.detail);
   }
   return json as T;

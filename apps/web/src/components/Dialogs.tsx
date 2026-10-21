@@ -2,7 +2,7 @@ import { Blocks, Check, Cpu, Hash, Inbox, Plus, Search, Settings, Sparkles } fro
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { BOT_EMOJIS } from "@drake/core";
+import { BOT_EMOJIS } from "@shipwith/core";
 import { api } from "../lib/api";
 import { actions, toast, useStore } from "../lib/store";
 import { materialize, morphSpring } from "../lib/liquid";
@@ -192,7 +192,7 @@ export function CommandPalette({ open, onClose, onNewBot }: { open: boolean; onC
               <input
                 autoFocus
                 className="relative h-[60px] flex-1 bg-transparent text-[22px] font-normal tracking-[-0.02em] outline-none placeholder:text-faint focus-visible:outline-none"
-                placeholder="Drake Search"
+                placeholder="shipwith Search"
                 value={q}
                 onChange={(e) => {
                   setQ(e.target.value);

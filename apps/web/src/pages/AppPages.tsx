@@ -1,7 +1,7 @@
 import { ArrowLeft, Check, Copy, File, Folder, Hash, Inbox, KeyRound, Mail, MessageCircle, Moon, Plus, RefreshCw, Send, Sparkles, Terminal, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import type { MemoryItem, Skill } from "@drake/core";
+import type { MemoryItem, Skill } from "@shipwith/core";
 import { ApprovalCard, Composer } from "../components/Chat";
 import { Avatar, clock, Empty, Field, Markdown, SlackIcon, Thinking } from "../components/ui";
 import { api, type ConnectorInfo, type GoogleStatus, type OpenRouterStatus } from "../lib/api";
@@ -465,7 +465,7 @@ function GoogleCard() {
           <button className="btn btn-primary h-10 w-full" disabled={busy} onClick={async () => { setBusy(true); try { location.assign((await api.startGoogle()).url); } catch (e) { toast((e as Error).message, "err"); setBusy(false); } }}>
             Connect Google
           </button>
-          <p className="text-[12px] text-muted">Drake only sees Drive files it creates or you open with it. See the <a className="underline" href="/privacy">privacy policy</a>.</p>
+          <p className="text-[12px] text-muted">shipwith only sees Drive files it creates or you open with it. See the <a className="underline" href="/privacy">privacy policy</a>.</p>
         </>
       )}
     </section>
@@ -552,7 +552,7 @@ export function ConnectPage() {
                 <ol className="list-decimal space-y-1 pl-5 text-[13px] text-text-2">
                   <li>Message <span className="font-mono">@BotFather</span> on Telegram and send <span className="font-mono">/newbot</span>.</li>
                   <li>Paste the token it gives you below.</li>
-                  <li>Open the link Drake gives you to link your chat.</li>
+                  <li>Open the link shipwith gives you to link your chat.</li>
                 </ol>
                 <div className="flex gap-2">
                   <input className="input font-mono text-[12.5px]" placeholder="123456789:AA…" value={tgToken} onChange={(e) => setTgToken(e.target.value)} />
@@ -602,7 +602,7 @@ export function ConnectPage() {
             ) : (
               <>
                 <Links info={info.slack} kind="slack" onChange={load} />
-                <p className="text-[12px] text-muted">In a channel: <span className="font-mono">@drake use &lt;handle&gt;</span> binds a bot to that channel.</p>
+                <p className="text-[12px] text-muted">In a channel: <span className="font-mono">@shipwith use &lt;handle&gt;</span> binds a bot to that channel.</p>
                 <button className="btn btn-ghost h-8 text-[12.5px] text-err" onClick={() => run("sldel", () => api.removeConnector("slack") as Promise<any>)}>Disconnect Slack</button>
               </>
             )}
@@ -613,10 +613,10 @@ export function ConnectPage() {
               <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.3)]"><Terminal size={20} strokeWidth={2.3} /></span>
               <div>
                 <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Terminal</h2>
-                <p className="text-[12.5px] text-muted">The Drake CLI: an interactive TUI plus scriptable commands.</p>
+                <p className="text-[12.5px] text-muted">The shipwith CLI: an interactive TUI plus scriptable commands.</p>
               </div>
             </div>
-            <pre className="rounded-[14px] bg-surface-2 p-3 font-mono text-[12.5px]">{`npm i -g drake-cli\ndrake login${location.origin === "https://drake.ihusam.tech" ? "" : ` --server ${location.origin}`}\ndrake            # interactive\ndrake send primary "what's on today?"`}</pre>
+            <pre className="rounded-[14px] bg-surface-2 p-3 font-mono text-[12.5px]">{`npm i -g shipwith\nshipwith login${location.origin === "https://app.shipwith.si" ? "" : ` --server ${location.origin}`}\nshipwith         # interactive\nshipwith send primary "what's on today?"`}</pre>
           </section>
         </div>
       </Page>
@@ -678,7 +678,7 @@ export function CliApprovePage() {
     <div className="flex h-full flex-1 items-center justify-center p-6">
       <div className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] w-full max-w-sm p-6 text-center">
         <Terminal className="mx-auto text-accent" />
-        <h1 className="mt-3 text-lg font-semibold">Sign in the Drake CLI</h1>
+        <h1 className="mt-3 text-lg font-semibold">Sign in the shipwith CLI</h1>
         {done ? (
           <p className="mt-2 text-sm text-muted">Done. Your terminal is signed in as {me?.email}. You can close this tab.</p>
         ) : (

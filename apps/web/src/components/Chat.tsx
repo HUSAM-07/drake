@@ -25,7 +25,7 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import type { Approval, Attachment, BotSummary, ToolCall } from "@drake/core";
+import type { Approval, Attachment, BotSummary, ToolCall } from "@shipwith/core";
 import type { Entry } from "../lib/api";
 import { api } from "../lib/api";
 import { ACCEPTED_IMAGES, prepareImage } from "../lib/images";
@@ -438,15 +438,21 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
           </AnimatePresence>
         </div>
       </div>
-      {needsKey && (
-        <div className="mx-auto w-full max-w-[780px] px-4">
-          <Link to="/app/connect" className="flex items-center justify-between gap-3 rounded-[16px] bg-surface px-4 py-2.5 text-[13px] shadow-[0_0_0_0.5px_var(--line)] hover:bg-surface-2">
-            <span>Connect your OpenRouter key so {bot.name} can reply.</span>
-            <span className="font-medium">Connect →</span>
-          </Link>
-        </div>
-      )}
-      <Composer key={bot.id} allowImages placeholder={`Message ${bot.name}`} onSend={(t, attachments) => actions.send(bot.id, t, attachments)} hint={working ? "Working — new messages join the current run" : undefined} />
+      <Composer
+        key={bot.id}
+        allowImages
+        placeholder={`Message ${bot.name}`}
+        onSend={(t, attachments) => actions.send(bot.id, t, attachments)}
+        hint={working ? "Working — new messages join the current run" : undefined}
+        notice={
+          needsKey && (
+            <Link to="/app/connect" className="glass flex items-center justify-between gap-3 rounded-[18px] px-4 py-2.5 text-[13px] hover:text-text">
+              <span className="text-text-2">Connect your OpenRouter key so {bot.name} can reply.</span>
+              <span className="shrink-0 font-medium">Connect →</span>
+            </Link>
+          )
+        }
+      />
     </div>
   );
 }
@@ -467,7 +473,20 @@ function AttachmentGrid({ attachments }: { attachments: Attachment[] }) {
   );
 }
 
-export function Composer({ placeholder, onSend, hint, allowImages = false }: { placeholder: string; onSend: (text: string, attachments: Attachment[]) => void; hint?: string; allowImages?: boolean }) {
+export function Composer({
+  placeholder,
+  onSend,
+  hint,
+  notice,
+  allowImages = false,
+}: {
+  placeholder: string;
+  onSend: (text: string, attachments: Attachment[]) => void;
+  hint?: string;
+  /** Shown above the input, inside the floating composer (e.g. "connect your key"). */
+  notice?: ReactNode;
+  allowImages?: boolean;
+}) {
   const [text, setText] = useState("");
   const [pending, setPending] = useState<Pending[]>([]);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -522,6 +541,7 @@ export function Composer({ placeholder, onSend, hint, allowImages = false }: { p
             </motion.div>
           )}
         </AnimatePresence>
+        {notice && <div className="mb-2">{notice}</div>}
         <div
           className={`glass lens rounded-[28px] p-1.5 ${allowImages ? "pl-1.5" : "pl-5"}`}
           onDragOver={allowImages ? (e) => e.preventDefault() : undefined}

@@ -1,7 +1,7 @@
 import { Copy, Pin, Play, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { describeCron, isValidCron, type BotSummary, type MemoryItem, type Routine, type RunRecord } from "@drake/core";
+import { describeCron, isValidCron, type BotSummary, type MemoryItem, type Routine, type RunRecord } from "@shipwith/core";
 import { api } from "../lib/api";
 import { actions, toast, useStore } from "../lib/store";
 import { Avatar, Field, Segmented, timeAgo, Toggle } from "./ui";

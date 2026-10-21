@@ -1,6 +1,6 @@
 // App state: a tiny external store fed by REST loads and the realtime socket.
 import { useRef, useSyncExternalStore } from "react";
-import type { Approval, Attachment, BotSummary, Group, MemoryItem, RunRecord, ServerEvent } from "@drake/core";
+import type { Approval, Attachment, BotSummary, Group, MemoryItem, RunRecord, ServerEvent } from "@shipwith/core";
 import { api, getToken, type Entry, type Me } from "./api";
 
 export interface Activity {
