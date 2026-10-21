@@ -9,8 +9,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
-# uid 1000 matches the old "drake" user, so /workspace restored from older backups keeps its owner.
-RUN useradd -m -u 1000 -s /bin/bash shipwith && mkdir -p /workspace && chown shipwith:shipwith /workspace
+# uid 1001 is what the old "drake" user got (ubuntu:24.04 already has "ubuntu" at 1000), so
+# /workspace restored from older backups keeps its owner.
+RUN useradd -m -u 1001 -s /bin/bash shipwith && mkdir -p /workspace && chown shipwith:shipwith /workspace
 WORKDIR /workspace
 # Keep the container alive; all work arrives through exec.
 CMD ["sleep", "infinity"]
