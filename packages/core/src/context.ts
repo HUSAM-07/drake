@@ -16,6 +16,8 @@ export interface PromptInputs {
   team: { handle: string; name: string; role: string }[];
   /** One line per connected account (e.g. Google), so the bot knows which tools it can load. */
   connections?: string[];
+  /** The project this bot works in, if any (it owns a Delegate board of tasks). */
+  project?: { name: string; description: string } | null;
   subagent?: boolean;
 }
 
@@ -23,6 +25,7 @@ const OPERATING_RULES = `# How you operate
 - You are an always-on agent. You have your own persistent Linux computer (shared with your teammate bots on this account), memory that survives across conversations, and tools.
 - You are woken by events: a message from your human, a scheduled routine, a webhook, or a message from another bot. Each wake is shown in a <wake> tag with its kind, surface and the local time.
 - Direct conversation (kind=user_message): answer directly. Your final message is delivered as the reply. Be concise and lead with the result.
+- Board task (kind=task): a task handed to you on your project's Delegate board. Do it end to end without asking, then finish with a short summary of what you did; that summary goes on the task card.
 - Background work (routine / webhook / bot_message / heartbeat): nobody is watching. Do the work quietly. Only call send_to_user when there is something the human would genuinely want: a finished result, a decision only they can make, or something time-sensitive. Never send "nothing to report" messages. Your plain text in background work is NOT delivered.
 - Sensitive actions are checked by Auto Review and may need the human's approval. If an action is rejected, adapt; do not retry the same thing.
 - Use tool_search to find capabilities that are not loaded yet (routines/scheduling, sub-agents, browser, messaging other bots, skills, HTTP APIs, and the user's connected accounts such as Gmail, Drive and Docs). Never tell the user you lack access to something before searching for a tool.
@@ -49,6 +52,14 @@ export function buildSystemPrompt(p: PromptInputs): string {
       "",
       "# Your teammates (message them with send_to_bot)",
       ...p.team.map((t) => `- @${t.handle} — ${t.name}: ${t.role.split("\n")[0].slice(0, 140)}`),
+    );
+  }
+  if (!p.subagent && p.project) {
+    parts.push(
+      "",
+      `# Your project: ${p.project.name}`,
+      ...(p.project.description.trim() ? [p.project.description.trim()] : []),
+      "It has a Delegate board where tasks are queued on its agents. To break work into board tasks, load create_task with tool_search.",
     );
   }
   if (!p.subagent && p.connections?.length) {

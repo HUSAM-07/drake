@@ -117,6 +117,19 @@
 
   --wall-glow: rgb(255 255 255 / 0.07);
   --wall-grid: rgb(255 255 255 / 0.045);
+
+  /* Delegate board: the one place colour carries meaning (running = blue, free = green). */
+  --bd-panel: #141416;
+  --bd-col: #1b1b1e;
+  --bd-card: #232327;
+  --bd-line: rgb(255 255 255 / 0.07);
+  --bd-pill: rgb(255 255 255 / 0.08);
+  --bd-blue: #7fa8ff;
+  --bd-blue-bg: rgb(76 128 255 / 0.18);
+  --bd-blue-line: rgb(127 168 255 / 0.45);
+  --bd-green: #7ad69a;
+  --bd-green-bg: rgb(52 199 89 / 0.14);
+  --bd-switch: #4f7cf7;
   color-scheme: dark;
 }
 
@@ -179,6 +192,18 @@
 
   --wall-glow: rgb(0 0 0 / 0.05);
   --wall-grid: rgb(0 0 0 / 0.05);
+
+  --bd-panel: #ffffff;
+  --bd-col: #f4f4f5;
+  --bd-card: #ffffff;
+  --bd-line: rgb(0 0 0 / 0.08);
+  --bd-pill: #ececee;
+  --bd-blue: #2563eb;
+  --bd-blue-bg: #e8f0fe;
+  --bd-blue-line: rgb(37 99 235 / 0.28);
+  --bd-green: #2f8a4a;
+  --bd-green-bg: #e3f5e8;
+  --bd-switch: #3b72f0;
   color-scheme: light;
 }
 
@@ -865,4 +890,14 @@
   .cursor-blink {
     animation: none;
   }
+}
+
+/* Delegate board: running-task spinner */
+@keyframes bd-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.bd-spin {
+  animation: bd-spin 0.9s linear infinite;
 }

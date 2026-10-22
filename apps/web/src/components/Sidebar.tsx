@@ -1,9 +1,10 @@
-import { Blocks, ChevronDown, Cpu, EyeOff, Hash, Inbox, LogOut, Moon, Plus, Search, Settings, Sparkles, Sun, Users } from "lucide-react";
+import { Blocks, ChevronDown, ChevronRight, Cpu, EyeOff, Hash, Inbox, LogOut, Moon, Plus, Search, Settings, Sparkles, Sun, Users } from "lucide-react";
 import { motion } from "motion/react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type DragEvent, type ReactNode } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import type { BotSummary } from "@shipwith/core";
-import { useStore } from "../lib/store";
+import type { BotSummary, Project } from "@shipwith/core";
+import { api } from "../lib/api";
+import { actions, toast, useStore } from "../lib/store";
 import { morphSpring } from "../lib/liquid";
 import { Avatar, LiquidButton, Logo, timeAgo } from "./ui";
 
@@ -35,6 +36,102 @@ function Selection({ active }: { active: boolean }) {
   ) : null;
 }
 
+/** Agents drag onto a project row (or the Bots label) to move there. */
+const BOT_MIME = "application/x-shipwith-bot";
+
+async function moveBot(e: DragEvent, projectId: string | null) {
+  const id = e.dataTransfer.getData(BOT_MIME);
+  if (!id) return;
+  e.preventDefault();
+  try {
+    actions.upsertBot(await api.updateBot(id, { projectId }));
+  } catch (err) {
+    toast((err as Error).message, "err");
+  }
+}
+
+function useDropZone(projectId: string | null) {
+  const [over, setOver] = useState(false);
+  return {
+    over,
+    props: {
+      onDragOver: (e: DragEvent) => {
+        if (!e.dataTransfer.types.includes(BOT_MIME)) return;
+        e.preventDefault();
+        setOver(true);
+      },
+      onDragLeave: () => setOver(false),
+      onDrop: (e: DragEvent) => {
+        setOver(false);
+        moveBot(e, projectId);
+      },
+    },
+  };
+}
+
+function readCollapsed(): string[] {
+  try {
+    return JSON.parse(localStorage.getItem("shipwith.collapsedProjects") ?? "[]");
+  } catch {
+    return [];
+  }
+}
+
+function ProjectGroup({ project, bots, onNavigate }: { project: Project; bots: BotSummary[]; onNavigate?: () => void }) {
+  const [open, setOpen] = useState(() => !readCollapsed().includes(project.id));
+  const drop = useDropZone(project.id);
+  const working = bots.filter((b) => b.status === "working").length;
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    try {
+      const rest = readCollapsed().filter((id) => id !== project.id);
+      localStorage.setItem("shipwith.collapsedProjects", JSON.stringify(next ? rest : [...rest, project.id]));
+    } catch {
+      // storage unavailable
+    }
+  };
+  return (
+    <div {...drop.props} className={`rounded-[16px] transition-shadow ${drop.over ? "shadow-[0_0_0_1.5px_var(--text)]" : ""}`}>
+      <NavLink to={`/app/project/${project.id}`} onClick={onNavigate} className={({ isActive }) => rowClass(isActive)}>
+        {({ isActive }) => (
+          <>
+            <Selection active={isActive} />
+            <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[11px] bg-surface-2 text-[17px] shadow-[inset_0_0_0_1px_var(--line)]">{project.emoji}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[15px] font-medium tracking-[-0.02em]">{project.name}</span>
+              <span className="block truncate text-[13px] text-muted">
+                {bots.length === 0 ? "No agents yet" : working ? `${working} working · ${bots.length} agent${bots.length > 1 ? "s" : ""}` : `${bots.length} agent${bots.length > 1 ? "s" : ""}`}
+              </span>
+            </span>
+            {bots.length > 0 && (
+              <button
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted hover:bg-surface-3 hover:text-text"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  toggle();
+                }}
+                aria-label={open ? `Collapse ${project.name}` : `Expand ${project.name}`}
+                aria-expanded={open}
+              >
+                <ChevronRight size={15} className={`transition-transform duration-200 ${open ? "rotate-90" : ""}`} />
+              </button>
+            )}
+          </>
+        )}
+      </NavLink>
+      {open && bots.length > 0 && (
+        <div className="ml-[18px] border-l border-line pl-1.5">
+          {bots.map((b) => (
+            <BotRow key={b.id} bot={b} onNavigate={onNavigate} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function BotRow({ bot, onNavigate }: { bot: BotSummary; onNavigate?: () => void }) {
   const activity = useStore((s) => s.activity[bot.id]);
   const sub =
@@ -46,7 +143,16 @@ function BotRow({ bot, onNavigate }: { bot: BotSummary; onNavigate?: () => void 
         ? "Waiting for you"
         : bot.lastMessage?.text?.replace(/\s+/g, " ") || `@${bot.handle}`;
   return (
-    <NavLink to={`/app/bot/${bot.id}`} onClick={onNavigate} className={({ isActive }) => rowClass(isActive)}>
+    <NavLink
+      to={`/app/bot/${bot.id}`}
+      onClick={onNavigate}
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData(BOT_MIME, bot.id);
+        e.dataTransfer.effectAllowed = "move";
+      }}
+      className={({ isActive }) => rowClass(isActive)}
+    >
       {({ isActive }) => (
         <>
       <Selection active={isActive} />
@@ -82,8 +188,10 @@ function SectionLabel({ children, action }: { children: ReactNode; action?: Reac
   );
 }
 
-export function Sidebar({ onNew, onNewGroup, onSearch, onLogout, onNavigate }: { onNew: () => void; onNewGroup: () => void; onSearch: () => void; onLogout: () => void; onNavigate?: () => void }) {
+export function Sidebar({ onNew, onNewGroup, onNewProject, onSearch, onLogout, onNavigate }: { onNew: () => void; onNewGroup: () => void; onNewProject: () => void; onSearch: () => void; onLogout: () => void; onNavigate?: () => void }) {
   const bots = useStore((s) => s.bots);
+  const projects = useStore((s) => s.projects);
+  const looseDrop = useDropZone(null);
   const groups = useStore((s) => s.groups);
   const approvals = useStore((s) => s.approvals.length);
   const me = useStore((s) => s.me);
@@ -92,18 +200,19 @@ export function Sidebar({ onNew, onNewGroup, onSearch, onLogout, onNavigate }: {
   const [dark, toggleTheme] = useTheme();
   const navigate = useNavigate();
 
-  const { pinned, sections, unsectioned, hidden } = useMemo(() => {
+  const { pinned, byProject, loose, hidden } = useMemo(() => {
     const list = Object.values(bots).sort((a, b) => (b.lastMessage?.at ?? b.createdAt) - (a.lastMessage?.at ?? a.createdAt));
     const visible = list.filter((b) => !b.hidden);
-    const secs = new Map<string, BotSummary[]>();
-    for (const b of visible.filter((b) => !b.pinned && b.section)) secs.set(b.section!, [...(secs.get(b.section!) ?? []), b]);
+    const known = new Set(projects.map((p) => p.id));
+    const groups = new Map<string, BotSummary[]>(projects.map((p) => [p.id, []]));
+    for (const b of visible) if (!b.pinned && b.projectId && known.has(b.projectId)) groups.get(b.projectId)!.push(b);
     return {
       pinned: visible.filter((b) => b.pinned),
-      sections: [...secs.entries()].sort((a, b) => a[0].localeCompare(b[0])),
-      unsectioned: visible.filter((b) => !b.pinned && !b.section),
+      byProject: groups,
+      loose: visible.filter((b) => !b.pinned && !(b.projectId && known.has(b.projectId))),
       hidden: list.filter((b) => b.hidden),
     };
-  }, [bots]);
+  }, [bots, projects]);
 
   const nav = (to: string, icon: ReactNode, label: string, badge?: number) => (
     <NavLink to={to} onClick={onNavigate} className={({ isActive }) => `${rowClass(isActive)} px-2.5 py-2 text-[15px] font-medium tracking-[-0.02em]`}>
@@ -150,17 +259,22 @@ export function Sidebar({ onNew, onNewGroup, onSearch, onLogout, onNavigate }: {
             ))}
           </>
         )}
-        <SectionLabel action={<button className="text-muted transition-colors hover:text-text" onClick={onNew} aria-label="New bot"><Plus size={16} strokeWidth={2.4} /></button>}>Bots</SectionLabel>
-        {unsectioned.map((b) => (
-          <BotRow key={b.id} bot={b} onNavigate={onNavigate} />
-        ))}
-        {sections.map(([name, list]) => (
-          <div key={name}>
-            <SectionLabel>{name}</SectionLabel>
-            {list.map((b) => (
-              <BotRow key={b.id} bot={b} onNavigate={onNavigate} />
-            ))}
-          </div>
+        <div {...looseDrop.props} className={`rounded-[16px] transition-shadow ${looseDrop.over ? "shadow-[0_0_0_1.5px_var(--text)]" : ""}`}>
+          <SectionLabel action={<button className="text-muted transition-colors hover:text-text" onClick={onNew} aria-label="New bot"><Plus size={16} strokeWidth={2.4} /></button>}>Bots</SectionLabel>
+          {loose.map((b) => (
+            <BotRow key={b.id} bot={b} onNavigate={onNavigate} />
+          ))}
+        </div>
+
+        <SectionLabel action={<button className="text-muted transition-colors hover:text-text" onClick={onNewProject} aria-label="New project"><Plus size={16} strokeWidth={2.4} /></button>}>Projects</SectionLabel>
+        {projects.length === 0 && (
+          <button onClick={onNewProject} className={`${rowClass(false)} w-full text-left text-[14px] text-muted`}>
+            <span className="flex h-[34px] w-[34px] items-center justify-center rounded-[11px] border border-dashed border-line-2"><Plus size={16} /></span>
+            Group agents with a task board
+          </button>
+        )}
+        {projects.map((p) => (
+          <ProjectGroup key={p.id} project={p} bots={byProject.get(p.id) ?? []} onNavigate={onNavigate} />
         ))}
 
         <SectionLabel action={<button className="text-muted transition-colors hover:text-text" onClick={onNewGroup} aria-label="New group"><Plus size={16} strokeWidth={2.4} /></button>}>Groups</SectionLabel>

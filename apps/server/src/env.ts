@@ -63,6 +63,7 @@ export interface BotRow {
   color: string;
   timezone: string;
   section: string | null;
+  project_id: string | null;
   pinned: number;
   hidden: number;
   heartbeat_minutes: number | null;

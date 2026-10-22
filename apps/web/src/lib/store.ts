@@ -1,7 +1,7 @@
 // App state: a tiny external store fed by REST loads and the realtime socket.
 import { useRef, useSyncExternalStore } from "react";
-import type { Approval, Attachment, BotSummary, Group, MemoryItem, RunRecord, ServerEvent } from "@shipwith/core";
-import { api, getToken, type Entry, type Me } from "./api";
+import type { Approval, Attachment, BotSummary, Group, MemoryItem, Project, RunRecord, ServerEvent, Task } from "@shipwith/core";
+import { api, getToken, type Board, type Entry, type Me, type ProjectInput } from "./api";
 
 export interface Activity {
   step: string;
@@ -18,6 +18,9 @@ export interface State {
   activity: Record<string, Activity | undefined>;
   groups: Group[];
   groupMessages: Record<string, Entry[]>;
+  projects: Project[];
+  /** Delegate boards by project id, loaded when a project page opens. */
+  boards: Record<string, Board>;
   connected: boolean;
   toasts: { id: number; text: string; tone?: "ok" | "err" }[];
   lastMemory: MemoryItem | null;
@@ -32,6 +35,8 @@ let state: State = {
   activity: {},
   groups: [],
   groupMessages: {},
+  projects: [],
+  boards: {},
   connected: false,
   toasts: [],
   lastMemory: null,
@@ -90,12 +95,163 @@ function upsertEntry(list: Entry[] | undefined, e: Entry): Entry[] | undefined {
   return [...list, e];
 }
 
+// ---------------------------------------------------------------- Delegate board
+
+const boardTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const staggerTimers = new Map<string, ReturnType<typeof setTimeout>[]>();
+
+function putBoard(board: Board) {
+  set((s) => ({
+    boards: { ...s.boards, [board.project.id]: board },
+    projects: s.projects.map((p) => (p.id === board.project.id ? board.project : p)),
+  }));
+}
+
+/**
+ * Apply a fresh board. When several tasks leave Unassigned at once (Auto mode), reveal them one
+ * at a time so each card visibly flies to its agent instead of all jumping together.
+ */
+function applyBoard(next: Board) {
+  const pid = next.project.id;
+  for (const t of staggerTimers.get(pid) ?? []) clearTimeout(t);
+  staggerTimers.delete(pid);
+  const prev = state.boards[pid];
+  const was = new Map(prev?.tasks.map((t) => [t.id, t.status]) ?? []);
+  const moved = next.tasks.filter((t) => was.get(t.id) === "unassigned" && t.status !== "unassigned");
+  if (moved.length < 2) return putBoard(next);
+  const held = new Map(prev!.tasks.map((t) => [t.id, t]));
+  const withHeld = (released: number): Board => ({
+    ...next,
+    tasks: next.tasks.map((t) => (moved.indexOf(t) >= released ? held.get(t.id)! : t)),
+  });
+  putBoard(withHeld(1));
+  staggerTimers.set(
+    pid,
+    moved.slice(1).map((_, i) => setTimeout(() => putBoard(withHeld(i + 2)), (i + 1) * 260)),
+  );
+}
+
+/** Coalesce bursts of board.updated (one assignment can publish several) into one fetch. */
+function refreshBoard(projectId: string, delay = 120) {
+  clearTimeout(boardTimers.get(projectId));
+  boardTimers.set(
+    projectId,
+    setTimeout(async () => {
+      boardTimers.delete(projectId);
+      try {
+        applyBoard(await api.board(projectId));
+      } catch {
+        // The project was deleted (or we're offline): drop it.
+        const list = await api.projects().catch(() => null);
+        if (list) set((s) => ({ projects: list, boards: Object.fromEntries(Object.entries(s.boards).filter(([id]) => list.some((p) => p.id === id))) }));
+      }
+    }, delay),
+  );
+}
+
+function patchTasks(projectId: string, fn: (tasks: Task[]) => Task[]) {
+  const b = state.boards[projectId];
+  if (b) set((s) => ({ boards: { ...s.boards, [projectId]: { ...b, tasks: fn(b.tasks) } } }));
+}
+
+/** Run a board change optimistically; on failure, say why and resync from the server. */
+async function boardChange<T>(projectId: string, optimistic: (tasks: Task[]) => Task[], call: () => Promise<T>): Promise<T | null> {
+  patchTasks(projectId, optimistic);
+  try {
+    const out = await call();
+    refreshBoard(projectId, 0);
+    return out;
+  } catch (err) {
+    toast((err as Error).message, "err");
+    refreshBoard(projectId, 0);
+    return null;
+  }
+}
+
+const nextPos = (tasks: Task[], pred: (t: Task) => boolean) => Math.max(0, ...tasks.filter(pred).map((t) => t.position)) + 1;
+
+export const board = {
+  async loadProjects() {
+    set({ projects: await api.projects() });
+  },
+  async load(projectId: string) {
+    applyBoard(await api.board(projectId));
+  },
+  async createProject(b: ProjectInput) {
+    const p = await api.createProject(b);
+    set((s) => ({ projects: [...s.projects, p] }));
+    return p;
+  },
+  async updateProject(id: string, b: ProjectInput) {
+    set((s) => ({ projects: s.projects.map((p) => (p.id === id ? { ...p, ...b } : p)) }));
+    try {
+      const p = await api.updateProject(id, b);
+      set((s) => ({ projects: s.projects.map((x) => (x.id === id ? p : x)) }));
+      refreshBoard(id, 0);
+    } catch (err) {
+      toast((err as Error).message, "err");
+      await board.loadProjects();
+    }
+  },
+  async deleteProject(id: string) {
+    await api.deleteProject(id);
+    set((s) => {
+      const { [id]: _gone, ...boards } = s.boards;
+      return { projects: s.projects.filter((p) => p.id !== id), boards, bots: Object.fromEntries(Object.entries(s.bots).map(([k, b]) => [k, b.projectId === id ? { ...b, projectId: null } : b])) };
+    });
+  },
+  async addTask(projectId: string, title: string, body = "") {
+    const tmp: Task = {
+      id: `tmp_${Date.now().toString(36)}`,
+      projectId,
+      title,
+      body,
+      services: [],
+      estimateMin: 15,
+      estimating: true,
+      status: "unassigned",
+      botId: null,
+      position: 1e9,
+      runId: null,
+      cost: null,
+      summary: null,
+      createdBy: "user",
+      createdAt: Date.now(),
+      startedAt: null,
+      finishedAt: null,
+    };
+    return boardChange(projectId, (ts) => [...ts, tmp], () => api.createTask(projectId, { title, body }));
+  },
+  assign(projectId: string, task: Task, botId: string) {
+    return boardChange(
+      projectId,
+      (ts) => ts.map((t) => (t.id === task.id ? { ...t, status: "queued", botId, position: nextPos(ts, (x) => x.botId === botId && x.status === "queued") } : t)),
+      () => api.assignTask(task.id, botId),
+    );
+  },
+  unassign(projectId: string, task: Task) {
+    return boardChange(
+      projectId,
+      (ts) => ts.map((t) => (t.id === task.id ? { ...t, status: "unassigned", botId: null, position: nextPos(ts, (x) => x.status === "unassigned") } : t)),
+      () => api.unassignTask(task.id),
+    );
+  },
+  updateTask(projectId: string, id: string, b: { title?: string; body?: string; estimateMin?: number }) {
+    return boardChange(projectId, (ts) => ts.map((t) => (t.id === id ? { ...t, ...b, estimating: b.estimateMin === undefined ? t.estimating : false } : t)), () => api.updateTask(id, b));
+  },
+  deleteTask(projectId: string, id: string) {
+    return boardChange(projectId, (ts) => ts.filter((t) => t.id !== id), () => api.deleteTask(id));
+  },
+};
+
 // ---------------------------------------------------------------- actions
 
 export const actions = {
   async boot() {
+    // Projects first: loading them turns any old sidebar sections into projects before bots are read.
+    const projects = await api.projects();
     const [me, bots, approvals, groups] = await Promise.all([api.me(), api.bots(), api.approvals(), api.groups()]);
-    set({ me, bots: Object.fromEntries(bots.map((b) => [b.id, b])), approvals, groups });
+    set({ me, bots: Object.fromEntries(bots.map((b) => [b.id, b])), approvals, groups, projects });
     connect();
   },
   async loadMessages(botId: string) {
@@ -207,6 +363,10 @@ function handle(e: ServerEvent) {
     case "group.message":
       set((s) => ({ groupMessages: s.groupMessages[e.groupId] ? { ...s.groupMessages, [e.groupId]: upsertEntry(s.groupMessages[e.groupId], e.entry)! } : s.groupMessages }));
       break;
+    case "board.updated":
+      if (state.boards[e.projectId]) refreshBoard(e.projectId);
+      else if (!state.projects.some((p) => p.id === e.projectId)) board.loadProjects().catch(() => {});
+      break;
     case "memory.written":
       set({ lastMemory: e.item });
       toast(`Memory saved · ${e.item.content.slice(0, 64)}`);
@@ -242,8 +402,9 @@ function connect() {
       connect();
       // Resync anything missed while offline.
       try {
-        const [bots, approvals] = await Promise.all([api.bots(), api.approvals()]);
-        set({ bots: Object.fromEntries(bots.map((b) => [b.id, b])), approvals });
+        const [bots, approvals, projects] = await Promise.all([api.bots(), api.approvals(), api.projects()]);
+        set({ bots: Object.fromEntries(bots.map((b) => [b.id, b])), approvals, projects });
+        for (const id of Object.keys(state.boards)) refreshBoard(id, 0);
         for (const id of Object.keys(state.messages)) actions.loadMessages(id).catch(() => {});
       } catch {
         // still offline

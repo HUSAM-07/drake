@@ -36,6 +36,8 @@ export interface ToolRuntime {
   browser?: (url: string, actions: BrowserAction[]) => Promise<string>;
   /** Gmail / Drive / Docs on the account's connected Google account. Returns text for the model. */
   google?: (tool: GoogleToolName, args: Record<string, unknown>) => Promise<string>;
+  /** Put a task on a project's Delegate board. Returns text for the model. */
+  createTask?: (input: { title: string; body: string; project?: string; agent?: string }) => Promise<string>;
 }
 
 export const GOOGLE_TOOLS = ["gmail_search", "gmail_read", "gmail_draft", "gmail_send", "drive_search", "docs_create", "docs_read", "docs_append"] as const;
@@ -368,6 +370,24 @@ export const TOOLS: ToolDef[] = [
     core: false,
     sensitive: true,
     keywords: ["google docs", "docs", "document", "append", "edit", "update"],
+  },
+  {
+    name: "create_task",
+    description:
+      "Put a task on a project's Delegate board, where the user (or Auto mode) hands it to an agent who does it end to end. Use it to break bigger work into tasks. Write the title as a short imperative; put details and acceptance criteria in body. project defaults to your own project.",
+    parameters: {
+      type: "object",
+      properties: {
+        title: str("Short imperative title, e.g. 'Draft Q3 investor update'"),
+        body: str("Details, links and what done looks like"),
+        project: str("Project name, if not your own project"),
+        agent: str("Handle of an agent in that project to queue it on directly (optional)"),
+      },
+      required: ["title"],
+    },
+    core: false,
+    sensitive: false,
+    keywords: ["task", "board", "delegate", "kanban", "todo", "queue", "assign", "project", "plan"],
   },
 ];
 

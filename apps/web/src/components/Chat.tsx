@@ -16,6 +16,7 @@ import {
   Send,
   Sparkles,
   Square,
+  SquareKanban,
   Terminal,
   Users,
   Webhook,
@@ -98,6 +99,7 @@ const WAKE: Record<string, { icon: ReactNode; label: (e: Entry) => string }> = {
   webhook: { icon: <Webhook size={12} strokeWidth={2.5} />, label: () => "Webhook received" },
   bot_message: { icon: <BotIcon size={12} strokeWidth={2.5} />, label: (e) => `Message from @${e.author}` },
   heartbeat: { icon: <Bell size={12} strokeWidth={2.5} />, label: () => "Heartbeat" },
+  task: { icon: <SquareKanban size={12} strokeWidth={2.5} />, label: () => "Task from the board" },
 };
 
 const SURFACE_LABEL: Record<string, string> = { telegram: "Telegram", slack: "Slack", cli: "Terminal", api: "API" };
@@ -280,7 +282,7 @@ function RowView({ row }: { row: Row }) {
           <div className="inline-flex max-w-full items-center gap-2 rounded-full bg-surface-2 py-1 pr-3 pl-1 text-[12.5px] shadow-[inset_0_0_0_1px_var(--line)]">
             <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent">{w.icon}</span>
             <span className="shrink-0 font-semibold">{w.label(row.entry)}</span>
-            <span className="truncate text-muted">{row.entry.text.replace(/^Routine "[^"]+" fired\.\s*/, "").split("\n")[0]}</span>
+            <span className="truncate text-muted">{row.entry.text.replace(/^Routine "[^"]+" fired\.\s*/, "").replace(/^Task: /, "").split("\n")[0]}</span>
             <span className="shrink-0 text-faint">{clock(row.entry.createdAt)}</span>
           </div>
         </div>

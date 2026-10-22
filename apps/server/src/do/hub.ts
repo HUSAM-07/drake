@@ -1,8 +1,19 @@
 // AccountHub: one Durable Object per account. Fans realtime events out to every
 // connected web/CLI client (hibernatable WebSockets) and owns group-chat threads.
 import { DurableObject } from "cloudflare:workers";
-import { id as newId, type ClientEvent, type ServerEvent, type TranscriptEntry } from "@shipwith/core";
+import { estimateTask, id as newId, OpenRouter, type ClientEvent, type ServerEvent, type Task, type TranscriptEntry } from "@shipwith/core";
+import { boardTasks, getProject, toTask, type TaskRow } from "../board";
+import { resolveOpenRouterKey } from "../connectors/openrouter";
 import type { Env } from "../env";
+
+export type TaskOutcome = { status: "done" | "failed" | "cancelled"; cost: number; runId: string; summary: string | null };
+
+/** A refused board change. Only `message` survives Durable Object RPC, so the code rides in it: "[code] detail". */
+export class BoardError extends Error {
+  constructor(code: string, detail: string) {
+    super(`[${code}] ${detail}`);
+  }
+}
 
 interface GroupRow {
   id: string;
@@ -81,6 +92,232 @@ export class AccountHub extends DurableObject<Env> {
 
   async connections(): Promise<number> {
     return this.ctx.getWebSockets().length;
+  }
+
+  // ------------------------------------------------------------- Delegate board
+  //
+  // Every board change for this account goes through here. The DO is single-threaded but
+  // interleaves at each await, so the one race that matters (two tasks starting on one agent)
+  // is closed with a single atomic UPDATE in dispatch().
+
+  private async task(accountId: string, taskId: string): Promise<TaskRow> {
+    const t = await this.env.DB.prepare(`SELECT * FROM tasks WHERE id = ? AND account_id = ?`).bind(taskId, accountId).first<TaskRow>();
+    if (!t) throw new BoardError("not_found", "No such task.");
+    return t;
+  }
+
+  private publishBoard(projectId: string): Promise<number> {
+    return this.publish({ type: "board.updated", projectId });
+  }
+
+  private async nextPosition(sql: string, ...binds: unknown[]): Promise<number> {
+    const r = await this.env.DB.prepare(sql).bind(...binds).first<{ p: number | null }>();
+    return (r?.p ?? 0) + 1;
+  }
+
+  async createTask(input: { accountId: string; projectId: string; title: string; body?: string; createdBy?: string; botId?: string | null }): Promise<Task> {
+    const project = await getProject(this.env, input.accountId, input.projectId);
+    if (!project) throw new BoardError("not_found", "No such project.");
+    const title = input.title.trim().slice(0, 200);
+    if (!title) throw new BoardError("title_required", "Give the task a title.");
+    const row: TaskRow = {
+      id: newId("tsk"),
+      account_id: input.accountId,
+      project_id: project.id,
+      title,
+      body: (input.body ?? "").trim().slice(0, 8000),
+      services: "[]",
+      estimate_min: 15,
+      estimating: 1,
+      status: "unassigned",
+      bot_id: null,
+      position: await this.nextPosition(`SELECT MAX(position) AS p FROM tasks WHERE project_id = ? AND status = 'unassigned'`, project.id),
+      run_id: null,
+      cost: null,
+      summary: null,
+      created_by: input.createdBy ?? "user",
+      created_at: Date.now(),
+      started_at: null,
+      finished_at: null,
+    };
+    await this.env.DB.prepare(
+      `INSERT INTO tasks (id, account_id, project_id, title, body, services, estimate_min, estimating, status, position, created_by, created_at) VALUES (?, ?, ?, ?, ?, '[]', 15, 1, 'unassigned', ?, ?, ?)`,
+    )
+      .bind(row.id, row.account_id, row.project_id, row.title, row.body, row.position, row.created_by, row.created_at)
+      .run();
+    // The estimate (minutes + services) comes from a cheap model; the card updates when it lands.
+    this.ctx.waitUntil(this.estimate(input.accountId, row));
+    if (input.botId) await this.assign(input.accountId, row.id, input.botId);
+    else if (project.auto_assign) await this.autoAssign(input.accountId, project.id);
+    await this.publishBoard(project.id);
+    return toTask(await this.task(input.accountId, row.id));
+  }
+
+  private async estimate(accountId: string, t: TaskRow): Promise<void> {
+    try {
+      const key = await resolveOpenRouterKey(this.env, accountId);
+      if (!key) return;
+      const llm = new OpenRouter({ apiKey: key, baseUrl: this.env.OPENROUTER_BASE_URL, appUrl: this.env.PUBLIC_URL, appName: "shipwith" });
+      const est = await estimateTask(llm, this.env.FAST_MODEL, t.title, t.body);
+      // Only fill in what the user hasn't set by hand meanwhile.
+      await this.env.DB.prepare(`UPDATE tasks SET estimate_min = ?, services = ? WHERE id = ? AND estimating = 1`).bind(est.minutes, JSON.stringify(est.services), t.id).run();
+    } catch (err) {
+      console.error("task estimate failed", err);
+    } finally {
+      await this.env.DB.prepare(`UPDATE tasks SET estimating = 0 WHERE id = ?`).bind(t.id).run();
+      await this.publishBoard(t.project_id);
+    }
+  }
+
+  async updateTask(accountId: string, taskId: string, patch: { title?: string; body?: string; estimateMin?: number; position?: number }): Promise<Task> {
+    const t = await this.task(accountId, taskId);
+    const title = patch.title?.trim().slice(0, 200) || t.title;
+    const body = patch.body === undefined ? t.body : patch.body.trim().slice(0, 8000);
+    const estimate = patch.estimateMin === undefined ? t.estimate_min : Math.round(Math.min(600, Math.max(1, patch.estimateMin)));
+    const editedEstimate = patch.estimateMin !== undefined;
+    await this.env.DB.prepare(`UPDATE tasks SET title = ?, body = ?, estimate_min = ?, position = ?, estimating = CASE WHEN ? THEN 0 ELSE estimating END WHERE id = ?`)
+      .bind(title, body, estimate, patch.position ?? t.position, editedEstimate ? 1 : 0, t.id)
+      .run();
+    await this.publishBoard(t.project_id);
+    return toTask(await this.task(accountId, taskId));
+  }
+
+  /** Queue a task on an agent (at `position`, default last). Starts it if the agent is free. */
+  async assign(accountId: string, taskId: string, botId: string, position?: number): Promise<Task> {
+    const t = await this.task(accountId, taskId);
+    if (t.status === "running") throw new BoardError("task_running", "That task is already running.");
+    if (t.status !== "unassigned" && t.status !== "queued") throw new BoardError("task_finished", "That task is already finished.");
+    const bot = await this.env.DB.prepare(`SELECT id, project_id FROM bots WHERE id = ? AND account_id = ?`).bind(botId, accountId).first<{ id: string; project_id: string | null }>();
+    if (!bot) throw new BoardError("not_found", "No such agent.");
+    if (bot.project_id !== t.project_id) throw new BoardError("wrong_project", "That agent isn't in this task's project.");
+    const pos = position ?? (await this.nextPosition(`SELECT MAX(position) AS p FROM tasks WHERE bot_id = ? AND status = 'queued'`, botId));
+    await this.env.DB.prepare(`UPDATE tasks SET status = 'queued', bot_id = ?, position = ? WHERE id = ? AND status IN ('unassigned','queued')`).bind(botId, pos, t.id).run();
+    await this.dispatch(accountId, botId);
+    if (t.bot_id && t.bot_id !== botId) await this.dispatch(accountId, t.bot_id);
+    await this.publishBoard(t.project_id);
+    return toTask(await this.task(accountId, taskId));
+  }
+
+  /** Move a queued task back to Unassigned. */
+  async unassign(accountId: string, taskId: string, position?: number): Promise<Task> {
+    const t = await this.task(accountId, taskId);
+    if (t.status !== "queued") throw new BoardError(t.status === "running" ? "task_running" : "task_not_queued", "Only queued tasks can be unassigned.");
+    const pos = position ?? (await this.nextPosition(`SELECT MAX(position) AS p FROM tasks WHERE project_id = ? AND status = 'unassigned'`, t.project_id));
+    await this.env.DB.prepare(`UPDATE tasks SET status = 'unassigned', bot_id = NULL, position = ? WHERE id = ? AND status = 'queued'`).bind(pos, t.id).run();
+    await this.publishBoard(t.project_id);
+    return toTask(await this.task(accountId, taskId));
+  }
+
+  /** Delete an open task. A running task is stopped first (its run is cancelled). */
+  async deleteTask(accountId: string, taskId: string): Promise<void> {
+    const t = await this.task(accountId, taskId);
+    if (t.status === "running" && t.bot_id && t.run_id) {
+      await this.env.BOT.get(this.env.BOT.idFromName(t.bot_id)).cancelRun(t.run_id).catch(() => {});
+    }
+    await this.env.DB.prepare(`DELETE FROM tasks WHERE id = ?`).bind(t.id).run();
+    if (t.bot_id) await this.dispatch(accountId, t.bot_id);
+    await this.publishBoard(t.project_id);
+  }
+
+  async setAutoAssign(accountId: string, projectId: string, on: boolean): Promise<void> {
+    await this.env.DB.prepare(`UPDATE projects SET auto_assign = ? WHERE id = ? AND account_id = ?`).bind(on ? 1 : 0, projectId, accountId).run();
+    if (on) await this.autoAssign(accountId, projectId);
+    await this.publishBoard(projectId);
+  }
+
+  /** An agent left a project (moved or deleted): its queued tasks go back to Unassigned. A running task finishes. */
+  async agentLeft(accountId: string, botId: string, projectId: string): Promise<void> {
+    await this.env.DB.prepare(`UPDATE tasks SET status = 'unassigned', bot_id = NULL WHERE account_id = ? AND bot_id = ? AND status = 'queued'`).bind(accountId, botId).run();
+    const project = await getProject(this.env, accountId, projectId);
+    if (project?.auto_assign) await this.autoAssign(accountId, projectId);
+    await this.publishBoard(projectId);
+  }
+
+  /** Delete a project: stop its running tasks, drop its tasks, and make its agents account-wide. */
+  async deleteProject(accountId: string, projectId: string): Promise<void> {
+    const running = await this.env.DB.prepare(`SELECT * FROM tasks WHERE project_id = ? AND account_id = ? AND status = 'running'`).bind(projectId, accountId).all<TaskRow>();
+    await this.env.DB.batch([
+      this.env.DB.prepare(`DELETE FROM tasks WHERE project_id = ? AND account_id = ?`).bind(projectId, accountId),
+      this.env.DB.prepare(`UPDATE bots SET project_id = NULL WHERE project_id = ? AND account_id = ?`).bind(projectId, accountId),
+      this.env.DB.prepare(`DELETE FROM projects WHERE id = ? AND account_id = ?`).bind(projectId, accountId),
+    ]);
+    for (const t of running.results ?? []) {
+      if (t.bot_id && t.run_id) await this.env.BOT.get(this.env.BOT.idFromName(t.bot_id)).cancelRun(t.run_id).catch(() => {});
+    }
+    await this.publishBoard(projectId);
+  }
+
+  /**
+   * Start the agent's next queued task if it isn't already running one. A single UPDATE, so a
+   * second dispatch for the same agent that interleaves with this one can't start another task.
+   */
+  async dispatch(accountId: string, botId: string): Promise<void> {
+    const next = await this.env.DB.prepare(
+      `UPDATE tasks SET status = 'running', started_at = ?
+       WHERE id = (SELECT id FROM tasks WHERE bot_id = ? AND status = 'queued' ORDER BY position, created_at LIMIT 1)
+         AND NOT EXISTS (SELECT 1 FROM tasks WHERE bot_id = ? AND status = 'running')
+       RETURNING *`,
+    )
+      .bind(Date.now(), botId, botId)
+      .first<TaskRow>();
+    if (!next) return;
+    try {
+      const res = await this.env.BOT.get(this.env.BOT.idFromName(botId)).wake({
+        kind: "task",
+        text: `Task: ${next.title}${next.body ? `\n\n${next.body}` : ""}\n\n(You were assigned this task on the project's Delegate board, estimated at ~${next.estimate_min} min. Do it end to end, then reply with a short summary of what you did.)`,
+        surface: "web",
+        author: "Delegate board",
+        thread: "dm",
+        replyTo: { kind: "web" },
+        dedupeKey: `task:${next.id}`,
+        meta: { taskId: next.id },
+      });
+      if (res.runId) await this.env.DB.prepare(`UPDATE tasks SET run_id = ? WHERE id = ?`).bind(res.runId, next.id).run();
+    } catch (err) {
+      console.error("task dispatch failed", err);
+      await this.taskFinished(accountId, next.id, { status: "failed", cost: 0, runId: "", summary: `Couldn't start: ${(err as Error).message}` });
+    }
+  }
+
+  /** Called by the agent when the run that handled a task ends. Frees the agent for its next task. */
+  async taskFinished(accountId: string, taskId: string, outcome: TaskOutcome): Promise<void> {
+    const t = await this.env.DB.prepare(`SELECT * FROM tasks WHERE id = ? AND account_id = ?`).bind(taskId, accountId).first<TaskRow>();
+    if (!t || t.status !== "running") return;
+    await this.env.DB.prepare(`UPDATE tasks SET status = ?, cost = ?, summary = ?, run_id = COALESCE(NULLIF(?, ''), run_id), finished_at = ? WHERE id = ? AND status = 'running'`)
+      .bind(outcome.status, outcome.cost, outcome.summary?.slice(0, 2000) ?? null, outcome.runId, Date.now(), t.id)
+      .run();
+    if (t.bot_id) await this.dispatch(accountId, t.bot_id);
+    const project = await getProject(this.env, accountId, t.project_id);
+    if (project?.auto_assign) await this.autoAssign(accountId, project.id);
+    await this.publishBoard(t.project_id);
+  }
+
+  /**
+   * Auto mode: hand each unassigned task, in order, to the agent that will be free first
+   * (by estimated busy-until: the rest of its running task plus everything queued).
+   */
+  async autoAssign(accountId: string, projectId: string): Promise<void> {
+    const agents = await this.env.DB.prepare(`SELECT id FROM bots WHERE account_id = ? AND project_id = ? AND hidden = 0 ORDER BY created_at`)
+      .bind(accountId, projectId)
+      .all<{ id: string }>();
+    if (!agents.results?.length) return;
+    const tasks = await boardTasks(this.env, projectId);
+    const now = Date.now();
+    const busyUntil = new Map<string, number>(agents.results.map((a) => [a.id, now]));
+    for (const t of tasks) {
+      if (!t.botId || !busyUntil.has(t.botId)) continue;
+      if (t.status === "running") busyUntil.set(t.botId, Math.max(busyUntil.get(t.botId)!, (t.startedAt ?? now) + t.estimateMin * 60_000));
+    }
+    for (const t of tasks) if (t.status === "queued" && t.botId && busyUntil.has(t.botId)) busyUntil.set(t.botId, busyUntil.get(t.botId)! + t.estimateMin * 60_000);
+    const touched = new Set<string>();
+    for (const t of tasks.filter((x) => x.status === "unassigned")) {
+      const [botId] = [...busyUntil.entries()].sort((a, b) => a[1] - b[1])[0];
+      const pos = await this.nextPosition(`SELECT MAX(position) AS p FROM tasks WHERE bot_id = ? AND status = 'queued'`, botId);
+      await this.env.DB.prepare(`UPDATE tasks SET status = 'queued', bot_id = ?, position = ? WHERE id = ? AND status = 'unassigned'`).bind(botId, pos, t.id).run();
+      busyUntil.set(botId, busyUntil.get(botId)! + t.estimateMin * 60_000);
+      touched.add(botId);
+    }
+    for (const botId of touched) await this.dispatch(accountId, botId);
   }
 
   // ------------------------------------------------------------- groups

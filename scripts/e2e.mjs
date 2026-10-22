@@ -324,6 +324,104 @@ async function main() {
   const after = (await api("POST", "/api/auth/cli/poll", { code: start.code, pollSecret: start.pollSecret })).json;
   ok(after.status === "approved" && after.token.startsWith("drk_"), "cli receives token after web approval");
 
+  console.log("projects + Delegate board");
+  // A bot created with a free-text section (the old grouping) becomes a project on first load.
+  const legacy = (await api("POST", "/api/bots", { name: "Legacy", section: "Side quests" })).json;
+  let projects = (await api("GET", "/api/projects")).json;
+  const side = projects.find((p) => p.name === "Side quests");
+  ok(side && side.slug === "side-quests", "old sidebar sections become projects");
+  ok((await api("GET", `/api/bots/${legacy.id}`)).json.projectId === side.id, "the section's bots move into its project");
+  const proj = await api("POST", "/api/projects", { name: "Acme Webapp", emoji: "🚀", description: "The customer app" });
+  ok(proj.status === 201 && proj.json.slug === "acme-webapp" && proj.json.autoAssign === false, "create a project");
+  const pid = proj.json.id;
+  ok((await api("POST", "/api/projects", { name: "" })).status === 400, "a project needs a name");
+  const builder = (await api("POST", "/api/bots", { name: "Builder", model: "anthropic/claude-sonnet-4.5", projectId: pid })).json;
+  const helper = (await api("POST", "/api/bots", { name: "Helper", model: "openai/gpt-5.1-mini", projectId: pid })).json;
+  ok(builder.projectId === pid && builder.costPerMin === 0.03 && helper.costPerMin === 0.01, "agents join a project with a model-based $/min");
+  const moved = await api("PATCH", `/api/bots/${legacy.id}`, { projectId: pid });
+  ok(moved.json.projectId === pid, "move an agent to another project");
+  await api("PATCH", `/api/bots/${legacy.id}`, { projectId: side.id });
+  ok((await api("PATCH", `/api/bots/${legacy.id}`, { projectId: "prj_nope" })).status === 400, "unknown project rejected");
+
+  const t1 = await api("POST", `/api/projects/${pid}/tasks`, { title: "Triage GitHub issues SLOW", body: "Label and close duplicates." });
+  ok(t1.status === 200 && t1.json.status === "unassigned" && t1.json.createdBy === "user", "create a task");
+  const est = await until(async () => {
+    const b = (await api("GET", `/api/projects/${pid}/board`)).json;
+    const t = b.tasks.find((x) => x.id === t1.json.id);
+    return t && !t.estimating ? t : null;
+  }, "task estimate");
+  ok(est.estimateMin === 20 && est.services.includes("github"), "a cheap model estimates minutes and services");
+  ok(events.some((e) => e.type === "board.updated" && e.projectId === pid), "board.updated pushed over realtime");
+  const t2 = (await api("POST", `/api/projects/${pid}/tasks`, { title: "Quick Slack recap" })).json;
+  const t3 = (await api("POST", `/api/projects/${pid}/tasks`, { title: "Post the Notion changelog" })).json;
+  const edited = await api("PATCH", `/api/tasks/${t3.id}`, { estimateMin: 45 });
+  ok(edited.json.estimateMin === 45, "edit a task's estimate");
+  ok((await api("POST", `/api/tasks/${t1.json.id}/assign`, { botId: legacy.id })).json.error === "wrong_project", "can't assign to an agent outside the project");
+
+  // Two tasks on one agent: the first runs, the second waits in its queue.
+  const a1 = await api("POST", `/api/tasks/${t1.json.id}/assign`, { botId: builder.id });
+  ok(a1.json.status === "running" && a1.json.botId === builder.id, "assigning to a free agent starts the task");
+  const a2 = await api("POST", `/api/tasks/${t2.id}/assign`, { botId: builder.id });
+  ok(a2.json.status === "queued", "a second task queues behind the running one");
+  ok((await api("POST", `/api/tasks/${t1.json.id}/assign`, { botId: helper.id })).json.error === "task_running", "a running task can't be moved");
+  const doneT1 = await until(async () => {
+    const t = (await api("GET", `/api/projects/${pid}/board`)).json.tasks.find((x) => x.id === t1.json.id);
+    return t?.status === "done" ? t : null;
+  }, "task 1 done", 30000);
+  ok(doneT1.cost > 0 && doneT1.runId && /Finished: Triage GitHub issues/.test(doneT1.summary ?? ""), "finishing the run marks the task done with cost and summary");
+  const msgs = (await api("GET", `/api/bots/${builder.id}/messages?limit=20`)).json;
+  ok(msgs.some((e) => e.wake?.kind === "task"), "the agent's chat shows the task wake");
+  const doneT2 = await until(async () => {
+    const t = (await api("GET", `/api/projects/${pid}/board`)).json.tasks.find((x) => x.id === t2.id);
+    return t?.status === "done" ? t : null;
+  }, "task 2 done", 30000);
+  ok(doneT2.startedAt >= doneT1.finishedAt, "the queued task starts after the first finishes");
+
+  // Unassign + cancel releases the agent.
+  const t4 = (await api("POST", `/api/projects/${pid}/tasks`, { title: "Long SLOW audit" })).json;
+  const t5 = (await api("POST", `/api/projects/${pid}/tasks`, { title: "Follow-up" })).json;
+  await api("POST", `/api/tasks/${t4.id}/assign`, { botId: helper.id });
+  await api("POST", `/api/tasks/${t5.id}/assign`, { botId: helper.id });
+  const back = await api("POST", `/api/tasks/${t5.id}/unassign`, {});
+  ok(back.json.status === "unassigned" && back.json.botId === null, "unassign a queued task");
+  await api("POST", `/api/tasks/${t5.id}/assign`, { botId: helper.id });
+  const running4 = (await api("GET", `/api/projects/${pid}/board`)).json.tasks.find((x) => x.id === t4.id);
+  const helperRun = await until(async () => (await lastRun(helper.id))?.status === "running" && (await lastRun(helper.id)), "helper run");
+  await api("POST", `/api/bots/${helper.id}/runs/${helperRun.id}/cancel`);
+  const after4 = await until(async () => {
+    const b = (await api("GET", `/api/projects/${pid}/board`)).json;
+    const a = b.tasks.find((x) => x.id === t4.id);
+    const c = b.tasks.find((x) => x.id === t5.id);
+    return a?.status === "cancelled" && c?.status !== "queued" ? { a, c } : null;
+  }, "cancel releases agent", 30000);
+  ok(running4.status === "running" && after4.a.status === "cancelled", "cancelling the run cancels the task");
+  ok(["running", "done"].includes(after4.c.status), "a cancelled task frees the agent for its next one");
+
+  // Auto mode hands new tasks to whoever is free first.
+  await until(async () => !(await api("GET", `/api/projects/${pid}/board`)).json.tasks.some((t) => t.status === "running" || t.status === "queued"), "board idle", 30000);
+  const auto = await api("PATCH", `/api/projects/${pid}`, { autoAssign: true });
+  ok(auto.json.autoAssign === true, "turn Auto on");
+  ok((await api("GET", `/api/projects/${pid}/board`)).json.tasks.find((x) => x.id === t3.id).botId, "turning Auto on assigns the waiting task");
+  await until(async () => !(await api("GET", `/api/projects/${pid}/board`)).json.tasks.some((t) => t.status === "running" || t.status === "queued"), "board idle again", 30000);
+  const busy = (await api("POST", `/api/projects/${pid}/tasks`, { title: "SLOW migration review" })).json;
+  ok(busy.status === "running" && busy.botId === builder.id, "Auto assigns a new task immediately");
+  const next = (await api("POST", `/api/projects/${pid}/tasks`, { title: "Quick copy fix" })).json;
+  ok(next.botId === helper.id, "Auto picks the free agent over the busy one");
+  await api("PATCH", `/api/projects/${pid}`, { autoAssign: false });
+
+  // Agents put work on the board themselves.
+  await say(builder.id, "put the launch post on the board");
+  await waitIdle(builder.id, "create_task run");
+  const board = (await api("GET", `/api/projects/${pid}/board`)).json;
+  const fromBot = board.tasks.find((t) => t.title === "Write the launch blog post");
+  ok(fromBot && fromBot.createdBy === "@builder" && fromBot.status === "unassigned", "an agent adds a task with create_task");
+  ok(/Your project: Acme Webapp/.test((await (await fetch(`${FAKE}/last-system`)).json()).system), "an agent's prompt names its project");
+  ok((await api("DELETE", `/api/tasks/${fromBot.id}`)).status === 200, "delete a task");
+  ok(board.agents.length === 2 && board.agents.every((a) => typeof a.costPerMin === "number"), "the board lists the project's agents with $/min");
+
+  ok((await api("DELETE", `/api/projects/${side.id}`)).status === 200, "delete a project");
+  ok((await api("GET", `/api/bots/${legacy.id}`)).json.projectId === null && !(await api("GET", "/api/projects")).json.some((p) => p.id === side.id), "deleting a project keeps its agents");
+
   console.log("summary");
   const list = (await api("GET", "/api/bots")).json;
   ok(list.find((b) => b.id === primary.id).unread > 0, "unread counters tracked");

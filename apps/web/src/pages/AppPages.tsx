@@ -9,7 +9,7 @@ import { startOpenRouterConnect, takeOpenRouterVerifier } from "../lib/openroute
 import { actions, toast, useStore } from "../lib/store";
 
 /** iOS-style large title header. */
-function PageHeader({ title, sub, icon, actions: right }: { title: string; sub?: string; icon: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ title, sub, icon, actions: right }: { title: string; sub?: string; icon: ReactNode; actions?: ReactNode }) {
   return (
     <header className="shrink-0 px-5 pt-16 pb-2 sm:px-8 md:pt-8">
       <div className="mx-auto flex max-w-[860px] items-end gap-3">
@@ -24,7 +24,7 @@ function PageHeader({ title, sub, icon, actions: right }: { title: string; sub?:
   );
 }
 
-function Page({ children, width = 860 }: { children: ReactNode; width?: number }) {
+export function Page({ children, width = 860 }: { children: ReactNode; width?: number }) {
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="mx-auto w-full px-4 pt-4 pb-12 sm:px-8" style={{ maxWidth: width }}>

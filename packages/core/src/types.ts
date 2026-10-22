@@ -9,7 +9,9 @@ export type WakeKind =
   | "bot_message"
   | "webhook"
   | "routine"
-  | "heartbeat";
+  | "heartbeat"
+  /** A task from a project's Delegate board. */
+  | "task";
 
 export interface WakeEvent {
   id: string;
@@ -227,4 +229,45 @@ export function addUsage(a: Usage, b: Partial<Usage>): Usage {
     cachedTokens: a.cachedTokens + (b.cachedTokens ?? 0),
     cost: a.cost + (b.cost ?? 0),
   };
+}
+
+// ---------------------------------------------------------------- projects + Delegate board
+
+export interface Project {
+  id: string;
+  name: string;
+  slug: string;
+  emoji: string;
+  color: string;
+  description: string;
+  defaultModel: string | null;
+  autoAssign: boolean;
+  supabaseRef: string | null;
+  position: number;
+  createdAt: number;
+}
+
+export type TaskStatus = "unassigned" | "queued" | "running" | "done" | "failed" | "cancelled";
+
+/** A unit of delegated work on a project's board. */
+export interface Task {
+  id: string;
+  projectId: string;
+  title: string;
+  body: string;
+  /** Services the task touches (github, slack, notion, …), for the card's icons. */
+  services: string[];
+  estimateMin: number;
+  /** True while the cheap model is still estimating. */
+  estimating: boolean;
+  status: TaskStatus;
+  botId: string | null;
+  position: number;
+  runId: string | null;
+  cost: number | null;
+  summary: string | null;
+  createdBy: string;
+  createdAt: number;
+  startedAt: number | null;
+  finishedAt: number | null;
 }

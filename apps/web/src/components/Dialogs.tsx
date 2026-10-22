@@ -15,21 +15,23 @@ const TEMPLATES = [
   { name: "Chief of Staff", emoji: "🦊", color: "#ff9500", role: "Keep the human organised: daily briefings, follow-ups on open loops, reminders, and coordination with the other bots on the team." },
 ];
 
-export function NewBotDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [form, setForm] = useState({ name: "", role: "", emoji: "" });
+export function NewBotDialog({ open, onClose, projectId = null }: { open: boolean; onClose: () => void; projectId?: string | null }) {
+  const projects = useStore((s) => s.projects);
+  const [form, setForm] = useState({ name: "", role: "", emoji: "", projectId: "" });
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
   useEffect(() => {
-    if (open) setForm({ name: "", role: "", emoji: "" });
-  }, [open]);
+    if (open) setForm({ name: "", role: "", emoji: "", projectId: projectId ?? "" });
+  }, [open, projectId]);
   const create = async () => {
     if (!form.name.trim()) return;
     setBusy(true);
     try {
-      const bot = await api.createBot({ name: form.name.trim(), role: form.role, emoji: form.emoji || undefined });
+      const bot = await api.createBot({ name: form.name.trim(), role: form.role, emoji: form.emoji || undefined, projectId: form.projectId || null });
       actions.upsertBot(bot);
       onClose();
-      navigate(`/app/bot/${bot.id}`);
+      // Adding an agent from a project's board keeps you on the board.
+      if (!projectId) navigate(`/app/bot/${bot.id}`);
     } catch (err) {
       toast((err as Error).message, "err");
     } finally {
@@ -45,7 +47,7 @@ export function NewBotDialog({ open, onClose }: { open: boolean; onClose: () => 
             {TEMPLATES.map((t) => (
               <button
                 key={t.name}
-                onClick={() => setForm({ name: t.name, role: t.role, emoji: t.emoji })}
+                onClick={() => setForm({ ...form, name: t.name, role: t.role, emoji: t.emoji })}
                 className={`squircle flex items-center gap-3 rounded-[18px] px-3 py-3 text-left text-[15px] transition-all duration-300 ${form.name === t.name ? "bg-surface-3 shadow-[0_0_0_2px_var(--text)]" : "bg-surface-2 shadow-[inset_0_0_0_1px_var(--line)] hover:bg-surface-3"}`}
               >
                 <Avatar emoji={t.emoji} color={t.color} size={34} />
@@ -71,6 +73,18 @@ export function NewBotDialog({ open, onClose }: { open: boolean; onClose: () => 
             </Field>
           </div>
         </div>
+        {projects.length > 0 && (
+          <Field label="Project" hint="Agents in a project take tasks from its Delegate board.">
+            <select className="input" value={form.projectId} onChange={(e) => setForm({ ...form, projectId: e.target.value })}>
+              <option value="">No project (account-wide)</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.emoji} {p.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         <Field label="Its job" hint="Bots are named teammates with a job. They share your account's computer but keep their own chat and memory.">
           <textarea className="input min-h-28 text-[13px]" placeholder="What should this bot own?" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} />
         </Field>

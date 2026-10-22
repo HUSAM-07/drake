@@ -7,6 +7,7 @@ import {
   OpenRouter,
   WAKE_PRIORITY,
   approvalEventName,
+  fallbackCostPerMin,
   id as newId,
   nextCronRun,
   rankMemories,
@@ -42,6 +43,7 @@ import { noKeyMessage, resolveOpenRouterKey } from "../connectors/openrouter";
 import { makeEngine } from "../engine";
 import type { Env } from "../env";
 import { browse } from "../browser";
+import { findProject, getProject, listProjects } from "../board";
 
 export interface WakeInput {
   kind: WakeKind;
@@ -109,7 +111,13 @@ export class BotAgent extends DurableObject<Env> {
   private sql: SqlStorage;
   private pending: Promise<unknown>[] = [];
   private waiters = new Map<string, (v: { decision: "approved" | "rejected" }) => void>();
-  private accountCache: { skills: { name: string; description: string }[]; team: { handle: string; name: string; role: string }[]; connections: string[]; at: number } | null = null;
+  private accountCache: {
+    skills: { name: string; description: string }[];
+    team: { handle: string; name: string; role: string }[];
+    connections: string[];
+    project: { name: string; description: string } | null;
+    at: number;
+  } | null = null;
   /** The account's OpenRouter key, cached briefly. A missing key is never cached, so connecting one takes effect on the next step. */
   private llmKey: { key: string; at: number } | null = null;
 
@@ -193,7 +201,7 @@ export class BotAgent extends DurableObject<Env> {
     return last?.status === "failed" ? "error" : "idle";
   }
 
-  async summary(): Promise<Pick<BotSummary, "status" | "unread" | "attention" | "lastMessage">> {
+  async summary(): Promise<Pick<BotSummary, "status" | "unread" | "attention" | "lastMessage" | "costPerMin">> {
     const last = this.sql
       .exec<TranscriptRow>(`SELECT * FROM transcript WHERE thread = 'dm' AND visible = 1 ORDER BY seq DESC LIMIT 1`)
       .toArray()[0];
@@ -208,6 +216,7 @@ export class BotAgent extends DurableObject<Env> {
       unread: this.kvGet("unread", 0),
       attention,
       lastMessage: last ? { text: lastText.slice(0, 200), at: last.created_at } : null,
+      costPerMin: this.costPerMin() ?? fallbackCostPerMin(this.config().model ?? this.env.DEFAULT_MODEL),
     };
   }
 
@@ -485,6 +494,7 @@ export class BotAgent extends DurableObject<Env> {
     this.saveRunSync(run);
     this.sql.exec(`UPDATE inbox SET status = 'consumed' WHERE run_id = ?`, runId);
     this.emitNow({ type: "run.status", botId: run.botId, run });
+    this.track(this.reportTasks(run));
     this.scheduleAlarm(Date.now() + 100);
     return run;
   }
@@ -506,6 +516,7 @@ export class BotAgent extends DurableObject<Env> {
     }
     this.sql.exec(`INSERT OR REPLACE INTO run_steps (run_id, name, output) VALUES (?, ?, ?)`, runId, name, JSON.stringify(out));
     if (input.kind === "finish") {
+      this.track(this.reportTasks(this.getRunSync(runId)));
       this.emitNow({ type: "bot.updated", bot: { id: run.botId, ...(await this.summary()) } });
       this.scheduleAlarm(Date.now() + 50); // start the next batch, if any
       await this.flush();
@@ -553,12 +564,19 @@ export class BotAgent extends DurableObject<Env> {
   private async loadAccountContext(): Promise<void> {
     if (this.accountCache && Date.now() - this.accountCache.at < 30_000) return;
     const cfg = this.config();
-    const [skills, team, connectors] = await Promise.all([
+    const [skills, team, connectors, project] = await Promise.all([
       this.env.DB.prepare(`SELECT name, description FROM skills WHERE account_id = ? ORDER BY name`).bind(cfg.accountId).all<{ name: string; description: string }>(),
       this.env.DB.prepare(`SELECT handle, name, role FROM bots WHERE account_id = ? AND id != ? ORDER BY created_at`).bind(cfg.accountId, cfg.id).all<{ handle: string; name: string; role: string }>(),
       this.env.DB.prepare(`SELECT kind, public FROM connectors WHERE account_id = ? AND kind IN ('google', 'telegram', 'slack') ORDER BY kind`).bind(cfg.accountId).all<{ kind: string; public: string }>(),
+      this.env.DB.prepare(`SELECT p.name, p.description FROM projects p JOIN bots b ON b.project_id = p.id WHERE b.id = ? AND p.archived_at IS NULL`).bind(cfg.id).first<{ name: string; description: string }>(),
     ]);
-    this.accountCache = { skills: skills.results ?? [], team: team.results ?? [], connections: describeConnections(this.env, connectors.results ?? []), at: Date.now() };
+    this.accountCache = {
+      skills: skills.results ?? [],
+      team: team.results ?? [],
+      connections: describeConnections(this.env, connectors.results ?? []),
+      project: project ?? null,
+      at: Date.now(),
+    };
   }
 
   private store(): HarnessStore {
@@ -605,6 +623,7 @@ export class BotAgent extends DurableObject<Env> {
       skillsIndex: () => self.accountCache?.skills ?? [],
       team: () => self.accountCache?.team ?? [],
       connections: () => self.accountCache?.connections ?? [],
+      project: () => self.accountCache?.project ?? null,
       runEvents: (runId) =>
         self.sql
           .exec<InboxRow>(`SELECT * FROM inbox WHERE run_id = ? ORDER BY received_at`, runId)
@@ -661,6 +680,24 @@ export class BotAgent extends DurableObject<Env> {
       },
       memoryWrite: (scope, content, tags) => self.addMemory(scope, content, tags),
       google: googleAvailable(self.env) ? (tool, args) => googleTool(self.env, cfg.accountId, tool, args) : undefined,
+      async createTask(i) {
+        const me = await self.env.DB.prepare(`SELECT project_id FROM bots WHERE id = ?`).bind(cfg.id).first<{ project_id: string | null }>();
+        const project = i.project ? await findProject(self.env, cfg.accountId, i.project) : me?.project_id ? await getProject(self.env, cfg.accountId, me.project_id) : null;
+        if (!project) {
+          const all = await listProjects(self.env, cfg.accountId);
+          if (!all.length) return "There are no projects yet. Ask the user to create one first (sidebar → New project).";
+          return `${i.project ? `No project called "${i.project}".` : "You aren't in a project, so pass one."} Projects: ${all.map((p) => p.name).join(", ")}.`;
+        }
+        let botId: string | undefined;
+        if (i.agent) {
+          const a = await self.env.DB.prepare(`SELECT id FROM bots WHERE account_id = ? AND handle = ? AND project_id = ?`).bind(cfg.accountId, i.agent, project.id).first<{ id: string }>();
+          if (!a) return `There's no agent @${i.agent} in ${project.name}.`;
+          botId = a.id;
+        }
+        const t = await self.hub().createTask({ accountId: cfg.accountId, projectId: project.id, title: i.title, body: i.body, createdBy: `@${cfg.handle}`, botId });
+        const where = botId ? `queued it on @${i.agent}` : project.auto_assign ? "Auto mode will hand it to the first free agent" : "it's waiting in Unassigned";
+        return `Added "${t.title}" to the ${project.name} board; ${where}. Task id ${t.id}.`;
+      },
       createRoutine: (i) => self.addRoutine(i),
       listRoutines: () => self.routines(),
       deleteRoutine: (rid) => self.deleteRoutine(rid),
@@ -908,6 +945,36 @@ export class BotAgent extends DurableObject<Env> {
     await this.kick().catch((e) => console.error("kick", e));
     this.scheduleAlarm();
     await this.flush();
+  }
+
+  // ================================================================ Delegate board
+
+  /** Tell the hub how the board tasks this run handled ended, so the agent can start its next one. */
+  private async reportTasks(run: RunRecord): Promise<void> {
+    const tasks = this.sql.exec<InboxRow>(`SELECT * FROM inbox WHERE run_id = ? AND kind = 'task'`, run.id).toArray();
+    if (!tasks.length) return;
+    const status = run.status === "completed" ? "done" : run.status === "cancelled" ? "cancelled" : "failed";
+    const last = this.sql
+      .exec<TranscriptRow>(`SELECT * FROM transcript WHERE run_id = ? AND kind = 'assistant' AND visible = 1 AND text != '' ORDER BY seq DESC LIMIT 1`, run.id)
+      .toArray()[0];
+    const summary = status === "failed" ? (run.error ?? "The run failed.") : (last?.text ?? null);
+    for (const t of tasks) {
+      const taskId = safeJsonParse<{ taskId?: string }>(t.meta ?? "{}", {}).taskId;
+      if (taskId) await this.hub().taskFinished(this.config().accountId, taskId, { status, cost: run.usage.cost / tasks.length, runId: run.id, summary });
+    }
+  }
+
+  /** Measured $/min of run time over the last 20 finished runs; null until there's enough history. */
+  private costPerMin(): number | null {
+    const runs = this.sql
+      .exec<{ data: string }>(`SELECT data FROM runs WHERE status IN ('completed','failed') ORDER BY started_at DESC LIMIT 20`)
+      .toArray()
+      .map((r) => JSON.parse(r.data) as RunRecord)
+      .filter((r) => r.endedAt && r.usage.cost > 0);
+    const minutes = runs.reduce((m, r) => m + (r.endedAt! - r.startedAt) / 60_000, 0);
+    const cost = runs.reduce((c, r) => c + r.usage.cost, 0);
+    // A few seconds of history makes a wild rate; wait for at least three runs and two minutes.
+    return runs.length >= 3 && minutes >= 2 ? Math.round((cost / minutes) * 1000) / 1000 : null;
   }
 
   // ================================================================ realtime

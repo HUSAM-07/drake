@@ -1,5 +1,5 @@
 // Thin REST client for the shipwith app server.
-import type { Approval, Attachment, BotSummary, Group, MemoryItem, Routine, RunRecord, Skill, TranscriptEntry } from "@shipwith/core";
+import type { Approval, Attachment, BotSummary, Group, MemoryItem, Project, Routine, RunRecord, Skill, Task, TranscriptEntry } from "@shipwith/core";
 import type { PreparedImage } from "./images";
 
 const TOKEN_KEY = "shipwith.token";
@@ -97,6 +97,16 @@ export interface ConnectorInfo {
   interactivityUrl?: string;
 }
 
+/** A project's Delegate board as the server sends it. */
+export interface Board {
+  project: Project;
+  agents: BotSummary[];
+  tasks: Task[];
+  now: number;
+}
+
+export type ProjectInput = Partial<Pick<Project, "name" | "emoji" | "color" | "description" | "defaultModel" | "autoAssign" | "position">>;
+
 export const api = {
   signup: (b: { email: string; password: string; name?: string; timezone?: string }) => req<{ token: string }>("POST", "/api/auth/signup", b),
   login: (b: { email: string; password: string }) => req<{ token: string }>("POST", "/api/auth/login", b),
@@ -172,6 +182,17 @@ export const api = {
   setOpenrouterKey: (key: string) => req("PUT", "/api/keys/openrouter", { key }),
   exchangeOpenrouter: (code: string, verifier: string) => req("POST", "/api/keys/openrouter/exchange", { code, verifier }),
   removeOpenrouterKey: () => req("DELETE", "/api/keys/openrouter"),
+
+  projects: () => req<Project[]>("GET", "/api/projects"),
+  createProject: (b: ProjectInput) => req<Project>("POST", "/api/projects", b),
+  updateProject: (id: string, b: ProjectInput) => req<Project>("PATCH", `/api/projects/${id}`, b),
+  deleteProject: (id: string) => req("DELETE", `/api/projects/${id}`),
+  board: (id: string) => req<Board>("GET", `/api/projects/${id}/board`),
+  createTask: (projectId: string, b: { title: string; body?: string; botId?: string }) => req<Task>("POST", `/api/projects/${projectId}/tasks`, b),
+  updateTask: (id: string, b: { title?: string; body?: string; estimateMin?: number; position?: number }) => req<Task>("PATCH", `/api/tasks/${id}`, b),
+  assignTask: (id: string, botId: string, position?: number) => req<Task>("POST", `/api/tasks/${id}/assign`, { botId, position }),
+  unassignTask: (id: string, position?: number) => req<Task>("POST", `/api/tasks/${id}/unassign`, { position }),
+  deleteTask: (id: string) => req("DELETE", `/api/tasks/${id}`),
 
   connectors: () => req<{ telegram: ConnectorInfo; slack: ConnectorInfo }>("GET", "/api/connectors"),
   setupTelegram: (botToken: string) => req<{ username: string; linkUrl: string; code: string }>("PUT", "/api/connectors/telegram", { botToken }),

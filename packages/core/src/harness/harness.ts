@@ -51,6 +51,8 @@ export interface HarnessStore {
   team(): { handle: string; name: string; role: string }[];
   /** Lines describing the account's connected services (optional). */
   connections?(): string[];
+  /** The project the bot works in (optional). */
+  project?(): { name: string; description: string } | null;
   /** Events attached to the run when it started. */
   runEvents(runId: string): WakeEvent[];
   /** Pending events on the thread that arrived mid-run; attaches them to the run. */
@@ -383,6 +385,7 @@ export class Harness {
       skills: store.skillsIndex(),
       team: store.team(),
       connections: store.connections?.() ?? [],
+      project: store.project?.() ?? null,
     });
     const comp = store.compaction(run.thread);
     let history = store.history(run.thread);

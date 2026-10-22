@@ -135,6 +135,18 @@ export async function executeTool(
         const r = await rt.sendToBot(String(args.handle ?? "").replace(/^@/, ""), String(args.text ?? ""));
         return { ok: r.ok, output: r.detail };
       }
+      case "create_task": {
+        if (!rt.createTask) return { ok: false, output: "The Delegate board isn't available here." };
+        const title = String(args.title ?? "").trim();
+        if (!title) return { ok: false, output: "Give the task a title." };
+        const out = await rt.createTask({
+          title,
+          body: String(args.body ?? ""),
+          project: args.project ? String(args.project) : undefined,
+          agent: args.agent ? String(args.agent).replace(/^@/, "") : undefined,
+        });
+        return { ok: true, output: out };
+      }
       case "create_routine": {
         const cron = String(args.cron ?? "");
         if (!isValidCron(cron)) return { ok: false, output: `Invalid cron "${cron}". Use 5 fields: min hour dom month dow.` };

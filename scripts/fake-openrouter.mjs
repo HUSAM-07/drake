@@ -29,6 +29,13 @@ function reply(body) {
   if (sys.startsWith("You are Auto Review")) return { content: JSON.stringify(/publish|deploy|rm /i.test(u) ? { verdict: "ask", reason: "externally visible action" } : { verdict: "allow", reason: "in scope" }) };
   if (sys.startsWith("Summarise the earlier part")) return { content: "- Goals: test\n- Work done: lots" };
   if (sys.includes("You are a sub-agent")) return { content: "Sub-agent findings: 3 relevant items." };
+  if (sys.startsWith("You estimate tasks")) {
+    // Plain-word matches, plus a few phrases the demo board uses.
+    const lower = u.toLowerCase();
+    const hints = { checkout: ["github"], churn: ["slack", "notion"], "pricing page": ["figma"], crm: ["hubspot"], "release notes": ["notion", "github"], stripe: ["stripe", "github"] };
+    const services = [...new Set([...["github", "slack", "notion"].filter((s) => lower.includes(s)), ...Object.entries(hints).flatMap(([k, v]) => (lower.includes(k) ? v : []))])];
+    return { content: JSON.stringify({ minutes: /quick/i.test(u) ? 5 : 20, services }) };
+  }
 
   if (last?.role === "tool") {
     const r = text(last);
@@ -40,11 +47,21 @@ function reply(body) {
     if (has("gmail_send") && /email bob/i.test(u) && !called("gmail_send")) {
       return { tool_calls: [call("gmail_send", { to: "bob@example.com", subject: "Hello from shipwith", body: "Hi Bob, this was sent by shipwith." })] };
     }
+    if (has("create_task") && /on the board/i.test(u) && !called("create_task")) {
+      return { tool_calls: [call("create_task", { title: "Write the launch blog post", body: "800 words, link the changelog." })] };
+    }
     if (has("send_to_bot") && /ask @(\w+)/i.test(u) && !msgs.some((m) => m.tool_calls?.some((c) => c.function.name === "send_to_bot"))) {
       return { tool_calls: [call("send_to_bot", { handle: u.match(/ask @(\w+)/i)[1], text: "Can you look into this?" })] };
     }
     return { content: `Done. ${r.split("\n")[0].slice(0, 120)}` };
   }
+  if (/<wake kind="task"/.test(u)) {
+    const title = (u.match(/Task: (.+)/) ?? [])[1] ?? "the task";
+    // "SLOW" holds the reply 3s (queue tests); "SLOW:<seconds>" holds it longer (demo boards).
+    const hold = u.match(/SLOW(?::(\d+))?/);
+    return { content: `Finished: ${title}`, delay: hold ? (hold[1] ? Number(hold[1]) * 1000 : 3000) : 0 };
+  }
+  if (/on the board/i.test(u)) return { tool_calls: [call("tool_search", { query: "put a task on the delegate board" })] };
   if (/<wake kind="routine"/.test(u)) return { content: "", tool_calls: [call("send_to_user", { text: "Standup in 5 minutes — here's your agenda." })] };
   if (/<wake kind="bot_message"/.test(u)) return { content: "Acknowledged the teammate." };
   if (/<wake kind="webhook"/.test(u)) return { tool_calls: [call("send_to_user", { text: "Heads up: the deploy failed.", urgency: "urgent" })] };
@@ -145,6 +162,7 @@ const server = http.createServer(async (req, res) => {
     const sys0 = text(body.messages?.[0]);
     if (/running on shipwith/.test(sys0)) lastBotSystem = sys0;
     const r = reply(body);
+    if (r.delay) await new Promise((done) => setTimeout(done, r.delay));
     return json(200, {
       id: `gen-${Date.now()}`,
       model: body.model,

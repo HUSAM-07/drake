@@ -15,10 +15,12 @@ export const WAKE_PRIORITY: Record<WakeKind, number> = {
   webhook: 50,
   routine: 40,
   heartbeat: 10,
+  task: 80,
 };
 
 export function isHumanInitiated(kind: WakeKind): boolean {
-  return kind === "user_message" || kind === "approval";
+  // A board task was delegated by a person: its result belongs in the chat and approvals wait for them.
+  return kind === "user_message" || kind === "approval" || kind === "task";
 }
 
 /** Background wakes are those where nobody is waiting for an answer. */
