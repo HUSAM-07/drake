@@ -36,6 +36,7 @@ import { handleSlackEvent, handleSlackInteractive, setupSlack, verifySlack, type
 import { completeGoogleAuth, disconnectGoogle, googleAvailable, startGoogleAuth, STATE_COOKIE, verifyGoogleState } from "./connectors/google";
 import { checkOpenRouterKey, exchangeOpenRouterCode, getOpenRouterKey, saveOpenRouterKey, sharedKeyAllowed } from "./connectors/openrouter";
 import { firstSeen, getConnector, putConnector } from "./connectors/store";
+import { saveSupabase, SupabaseError, type SupabaseProject } from "./connectors/supabase";
 import { boardTasks, getProject, listProjects, migrateSections, toProject, uniqueSlug, type ProjectRow } from "./board";
 import { IMAGE_TYPES, loadAttachments, MAX_UPLOAD_BYTES, storeImage, verifyFileSig } from "./files";
 import { createLinkCode, handleTelegramUpdate, setupTelegram, type TelegramConfig } from "./connectors/telegram";
@@ -426,9 +427,13 @@ api.post("/projects", async (c) => {
 api.patch("/projects/:id", async (c) => {
   const p = await ownProject(c);
   if (!p) return notFound(c);
-  const b = await body<{ name: string; emoji: string; color: string; description: string; defaultModel: string | null; autoAssign: boolean; position: number }>(c);
+  const b = await body<{ name: string; emoji: string; color: string; description: string; defaultModel: string | null; autoAssign: boolean; position: number; supabaseRef: string | null }>(c);
   const name = b.name?.trim().slice(0, 80) || p.name;
-  await c.env.DB.prepare(`UPDATE projects SET name = ?, slug = ?, emoji = ?, color = ?, description = ?, default_model = ?, position = ? WHERE id = ?`)
+  if (b.supabaseRef) {
+    const sb = await getConnector(c.env, p.account_id, "supabase").catch(() => null);
+    if (!((sb?.public.projects as SupabaseProject[] | undefined) ?? []).some((x) => x.ref === b.supabaseRef)) return c.json({ error: "unknown_supabase_project" }, 400);
+  }
+  await c.env.DB.prepare(`UPDATE projects SET name = ?, slug = ?, emoji = ?, color = ?, description = ?, default_model = ?, position = ?, supabase_ref = ? WHERE id = ?`)
     .bind(
       name,
       name === p.name ? p.slug : await uniqueSlug(c.env, p.account_id, name),
@@ -437,9 +442,11 @@ api.patch("/projects/:id", async (c) => {
       b.description === undefined ? p.description : b.description.trim().slice(0, 500),
       b.defaultModel === undefined ? p.default_model : b.defaultModel || null,
       b.position ?? p.position,
+      b.supabaseRef === undefined ? p.supabase_ref : b.supabaseRef || null,
       p.id,
     )
     .run();
+  if (b.supabaseRef !== undefined || b.description !== undefined || b.name) await refreshBots(c.env, p.account_id);
   const hub = hubStub(c.env, p.account_id);
   if (b.autoAssign !== undefined) await hub.setAutoAssign(p.account_id, p.id, b.autoAssign);
   else await hub.publish({ type: "board.updated", projectId: p.id });
@@ -869,7 +876,40 @@ api.delete("/connectors/:kind", async (c) => {
     c.env.DB.prepare(`DELETE FROM connectors WHERE account_id = ? AND kind = ?`).bind(a.id, c.req.param("kind")),
     c.env.DB.prepare(`DELETE FROM links WHERE account_id = ? AND kind = ?`).bind(a.id, c.req.param("kind")),
   ]);
+  await refreshBots(c.env, a.id);
   return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- Supabase (personal access token)
+
+api.get("/connectors/supabase", async (c) => {
+  const row = await getConnector(c.env, c.get("account").id, "supabase").catch(() => null);
+  return c.json({ configured: !!row, ...(row?.public ?? {}) });
+});
+
+api.put("/connectors/supabase", async (c) => {
+  const token = (await body<{ token: string }>(c)).token?.trim();
+  if (!token) return c.json({ error: "missing_token" }, 400);
+  try {
+    const out = await saveSupabase(c.env, c.get("account").id, token);
+    await refreshBots(c.env, c.get("account").id);
+    return c.json({ configured: true, ...out, last4: token.slice(-4) });
+  } catch (err) {
+    if (err instanceof SupabaseError) return c.json({ error: "invalid_supabase_token", detail: err.message }, 400);
+    throw err;
+  }
+});
+
+/** Re-read the project list (after creating a project in Supabase). */
+api.post("/connectors/supabase/refresh", async (c) => {
+  const row = await getConnector<{ token: string }>(c.env, c.get("account").id, "supabase");
+  if (!row) return notFound(c);
+  try {
+    return c.json({ configured: true, ...(await saveSupabase(c.env, c.get("account").id, row.config.token)) });
+  } catch (err) {
+    if (err instanceof SupabaseError) return c.json({ error: "supabase_error", detail: err.message }, 400);
+    throw err;
+  }
 });
 
 api.patch("/links/:lid", async (c) => {

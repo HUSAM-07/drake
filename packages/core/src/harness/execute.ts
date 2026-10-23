@@ -9,6 +9,14 @@ export interface ToolOutcome {
   ok: boolean;
   /** Deferred tools to add to the run (from tool_search). */
   loadTools?: string[];
+  /** Structured result for the UI, saved on the transcript entry. Never shown to the model. */
+  data?: unknown;
+}
+
+/** Per-call context for tools that report live progress or must resume after an engine retry. */
+export interface ToolContext {
+  callId: string;
+  progress(data: unknown): void;
 }
 
 const MAX_OUTPUT = 12_000;
@@ -42,6 +50,7 @@ export async function executeTool(
   args: Record<string, unknown>,
   rt: ToolRuntime,
   loaded: string[],
+  ctx: ToolContext = { callId: "", progress: () => {} },
 ): Promise<ToolOutcome> {
   try {
     switch (name) {
@@ -134,6 +143,14 @@ export async function executeTool(
       case "send_to_bot": {
         const r = await rt.sendToBot(String(args.handle ?? "").replace(/^@/, ""), String(args.text ?? ""));
         return { ok: r.ok, output: r.detail };
+      }
+      case "supabase_query":
+      case "supabase_schema":
+      case "supabase_dry_run":
+      case "supabase_apply_migration": {
+        if (!rt.supabase) return { ok: false, output: "Supabase isn't connected. Ask the user to connect it under Connect Apps." };
+        const r = await rt.supabase(name, args, ctx);
+        return { ok: r.ok, output: truncate(r.output, MAX_OUTPUT), data: r.data };
       }
       case "create_task": {
         if (!rt.createTask) return { ok: false, output: "The Delegate board isn't available here." };

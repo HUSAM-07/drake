@@ -130,6 +130,9 @@
   --bd-green: #7ad69a;
   --bd-green-bg: rgb(52 199 89 / 0.14);
   --bd-switch: #4f7cf7;
+  --mig-green: #4ade80;
+  --mig-green-bg: rgb(74 222 128 / 0.1);
+  --mention: #7fa8ff;
   color-scheme: dark;
 }
 
@@ -204,6 +207,9 @@
   --bd-green: #2f8a4a;
   --bd-green-bg: #e3f5e8;
   --bd-switch: #3b72f0;
+  --mig-green: #1f9d55;
+  --mig-green-bg: rgb(52 199 89 / 0.1);
+  --mention: #2563eb;
   color-scheme: light;
 }
 
@@ -900,4 +906,39 @@
 }
 .bd-spin {
   animation: bd-spin 0.9s linear infinite;
+}
+
+/* Live replies: each word fades in out of a blur (see BlurReveal in Chat.tsx). */
+@keyframes blur-word {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+.blur-word {
+  animation: blur-word 0.45s ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .blur-word {
+    animation: none;
+  }
+}
+
+/* In-progress status text (e.g. "Reading acme-prod's schema"): a light sweep across the words. */
+@keyframes shimmer-text {
+  to {
+    background-position: -200% 0;
+  }
+}
+.shimmer-text {
+  background: linear-gradient(90deg, var(--muted) 30%, var(--text) 50%, var(--muted) 70%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer-text 1.6s linear infinite;
 }

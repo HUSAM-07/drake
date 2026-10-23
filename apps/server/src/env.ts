@@ -31,6 +31,8 @@ export interface Env {
   APPLE_PRIVATE_KEY?: string;
   /** Test only: send every Apple call to this base (scripts/fake-openrouter.mjs). */
   APPLE_TEST_BASE?: string;
+  /** Supabase Management API base; tests point it at the fixture. */
+  SUPABASE_API_BASE?: string;
   DEFAULT_MODEL: string;
   FAST_MODEL: string;
   REVIEW_MODEL: string;

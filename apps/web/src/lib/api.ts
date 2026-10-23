@@ -88,6 +88,12 @@ export interface OpenRouterStatus {
   limit?: number | null;
 }
 
+export interface SupabaseStatus {
+  configured: boolean;
+  projects?: { ref: string; name: string; region: string }[];
+  last4?: string;
+}
+
 export interface ConnectorInfo {
   configured: boolean;
   username?: string;
@@ -105,7 +111,7 @@ export interface Board {
   now: number;
 }
 
-export type ProjectInput = Partial<Pick<Project, "name" | "emoji" | "color" | "description" | "defaultModel" | "autoAssign" | "position">>;
+export type ProjectInput = Partial<Pick<Project, "name" | "emoji" | "color" | "description" | "defaultModel" | "autoAssign" | "position" | "supabaseRef">>;
 
 export const api = {
   signup: (b: { email: string; password: string; name?: string; timezone?: string }) => req<{ token: string }>("POST", "/api/auth/signup", b),
@@ -197,6 +203,10 @@ export const api = {
   assignTask: (id: string, botId: string, position?: number) => req<Task>("POST", `/api/tasks/${id}/assign`, { botId, position }),
   unassignTask: (id: string, position?: number) => req<Task>("POST", `/api/tasks/${id}/unassign`, { position }),
   deleteTask: (id: string) => req("DELETE", `/api/tasks/${id}`),
+
+  supabase: () => req<SupabaseStatus>("GET", "/api/connectors/supabase"),
+  connectSupabase: (token: string) => req<SupabaseStatus>("PUT", "/api/connectors/supabase", { token }),
+  refreshSupabase: () => req<SupabaseStatus>("POST", "/api/connectors/supabase/refresh"),
 
   connectors: () => req<{ telegram: ConnectorInfo; slack: ConnectorInfo }>("GET", "/api/connectors"),
   setupTelegram: (botToken: string) => req<{ username: string; linkUrl: string; code: string }>("PUT", "/api/connectors/telegram", { botToken }),

@@ -44,6 +44,7 @@ import { makeEngine } from "../engine";
 import type { Env } from "../env";
 import { browse } from "../browser";
 import { findProject, getProject, listProjects } from "../board";
+import { applyMigration, queryFor, resolveSupabase, SupabaseError, supabaseDryRun, supabaseQuery, supabaseSchema, type SupabaseProject } from "../connectors/supabase";
 
 export interface WakeInput {
   kind: WakeKind;
@@ -75,6 +76,7 @@ type TranscriptRow = {
   wake: string | null;
   created_at: number;
   attachments: string | null;
+  data: string | null;
 };
 
 type InboxRow = {
@@ -103,6 +105,12 @@ function describeConnections(env: Env, rows: { kind: string; public: string }[])
       lines.push(`Google (${pub.email ?? "connected"}): ${services}. Tools: gmail_search, gmail_read, gmail_draft, gmail_send, drive_search, docs_create, docs_read, docs_append. Load them with tool_search, e.g. "gmail".`);
     } else if (r.kind === "telegram") lines.push(`Telegram (@${pub.username ?? "bot"}): the user can talk to you there; send_to_user also reaches linked chats.`);
     else if (r.kind === "slack") lines.push(`Slack (${pub.team ?? "workspace"}): the user can talk to you there; send_to_user also reaches linked channels.`);
+    else if (r.kind === "supabase") {
+      const projects = (pub.projects as SupabaseProject[] | undefined) ?? [];
+      lines.push(
+        `Supabase (${projects.map((p) => `${p.name} [${p.ref}]`).join(", ") || "no projects"}): Postgres databases. "@Supabase" in a message means this. Tools: supabase_schema, supabase_query, supabase_dry_run, supabase_apply_migration. Load them with tool_search, e.g. "supabase migration". For a schema change: read the schema, dry-run, then apply (the user watches it live).`,
+      );
+    }
   }
   return lines;
 }
@@ -134,7 +142,7 @@ export class BotAgent extends DurableObject<Env> {
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
         id TEXT NOT NULL UNIQUE, run_id TEXT, thread TEXT NOT NULL, kind TEXT NOT NULL, role TEXT NOT NULL,
         text TEXT NOT NULL, author TEXT, surface TEXT, tool_calls TEXT, tool_call_id TEXT, tool_name TEXT,
-        visible INTEGER NOT NULL, wake TEXT, created_at INTEGER NOT NULL, attachments TEXT
+        visible INTEGER NOT NULL, wake TEXT, created_at INTEGER NOT NULL, attachments TEXT, data TEXT
       );
       CREATE INDEX IF NOT EXISTS transcript_thread ON transcript(thread, seq);
       CREATE INDEX IF NOT EXISTS transcript_run ON transcript(run_id);
@@ -154,6 +162,7 @@ export class BotAgent extends DurableObject<Env> {
     // Bots created before attachments existed: add the column in place.
     const cols = this.sql.exec<{ name: string }>(`PRAGMA table_info(transcript)`).toArray();
     if (!cols.some((c) => c.name === "attachments")) this.sql.exec(`ALTER TABLE transcript ADD COLUMN attachments TEXT`);
+    if (!cols.some((c) => c.name === "data")) this.sql.exec(`ALTER TABLE transcript ADD COLUMN data TEXT`);
   }
 
   // ================================================================ kv / config
@@ -244,6 +253,7 @@ export class BotAgent extends DurableObject<Env> {
       visible: !!r.visible,
       wake: r.wake ? JSON.parse(r.wake) : null,
       attachments: r.attachments ? JSON.parse(r.attachments) : null,
+      ...(r.data ? { data: JSON.parse(r.data) } : {}),
       createdAt: r.created_at,
     };
   }
@@ -252,8 +262,8 @@ export class BotAgent extends DurableObject<Env> {
     const entryId = newId("ent");
     const createdAt = e.createdAt ?? Date.now();
     this.sql.exec(
-      `INSERT INTO transcript (id, run_id, thread, kind, role, text, author, surface, tool_calls, tool_call_id, tool_name, visible, wake, created_at, attachments)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO transcript (id, run_id, thread, kind, role, text, author, surface, tool_calls, tool_call_id, tool_name, visible, wake, created_at, attachments, data)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       entryId,
       e.runId ?? null,
       e.thread,
@@ -269,6 +279,7 @@ export class BotAgent extends DurableObject<Env> {
       e.wake ? JSON.stringify(e.wake) : null,
       createdAt,
       e.attachments?.length ? JSON.stringify(e.attachments) : null,
+      e.data === undefined ? null : JSON.stringify(e.data),
     );
     const entry: TranscriptEntry = { ...e, id: entryId, botId: this.config().id, createdAt };
     if (entry.visible && entry.role === "assistant") {
@@ -567,14 +578,22 @@ export class BotAgent extends DurableObject<Env> {
     const [skills, team, connectors, project] = await Promise.all([
       this.env.DB.prepare(`SELECT name, description FROM skills WHERE account_id = ? ORDER BY name`).bind(cfg.accountId).all<{ name: string; description: string }>(),
       this.env.DB.prepare(`SELECT handle, name, role FROM bots WHERE account_id = ? AND id != ? ORDER BY created_at`).bind(cfg.accountId, cfg.id).all<{ handle: string; name: string; role: string }>(),
-      this.env.DB.prepare(`SELECT kind, public FROM connectors WHERE account_id = ? AND kind IN ('google', 'telegram', 'slack') ORDER BY kind`).bind(cfg.accountId).all<{ kind: string; public: string }>(),
-      this.env.DB.prepare(`SELECT p.name, p.description FROM projects p JOIN bots b ON b.project_id = p.id WHERE b.id = ? AND p.archived_at IS NULL`).bind(cfg.id).first<{ name: string; description: string }>(),
+      this.env.DB.prepare(`SELECT kind, public FROM connectors WHERE account_id = ? AND kind IN ('google', 'telegram', 'slack', 'supabase') ORDER BY kind`).bind(cfg.accountId).all<{ kind: string; public: string }>(),
+      this.env.DB.prepare(`SELECT p.name, p.description, p.supabase_ref FROM projects p JOIN bots b ON b.project_id = p.id WHERE b.id = ? AND p.archived_at IS NULL`)
+        .bind(cfg.id)
+        .first<{ name: string; description: string; supabase_ref: string | null }>(),
     ]);
     this.accountCache = {
       skills: skills.results ?? [],
       team: team.results ?? [],
       connections: describeConnections(this.env, connectors.results ?? []),
-      project: project ?? null,
+      project: project
+        ? {
+            name: project.name,
+            // The linked database rides along with the description so the prompt names it.
+            description: [project.description, project.supabase_ref ? `Its database is the Supabase project with ref ${project.supabase_ref}; supabase_* tools use it by default.` : ""].filter(Boolean).join("\n"),
+          }
+        : null,
       at: Date.now(),
     };
   }
@@ -697,6 +716,27 @@ export class BotAgent extends DurableObject<Env> {
         const t = await self.hub().createTask({ accountId: cfg.accountId, projectId: project.id, title: i.title, body: i.body, createdBy: `@${cfg.handle}`, botId });
         const where = botId ? `queued it on @${i.agent}` : project.auto_assign ? "Auto mode will hand it to the first free agent" : "it's waiting in Unassigned";
         return `Added "${t.title}" to the ${project.name} board; ${where}. Task id ${t.id}.`;
+      },
+      async supabase(tool, args, ctx) {
+        const found = await resolveSupabase(self.env, cfg.accountId, cfg.id, args.project ? String(args.project) : undefined);
+        if ("error" in found) return { ok: false, output: found.error };
+        const q = queryFor(self.env, found.token, found.project.ref);
+        try {
+          if (tool === "supabase_schema") return await supabaseSchema(q, found.project, Array.isArray(args.tables) ? args.tables.map(String) : undefined);
+          if (tool === "supabase_query") return await supabaseQuery(q, found.project, String(args.sql ?? ""));
+          if (tool === "supabase_dry_run") return await supabaseDryRun(q, found.project, String(args.sql ?? ""));
+          const key = `mig:${ctx.callId}`;
+          return await applyMigration(
+            { q, ctx, load: () => self.kvGet(key, null), save: (s) => self.kvSet(key, s) },
+            found.project,
+            String(args.name ?? "migration").replace(/[^\w-]+/g, "_").slice(0, 60),
+            String(args.sql ?? ""),
+            (args.summaries && typeof args.summaries === "object" ? args.summaries : {}) as Record<string, string>,
+          );
+        } catch (err) {
+          if (err instanceof SupabaseError) return { ok: false, output: `Supabase: ${err.message}` };
+          throw err;
+        }
       },
       createRoutine: (i) => self.addRoutine(i),
       listRoutines: () => self.routines(),

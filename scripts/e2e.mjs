@@ -518,6 +518,53 @@ async function main() {
   ok((await api("DELETE", `/api/tasks/${fromBot.id}`)).status === 200, "delete a task");
   ok(board.agents.length === 2 && board.agents.every((a) => typeof a.costPerMin === "number"), "the board lists the project's agents with $/min");
 
+  console.log("supabase");
+  ok((await fetch(`${FAKE}/supabase/__reset`, { method: "POST" })).ok, "fake Supabase reseeded (Postgres in Podman)");
+  const sbBad = await api("PUT", "/api/connectors/supabase", { token: "not-a-token" });
+  ok(sbBad.status === 400 && sbBad.json.error === "invalid_supabase_token", "a token Supabase rejects is refused");
+  const sb = await api("PUT", "/api/connectors/supabase", { token: "sbp_e2e_fake_token_1234" });
+  ok(sb.status === 200 && sb.json.projects?.[0]?.name === "acme-prod" && !JSON.stringify(sb.json).includes("sbp_e2e"), "connect Supabase; project list stored, token never echoed");
+  const ref = sb.json.projects[0].ref;
+  ok((await api("PATCH", `/api/projects/${pid}`, { supabaseRef: "nope" })).status === 400, "linking an unknown Supabase project is refused");
+  ok((await api("PATCH", `/api/projects/${pid}`, { supabaseRef: ref })).json.supabaseRef === ref, "link a shipwith project to a Supabase project");
+  const progress = [];
+  const onProgress = (m) => {
+    const e = JSON.parse(m.data);
+    if (e.type === "tool.progress") progress.push(e.data);
+  };
+  ws.addEventListener("message", onProgress);
+  await say(builder.id, "Can we run this migration on @Supabase");
+  await waitIdle(builder.id, "migration run", 60000);
+  const mig = (await api("GET", `/api/bots/${builder.id}/messages?limit=60`)).json;
+  const dry = mig.find((e) => e.kind === "tool_result" && e.toolName === "supabase_dry_run");
+  ok(dry?.data?.kind === "supabase-status" && dry.data.ok && dry.data.text === "Dry-ran it on acme-prod", "dry run reports a status line");
+  const applied = mig.find((e) => e.kind === "tool_result" && e.toolName === "supabase_apply_migration");
+  const view = applied?.data;
+  ok(view?.status === "applied" && view.steps.length === 10 && view.steps.every((s) => s.status === "done"), "the migration applied all 10 statements");
+  ok(view && view.tables.map((t) => t.name).join() === "workspaces,users,projects,messages", "tables appear in order of first touch");
+  const ws1 = view?.tables.find((t) => t.name === "workspaces");
+  ok(ws1?.created && ws1.rowCount === 3 && ws1.summary === "New table, a workspace for each organisation", "new table shown with its rows and the agent's summary");
+  const msgT = view?.tables.find((t) => t.name === "messages");
+  const wcol = msgT?.columns.find((c) => c.name === "workspace_id");
+  ok(wcol?.touched && wcol.indexed && wcol.fk?.table === "workspaces" && msgT.rows.length === 5 && msgT.rows.every((r) => r.workspace_id), "messages.workspace_id is new, indexed, a foreign key and filled in");
+  ok(msgT && Object.values(msgT.labels.workspace_id ?? {}).every((l) => ["acme", "globex", "initech"].includes(l)) && Object.keys(msgT.labels.workspace_id ?? {}).length > 0, "foreign keys resolve to the workspace's name");
+  ok(msgT?.summary === "3,000 messages · workspace_id filled in, indexed", "a deterministic summary when the agent gives none");
+  ok(view?.tables.find((t) => t.name === "projects")?.columns.some((c) => c.name === "created_by" && c.touched), "a renamed column is highlighted");
+  ok(progress.length >= 10 && progress.some((p) => p.status === "running" && p.current != null) && progress.at(-1)?.status === "applied", "live progress streamed over realtime");
+  const fin = (await lastAssistant(builder.id))?.text ?? "";
+  ok(/^Done in \*\*[\d.]+s\.\*\*/.test(fin), "the agent reports the time it took");
+  const reapply = mig.find((e) => e.kind === "tool_call" && e.toolCalls?.some((c) => c.function.name === "supabase_apply_migration"));
+  ok(reapply?.visible && /applying it to \*\*acme-prod\*\*/.test(reapply.text), "the lead-in sentence sits above the card");
+  ok(/Supabase \(acme-prod \[/.test((await (await fetch(`${FAKE}/last-system`)).json()).system) && /Supabase project with ref/.test((await (await fetch(`${FAKE}/last-system`)).json()).system), "the prompt lists Supabase and the linked database");
+
+  await say(builder.id, "Can we run this broken migration on @Supabase");
+  await waitIdle(builder.id, "broken migration run", 60000);
+  const broken = (await api("GET", `/api/bots/${builder.id}/messages?limit=20`)).json.filter((e) => e.kind === "tool_result" && e.toolName === "supabase_dry_run").at(-1);
+  ok(broken?.data?.ok === false && /relation "accounts" does not exist/.test(broken.text), "a failing dry run reports the Postgres error");
+  const brokenRun = (await api("GET", `/api/bots/${builder.id}/messages?limit=20`)).json;
+  ok(!brokenRun.slice(brokenRun.findLastIndex((e) => e.kind === "user")).some((e) => e.toolCalls?.some((c) => c.function.name === "supabase_apply_migration")), "after a failed dry run nothing is applied");
+  ws.removeEventListener("message", onProgress);
+
   ok((await api("DELETE", `/api/projects/${side.id}`)).status === 200, "delete a project");
   ok((await api("GET", `/api/bots/${legacy.id}`)).json.projectId === null && !(await api("GET", "/api/projects")).json.some((p) => p.id === side.id), "deleting a project keeps its agents");
 

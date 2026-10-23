@@ -26,11 +26,12 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import type { Approval, Attachment, BotSummary, ToolCall } from "@shipwith/core";
+import type { Approval, Attachment, BotSummary, MigrationView, SupabaseStatus, ToolCall } from "@shipwith/core";
 import type { Entry } from "../lib/api";
 import { api } from "../lib/api";
 import { ACCEPTED_IMAGES, prepareImage } from "../lib/images";
-import { actions, toast, useStore } from "../lib/store";
+import { actions, freshIds, toast, useStore } from "../lib/store";
+import { MigrationCard, SupabaseMark, SupabaseStatusLine } from "./MigrationCard";
 import { liquidSpring, materialize } from "../lib/liquid";
 import { Avatar, clock, LiquidButton, Markdown, statusColor, statusLabel, Thinking } from "./ui";
 
@@ -231,7 +232,12 @@ type Row =
   | { kind: "assistant"; entry: Entry; bot: BotSummary }
   | { kind: "send"; entry: Entry; text: string; bot: BotSummary }
   | { kind: "tools"; key: string; calls: { call: ToolCall; result?: Entry; approval?: Approval }[] }
+  /** Supabase schema / dry-run / query calls in a row collapse into one status line that updates in place. */
+  | { kind: "supabase"; key: string; call: ToolCall; result?: Entry; botId: string }
+  | { kind: "migration"; call: ToolCall; result?: Entry; approval?: Approval }
   | { kind: "note"; entry: Entry };
+
+const SUPABASE_STATUS_TOOLS = new Set(["supabase_schema", "supabase_dry_run", "supabase_query"]);
 
 function buildRows(entries: Entry[], bot: BotSummary, approvals: Approval[]): Row[] {
   const results = new Map<string, Entry>();
@@ -245,12 +251,17 @@ function buildRows(entries: Entry[], bot: BotSummary, approvals: Approval[]): Ro
       if (e.text.trim()) rows.push({ kind: "assistant", entry: e, bot });
     } else if (e.kind === "tool_call") {
       if (e.text.trim() && e.visible) rows.push({ kind: "assistant", entry: e, bot });
-      const calls = (e.toolCalls ?? []).filter((c) => c.function.name !== "send_to_user");
-      if (calls.length) {
+      // tool_search is plumbing (loading tools), not something the user needs to see.
+      for (const c of (e.toolCalls ?? []).filter((c) => c.function.name !== "send_to_user" && c.function.name !== "tool_search")) {
         const last = rows[rows.length - 1];
-        const items = calls.map((c) => ({ call: c, result: results.get(c.id), approval: approvals.find((a) => a.toolCallId === c.id) }));
-        if (last?.kind === "tools") last.calls.push(...items);
-        else rows.push({ kind: "tools", key: e.id, calls: items });
+        const result = results.get(c.id);
+        const approval = approvals.find((a) => a.toolCallId === c.id);
+        if (SUPABASE_STATUS_TOOLS.has(c.function.name)) {
+          if (last?.kind === "supabase") Object.assign(last, { call: c, result });
+          else rows.push({ kind: "supabase", key: `${e.id}-sb`, call: c, result, botId: bot.id });
+        } else if (c.function.name === "supabase_apply_migration") rows.push({ kind: "migration", call: c, result, approval });
+        else if (last?.kind === "tools") last.calls.push({ call: c, result, approval });
+        else rows.push({ kind: "tools", key: `${e.id}-${c.id}`, calls: [{ call: c, result, approval }] });
       }
       for (const c of e.toolCalls ?? []) if (c.function.name === "send_to_user") rows.push({ kind: "send", entry: e, text: String(args(c).text ?? ""), bot });
     } else if (e.kind === "system_note") rows.push({ kind: "note", entry: e });
@@ -258,7 +269,98 @@ function buildRows(entries: Entry[], bot: BotSummary, approvals: Approval[]): Ro
   return rows;
 }
 
-const rowKey = (r: Row) => (r.kind === "tools" ? r.key : r.kind === "send" ? `${r.entry.id}-send` : r.entry.id);
+const rowKey = (r: Row) => (r.kind === "tools" || r.kind === "supabase" ? r.key : r.kind === "migration" ? r.call.id : r.kind === "send" ? `${r.entry.id}-send` : r.entry.id);
+
+/** The Supabase project a call targets, for "Reading acme-prod's schema" before the result names it. */
+function useSupabaseName(call: ToolCall, botId: string | undefined): string | null {
+  const projects = useStore((s) => s.supabase?.projects ?? []);
+  const linked = useStore((s) => {
+    const pid = botId ? s.bots[botId]?.projectId : null;
+    return pid ? (s.projects.find((p) => p.id === pid)?.supabaseRef ?? null) : null;
+  });
+  const named = args(call).project as string | undefined;
+  const p = projects.find((x) => x.ref === named || x.name === named) ?? projects.find((x) => x.ref === linked) ?? (projects.length === 1 ? projects[0] : null);
+  return p?.name ?? named ?? null;
+}
+
+function SupabaseRow({ call, result, botId }: { call: ToolCall; result?: Entry; botId?: string }) {
+  const name = useSupabaseName(call, botId);
+  const on = name ?? "the database";
+  const pending = result
+    ? null
+    : call.function.name === "supabase_schema"
+      ? `Reading ${name ? `${name}'s` : "the"} schema`
+      : call.function.name === "supabase_dry_run"
+        ? `Dry-running it on ${on}`
+        : `Querying ${on}`;
+  const status = (result?.data as SupabaseStatus | undefined) ?? (result ? { kind: "supabase-status" as const, project: { ref: "", name: on }, ok: !/fail|error/i.test(result.text.slice(0, 80)), text: result.text.split("\n")[0].slice(0, 90) } : null);
+  return <SupabaseStatusLine status={status} pending={pending} />;
+}
+
+function MigrationRow({ call, result, approval }: { call: ToolCall; result?: Entry; approval?: Approval }) {
+  const progress = useStore((s) => s.progress[call.id]) as MigrationView | undefined;
+  // Cards that start while we watch play back live; ones loaded from history render finished.
+  const live = useRef(!result).current;
+  const view = (result?.data as MigrationView | undefined) ?? progress;
+  if (approval) return <ApprovalCard approval={approval} compact />;
+  if (!view) return result ? <ToolChip call={call} result={result} /> : <SupabaseStatusLine status={null} pending="Preparing the migration" />;
+  return <MigrationCard view={view} live={live} />;
+}
+
+/** Words of a reply that arrived while you watched fade in out of a blur, one after another. */
+function RevealMarkdown({ text, reveal, className }: { text: string; reveal: boolean; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const done = useRef(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !reveal || done.current) return;
+    done.current = true;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+    let i = 0;
+    for (const node of nodes) {
+      const frag = document.createDocumentFragment();
+      for (const part of node.data.split(/(\s+)/)) {
+        if (!part) continue;
+        if (/^\s+$/.test(part)) frag.append(part);
+        else {
+          const span = document.createElement("span");
+          span.className = "blur-word";
+          span.style.animationDelay = `${Math.min(i++ * 32, 1600)}ms`;
+          span.textContent = part;
+          frag.append(span);
+        }
+      }
+      node.replaceWith(frag);
+    }
+  }, [reveal]);
+  return (
+    <div ref={ref}>
+      <Markdown text={text} className={className} />
+    </div>
+  );
+}
+
+const MENTION_STYLE: Record<string, string> = { Supabase: "bg-[var(--mig-green-bg)] text-[var(--mig-green)]" };
+
+/** "@Supabase" in a sent message becomes a chip. */
+function WithMentions({ text }: { text: string }) {
+  const parts = text.split(/(@(?:Supabase|Google|Gmail|Drive|Docs)\b)/);
+  return (
+    <>
+      {parts.map((p, i) =>
+        i % 2 ? (
+          <span key={i} className={`rounded-[7px] px-1.5 py-[1px] font-medium ${MENTION_STYLE[p.slice(1)] ?? "bg-surface-3"}`}>
+            {p.slice(1)}
+          </span>
+        ) : (
+          p
+        ),
+      )}
+    </>
+  );
+}
 
 function RowView({ row }: { row: Row }) {
   switch (row.kind) {
@@ -267,7 +369,11 @@ function RowView({ row }: { row: Row }) {
         <div className="flex justify-end">
           <div className="flex max-w-[min(82%,600px)] flex-col items-end">
             {row.entry.attachments?.length ? <AttachmentGrid attachments={row.entry.attachments} /> : null}
-            {row.entry.text && <div className="bubble-me px-4 py-2.5 text-[16px] leading-[1.38] tracking-[-0.018em] whitespace-pre-wrap">{row.entry.text}</div>}
+            {row.entry.text && (
+              <div className="bubble-me px-4 py-2.5 text-[16px] leading-[1.38] tracking-[-0.018em] whitespace-pre-wrap">
+                <WithMentions text={row.entry.text} />
+              </div>
+            )}
             <div className="mt-1 pr-2 text-[11px] font-medium text-muted">
               {row.entry.surface && SURFACE_LABEL[row.entry.surface] ? `via ${SURFACE_LABEL[row.entry.surface]} · ` : ""}
               {clock(row.entry.createdAt)}
@@ -308,7 +414,7 @@ function RowView({ row }: { row: Row }) {
                 <Markdown text={row.text} />
               </div>
             ) : (
-              <Markdown text={row.entry.text} className={!row.entry.visible ? "opacity-60" : ""} />
+              <RevealMarkdown text={row.entry.text} reveal={freshIds.has(row.entry.id)} className={!row.entry.visible ? "opacity-60" : ""} />
             )}
           </div>
         </div>
@@ -328,6 +434,18 @@ function RowView({ row }: { row: Row }) {
           ))}
         </div>
       );
+    case "supabase":
+      return (
+        <div className="pl-[42px]">
+          <SupabaseRow call={row.call} result={row.result} botId={row.botId} />
+        </div>
+      );
+    case "migration":
+      return (
+        <div className="pl-[42px]">
+          <MigrationRow call={row.call} result={row.result} approval={row.approval} />
+        </div>
+      );
     case "note":
       return <div className="mx-auto max-w-md rounded-[16px] bg-surface-2 px-4 py-2.5 text-center text-[13px] text-muted">{row.entry.text}</div>;
   }
@@ -345,6 +463,9 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
   const approvals = useStore((s) => s.approvals);
   const activity = useStore((s) => s.activity[bot.id]);
   const needsKey = useStore((s) => s.me?.openrouter && !s.me.openrouter.connected);
+  const supabaseOn = useStore((s) => !!s.supabase?.configured);
+  const project = useStore((s) => (bot.projectId ? s.projects.find((p) => p.id === bot.projectId) : undefined));
+  const mentions = useMemo<Mention[]>(() => (supabaseOn ? [{ name: "Supabase", description: "Databases, auth and storage", icon: <SupabaseMark size={17} /> }] : []), [supabaseOn]);
   const scroller = useRef<HTMLDivElement>(null);
   const [stick, setStick] = useState(true);
 
@@ -362,6 +483,17 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
     const el = scroller.current;
     if (el && stick) el.scrollTop = el.scrollHeight;
   }, [rows.length, activity, stick, entries]);
+  // Content can grow without new entries (a live migration card, images loading): keep pinned.
+  const content = useRef<HTMLDivElement>(null);
+  const stickRef = useRef(stick);
+  stickRef.current = stick;
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || !content.current) return;
+    const ro = new ResizeObserver(() => stickRef.current && (el.scrollTop = el.scrollHeight));
+    ro.observe(content.current);
+    return () => ro.disconnect();
+  }, []);
 
   const onScroll = async () => {
     const el = scroller.current;
@@ -390,7 +522,7 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
     <div className="relative flex h-full min-w-0 flex-1 flex-col">
       <BotHeader bot={bot} onTogglePanel={onTogglePanel} panelOpen={panelOpen} />
       <div ref={scroller} onScroll={onScroll} className="scroll-edge flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-[760px] space-y-5 px-4 pt-24 pb-40 sm:px-6">
+        <div ref={content} className="mx-auto w-full max-w-[760px] space-y-5 px-4 pt-24 pb-40 sm:px-6">
           {entries && rows.length === 0 && (
             <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="flex flex-col items-center pt-[6vh] text-center">
               <Avatar emoji={bot.emoji} color={bot.color} size={88} />
@@ -443,7 +575,15 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
       <Composer
         key={bot.id}
         allowImages
-        placeholder={`Message ${bot.name}`}
+        mentions={mentions}
+        placeholder={mentions.length ? "Ask anything, or type @ for connectors" : `Message ${bot.name}`}
+        chip={
+          project && (
+            <Link to={`/app/project/${project.id}`} className="inline-flex items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-1 text-[12.5px] text-text-2 shadow-[inset_0_0_0_1px_var(--line)] hover:text-text">
+              <FolderOpen size={13} /> {project.name}
+            </Link>
+          )
+        }
         onSend={(t, attachments) => actions.send(bot.id, t, attachments)}
         hint={working ? "Working — new messages join the current run" : undefined}
         notice={
@@ -456,6 +596,26 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
         }
       />
     </div>
+  );
+}
+
+export interface Mention {
+  name: string;
+  description: string;
+  icon: ReactNode;
+}
+
+/** Text with complete @Mentions (and the one being typed) in the mention colour. */
+function renderMentions(text: string, mentions: Mention[]): ReactNode[] {
+  const names = mentions.map((m) => m.name).join("|");
+  return text.split(new RegExp(`(@(?:${names})\\b|@\\w*$)`)).map((p, i) =>
+    i % 2 ? (
+      <span key={i} className="text-[var(--mention)]">
+        {p}
+      </span>
+    ) : (
+      <span key={i}>{p}</span>
+    ),
   );
 }
 
@@ -481,6 +641,8 @@ export function Composer({
   hint,
   notice,
   allowImages = false,
+  mentions = [],
+  chip,
 }: {
   placeholder: string;
   onSend: (text: string, attachments: Attachment[]) => void;
@@ -488,8 +650,34 @@ export function Composer({
   /** Shown above the input, inside the floating composer (e.g. "connect your key"). */
   notice?: ReactNode;
   allowImages?: boolean;
+  /** Connectors offered when you type "@". */
+  mentions?: Mention[];
+  /** A small pill inside the composer, e.g. the agent's project. */
+  chip?: ReactNode;
 }) {
   const [text, setText] = useState("");
+  const [caret, setCaret] = useState(0);
+  const [pick, setPick] = useState(0);
+  const [dismissed, setDismissed] = useState("");
+  const mirror = useRef<HTMLDivElement>(null);
+  // "@Sup|" before the caret opens the connector card; the rest of the name shows as ghost text.
+  const at = mentions.length ? /(^|\s)@(\w*)$/.exec(text.slice(0, caret)) : null;
+  const query = at?.[2] ?? "";
+  const matches = at ? mentions.filter((m) => m.name.toLowerCase().startsWith(query.toLowerCase())) : [];
+  const open = matches.length > 0 && dismissed !== text;
+  const choice = open ? matches[Math.min(pick, matches.length - 1)] : null;
+  const ghost = choice && caret === text.length ? choice.name.slice(query.length) : "";
+  useEffect(() => setPick(0), [query]);
+  const accept = (m: Mention) => {
+    const before = text.slice(0, caret).replace(/@(\w*)$/, `@${m.name} `);
+    const next = before + text.slice(caret).replace(/^\w+/, "");
+    setText(next);
+    requestAnimationFrame(() => {
+      ref.current?.focus();
+      ref.current?.setSelectionRange(before.length, before.length);
+      setCaret(before.length);
+    });
+  };
   const [pending, setPending] = useState<Pending[]>([]);
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -544,6 +732,38 @@ export function Composer({
           )}
         </AnimatePresence>
         {notice && <div className="mb-2">{notice}</div>}
+        <AnimatePresence>
+          {open && (
+            <motion.div
+              initial={{ opacity: 0, y: 6, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 6, scale: 0.98 }}
+              transition={{ duration: 0.16 }}
+              className="glass mb-2 w-full max-w-[400px] overflow-hidden rounded-[20px] p-1.5"
+              role="listbox"
+            >
+              {matches.map((m, i) => (
+                <button
+                  key={m.name}
+                  role="option"
+                  aria-selected={m === choice}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    accept(m);
+                  }}
+                  onMouseEnter={() => setPick(i)}
+                  className={`flex w-full items-start gap-2.5 rounded-[14px] px-3 py-2 text-left ${m === choice ? "bg-surface-3" : ""}`}
+                >
+                  <span className="mt-0.5">{m.icon}</span>
+                  <span className="min-w-0">
+                    <span className="block text-[15px] font-medium tracking-[-0.015em]">{m.name}</span>
+                    <span className="block truncate text-[13px] text-muted">{m.description}</span>
+                  </span>
+                </button>
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
         <div
           className={`glass lens rounded-[28px] p-1.5 ${allowImages ? "pl-1.5" : "pl-5"}`}
           onDragOver={allowImages ? (e) => e.preventDefault() : undefined}
@@ -569,6 +789,7 @@ export function Composer({
               ))}
             </div>
           )}
+          {chip && <div className="flex px-2 pt-1">{chip}</div>}
           <div className="flex items-end gap-2">
           {allowImages && (
             <>
@@ -588,7 +809,17 @@ export function Composer({
               />
             </>
           )}
+          <div className="relative min-w-0 flex-1">
+          {mentions.length > 0 && (
+            // Mirror under the transparent textarea: colours mentions and shows the ghost completion.
+            <div ref={mirror} aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden py-2.5 text-[16px] leading-[1.38] tracking-[-0.018em] break-words whitespace-pre-wrap">
+              {renderMentions(text, mentions)}
+              {ghost && <span className="text-[var(--mention)] opacity-45">{ghost}</span>}
+            </div>
+          )}
           <textarea
+            onScroll={(e) => mirror.current && (mirror.current.scrollTop = e.currentTarget.scrollTop)}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
             onPaste={
               allowImages
                 ? (e) => {
@@ -603,8 +834,26 @@ export function Composer({
             ref={ref}
             rows={1}
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value);
+              setCaret(e.target.selectionStart ?? e.target.value.length);
+            }}
             onKeyDown={(e) => {
+              if (choice && (e.key === "Tab" || e.key === "Enter") && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                accept(choice);
+                return;
+              }
+              if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                e.preventDefault();
+                setPick((p) => (p + (e.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length);
+                return;
+              }
+              if (open && e.key === "Escape") {
+                e.preventDefault();
+                setDismissed(text);
+                return;
+              }
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 submit();
@@ -612,8 +861,9 @@ export function Composer({
             }}
             placeholder={placeholder}
             aria-label={placeholder}
-            className="relative max-h-[220px] flex-1 resize-none bg-transparent py-2.5 text-[16px] leading-[1.38] tracking-[-0.018em] outline-none placeholder:text-faint focus-visible:outline-none"
+            className={`relative block max-h-[220px] w-full resize-none bg-transparent py-2.5 text-[16px] leading-[1.38] tracking-[-0.018em] outline-none placeholder:truncate placeholder:text-faint focus-visible:outline-none ${mentions.length ? "text-transparent caret-[var(--text)]" : ""}`}
           />
+          </div>
           <motion.span animate={{ scale: ready ? 1 : 0.86, opacity: ready ? 1 : 0.4 }} transition={liquidSpring} className="relative shrink-0">
             <LiquidButton elastic={0.35} className="btn-primary btn-icon h-10 w-10" disabled={!ready} onClick={submit} aria-label="Send">
               <ArrowUp size={20} strokeWidth={2.6} />

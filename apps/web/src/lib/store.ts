@@ -1,7 +1,7 @@
 // App state: a tiny external store fed by REST loads and the realtime socket.
 import { useRef, useSyncExternalStore } from "react";
 import type { Approval, Attachment, BotSummary, Group, MemoryItem, Project, RunRecord, ServerEvent, Task } from "@shipwith/core";
-import { api, getToken, type Board, type Entry, type Me, type ProjectInput } from "./api";
+import { api, getToken, type Board, type Entry, type Me, type ProjectInput, type SupabaseStatus } from "./api";
 
 export interface Activity {
   step: string;
@@ -19,6 +19,9 @@ export interface State {
   groups: Group[];
   groupMessages: Record<string, Entry[]>;
   projects: Project[];
+  /** Live state of long tool calls (the migration card), by tool call id. */
+  progress: Record<string, unknown>;
+  supabase: SupabaseStatus | null;
   /** Delegate boards by project id, loaded when a project page opens. */
   boards: Record<string, Board>;
   connected: boolean;
@@ -36,6 +39,8 @@ let state: State = {
   groups: [],
   groupMessages: {},
   projects: [],
+  progress: {},
+  supabase: null,
   boards: {},
   connected: false,
   toasts: [],
@@ -94,6 +99,9 @@ function upsertEntry(list: Entry[] | undefined, e: Entry): Entry[] | undefined {
   }
   return [...list, e];
 }
+
+/** Entries that arrived over the socket while the page was open (the chat blur-reveals these). */
+export const freshIds = new Set<string>();
 
 // ---------------------------------------------------------------- Delegate board
 
@@ -252,6 +260,7 @@ export const actions = {
     const projects = await api.projects();
     const [me, bots, approvals, groups] = await Promise.all([api.me(), api.bots(), api.approvals(), api.groups()]);
     set({ me, bots: Object.fromEntries(bots.map((b) => [b.id, b])), approvals, groups, projects });
+    actions.loadSupabase();
     connect();
   },
   async loadMessages(botId: string) {
@@ -319,6 +328,15 @@ export const actions = {
   setMe(me: Me) {
     set({ me });
   },
+  loadSupabase() {
+    api
+      .supabase()
+      .then((supabase) => set({ supabase }))
+      .catch(() => {});
+  },
+  setSupabase(supabase: SupabaseStatus) {
+    set({ supabase });
+  },
 };
 
 // ---------------------------------------------------------------- realtime
@@ -330,6 +348,7 @@ let pingTimer: ReturnType<typeof setInterval> | undefined;
 function handle(e: ServerEvent) {
   switch (e.type) {
     case "message":
+      if (e.entry.kind === "assistant" || e.entry.kind === "tool_call") freshIds.add(e.entry.id);
       set((s) => ({
         messages: s.messages[e.botId] ? { ...s.messages, [e.botId]: upsertEntry(s.messages[e.botId], e.entry)! } : s.messages,
         activity: e.entry.role === "assistant" && !e.entry.toolCalls ? { ...s.activity, [e.botId]: undefined } : s.activity,
@@ -362,6 +381,9 @@ function handle(e: ServerEvent) {
       break;
     case "group.message":
       set((s) => ({ groupMessages: s.groupMessages[e.groupId] ? { ...s.groupMessages, [e.groupId]: upsertEntry(s.groupMessages[e.groupId], e.entry)! } : s.groupMessages }));
+      break;
+    case "tool.progress":
+      set((s) => ({ progress: { ...s.progress, [e.toolCallId]: e.data } }));
       break;
     case "board.updated":
       if (state.boards[e.projectId]) refreshBoard(e.projectId);
