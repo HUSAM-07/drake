@@ -2,7 +2,7 @@
 import { CheckCircle2, ChevronDown, CircleSlash, FolderKanban, MessageCircle, Trash2, UserMinus, UserPlus, XCircle } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
-import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { modelLabel, type BotSummary, type Project, type Task } from "@shipwith/core";
 import { ModelMark, ServiceIcon } from "../components/Brand";
 import { DelegateBoard, hhmm, rateOf, usd } from "../components/DelegateBoard";
@@ -321,10 +321,18 @@ const EMOJIS = ["📁", "🚀", "🛠️", "📣", "🧪", "💼", "🎨", "📈
 
 function Settings({ project }: { project: Project }) {
   const navigate = useNavigate();
-  const [form, setForm] = useState({ name: project.name, emoji: project.emoji, description: project.description, defaultModel: project.defaultModel ?? "" });
-  useEffect(() => setForm({ name: project.name, emoji: project.emoji, description: project.description, defaultModel: project.defaultModel ?? "" }), [project.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const supabase = useStore((s) => s.supabase);
+  const initial = () => ({ name: project.name, emoji: project.emoji, description: project.description, defaultModel: project.defaultModel ?? "", supabaseRef: project.supabaseRef ?? "" });
+  const [form, setForm] = useState(initial);
+  useEffect(() => setForm(initial()), [project.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async () => {
-    await board.updateProject(project.id, { name: form.name.trim() || project.name, emoji: form.emoji, description: form.description, defaultModel: form.defaultModel.trim() || null });
+    await board.updateProject(project.id, {
+      name: form.name.trim() || project.name,
+      emoji: form.emoji,
+      description: form.description,
+      defaultModel: form.defaultModel.trim() || null,
+      ...(supabase?.configured ? { supabaseRef: form.supabaseRef || null } : {}),
+    });
     toast("Saved", "ok");
   };
   const remove = async () => {
@@ -351,6 +359,27 @@ function Settings({ project }: { project: Project }) {
       </Field>
       <Field label="Default model for new agents (OpenRouter id)" hint="Leave empty for the server default.">
         <input className="input font-mono text-[12.5px]" placeholder="anthropic/claude-sonnet-4.5" value={form.defaultModel} onChange={(e) => setForm({ ...form, defaultModel: e.target.value })} />
+      </Field>
+      <Field
+        label="Database"
+        hint={
+          supabase?.configured ? (
+            "Agents in this project use this Supabase project when you say @Supabase."
+          ) : (
+            <>
+              Connect Supabase in <Link className="underline" to="/app/connect">Connect Apps</Link> to link a database.
+            </>
+          )
+        }
+      >
+        <select className="input" disabled={!supabase?.configured} value={form.supabaseRef} onChange={(e) => setForm({ ...form, supabaseRef: e.target.value })}>
+          <option value="">None</option>
+          {(supabase?.projects ?? []).map((p) => (
+            <option key={p.ref} value={p.ref}>
+              {p.name} ({p.region})
+            </option>
+          ))}
+        </select>
       </Field>
       <div className="flex gap-2">
         <button className="btn btn-primary" onClick={save}>

@@ -13,6 +13,8 @@ export type ServerEvent =
   | { type: "message"; botId: string; entry: TranscriptEntry }
   | { type: "run.status"; botId: string; run: RunRecord }
   | { type: "run.step"; botId: string; runId: string; step: string; detail?: string }
+  /** Live state of a long tool call (the whole state each time, so a missed event loses nothing). */
+  | { type: "tool.progress"; botId: string; runId: string; toolCallId: string; data: unknown }
   | { type: "approval.requested"; botId: string; approval: Approval }
   | { type: "approval.resolved"; botId: string; approval: Approval }
   | { type: "bot.updated"; bot: Partial<BotSummary> & { id: string } }

@@ -7,6 +7,20 @@
 // It also fakes the Telegram Bot API and Slack Web API (under /telegram and /slack) and
 // records every outbound connector call so the e2e test can assert on deliveries.
 import http from "node:http";
+import { handleSupabase } from "./fake-supabase.mjs";
+
+// The migration from the database-migration design video, against fake-supabase.mjs's seed data.
+export const VIDEO_MIGRATION = `create table workspaces (id uuid primary key default gen_random_uuid(), name text not null unique, created_at timestamptz not null default now());
+insert into workspaces (name) select distinct org from users order by org;
+alter table users add column workspace_id uuid references workspaces(id);
+update users set workspace_id = w.id from workspaces w where w.name = users.org;
+alter table projects rename column owner to created_by;
+alter table projects add column workspace_id uuid references workspaces(id);
+update projects set workspace_id = u.workspace_id from users u where u.id = projects.created_by;
+alter table messages add column workspace_id uuid references workspaces(id);
+update messages set workspace_id = p.workspace_id from projects p where p.id = messages.project_id;
+create index concurrently messages_workspace_id_idx on messages (workspace_id);`;
+const BROKEN_MIGRATION = "alter table users add column plan text; update accounts set plan = 'free';";
 
 const port = Number(process.env.PORT ?? 8790);
 const outbox = [];
@@ -43,9 +57,26 @@ function reply(body) {
       return { tool_calls: [call("create_routine", { name: "standup", cron: "0 9 * * 1-5", prompt: "Remind the human about standup" })] };
     }
     const called = (name) => msgs.some((m) => m.tool_calls?.some((c) => c.function.name === name));
+    // Only calls made since the latest user message (this request), not earlier turns in the history.
+    const sinceUser = msgs.slice(msgs.lastIndexOf(lastUser) + 1);
+    const calledNow = (name) => sinceUser.some((m) => m.tool_calls?.some((c) => c.function.name === name));
     if (has("gmail_search") && /check my email/i.test(u) && !called("gmail_search")) return { tool_calls: [call("gmail_search", { query: "is:unread" })] };
     if (has("gmail_send") && /email bob/i.test(u) && !called("gmail_send")) {
       return { tool_calls: [call("gmail_send", { to: "bob@example.com", subject: "Hello from shipwith", body: "Hi Bob, this was sent by shipwith." })] };
+    }
+    if (/broken migration on @Supabase/i.test(u)) {
+      if (has("supabase_dry_run") && !calledNow("supabase_dry_run")) return { tool_calls: [call("supabase_dry_run", { sql: BROKEN_MIGRATION })] };
+    } else if (/migration on @Supabase/i.test(u)) {
+      if (has("supabase_schema") && !calledNow("supabase_schema")) return { tool_calls: [call("supabase_schema", {})] };
+      if (has("supabase_dry_run") && !calledNow("supabase_dry_run")) return { tool_calls: [call("supabase_dry_run", { sql: VIDEO_MIGRATION })] };
+      if (has("supabase_apply_migration") && !calledNow("supabase_apply_migration") && /succeeded/.test(r)) {
+        return {
+          content: "It's safe to run, so I'm applying it to **acme-prod** now. It moves everything into workspaces, one table at a time:",
+          tool_calls: [call("supabase_apply_migration", { name: "add_workspaces", sql: VIDEO_MIGRATION, summaries: { workspaces: "New table, a workspace for each organisation" } })],
+        };
+      }
+      const took = r.match(/in ([\d.]+)s/);
+      if (took) return { content: `Done in **${took[1]}s.** Every user, project and message now belongs to a workspace.` };
     }
     if (has("create_task") && /on the board/i.test(u) && !called("create_task")) {
       return { tool_calls: [call("create_task", { title: "Write the launch blog post", body: "800 words, link the changelog." })] };
@@ -61,6 +92,7 @@ function reply(body) {
     const hold = u.match(/SLOW(?::(\d+))?/);
     return { content: `Finished: ${title}`, delay: hold ? (hold[1] ? Number(hold[1]) * 1000 : 3000) : 0 };
   }
+  if (/@Supabase/i.test(u)) return { tool_calls: [call("tool_search", { query: "supabase migration schema" })] };
   if (/on the board/i.test(u)) return { tool_calls: [call("tool_search", { query: "put a task on the delegate board" })] };
   if (/<wake kind="routine"/.test(u)) return { content: "", tool_calls: [call("send_to_user", { text: "Standup in 5 minutes — here's your agenda." })] };
   if (/<wake kind="bot_message"/.test(u)) return { content: "Acknowledged the teammate." };
@@ -90,6 +122,7 @@ const server = http.createServer(async (req, res) => {
   };
 
   if (url.pathname === "/outbox") return json(200, outbox);
+  if (url.pathname.startsWith("/supabase/")) return handleSupabase(req, url, raw, json);
   if (url.pathname === "/last-system") return json(200, { system: lastBotSystem });
   if (url.pathname.startsWith("/telegram/")) {
     const method = url.pathname.split("/").pop();

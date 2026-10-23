@@ -2,6 +2,7 @@
 // `tool_search` and appended to the run's tool list (append-only → prompt cache stays warm).
 import type { ToolSchema } from "../llm/openrouter";
 import type { MemoryItem, MemoryScope, Routine, Skill } from "../types";
+import type { ToolContext } from "./execute";
 
 export interface ExecResult {
   stdout: string;
@@ -38,7 +39,12 @@ export interface ToolRuntime {
   google?: (tool: GoogleToolName, args: Record<string, unknown>) => Promise<string>;
   /** Put a task on a project's Delegate board. Returns text for the model. */
   createTask?: (input: { title: string; body: string; project?: string; agent?: string }) => Promise<string>;
+  /** The account's connected Supabase (Management API). */
+  supabase?: (tool: SupabaseToolName, args: Record<string, unknown>, ctx: ToolContext) => Promise<{ ok: boolean; output: string; data?: unknown }>;
 }
+
+export const SUPABASE_TOOLS = ["supabase_query", "supabase_schema", "supabase_dry_run", "supabase_apply_migration"] as const;
+export type SupabaseToolName = (typeof SUPABASE_TOOLS)[number];
 
 export const GOOGLE_TOOLS = ["gmail_search", "gmail_read", "gmail_draft", "gmail_send", "drive_search", "docs_create", "docs_read", "docs_append"] as const;
 export type GoogleToolName = (typeof GOOGLE_TOOLS)[number];
@@ -370,6 +376,56 @@ export const TOOLS: ToolDef[] = [
     core: false,
     sensitive: true,
     keywords: ["google docs", "docs", "document", "append", "edit", "update"],
+  },
+  {
+    name: "supabase_schema",
+    description:
+      "Read a Supabase database's schema: tables with columns, types, keys, foreign keys, indexes and row counts. project is a Supabase project name or ref; it defaults to the one linked to your shipwith project. Pass tables to focus on a few.",
+    parameters: {
+      type: "object",
+      properties: {
+        project: str("Supabase project name or ref (optional)"),
+        tables: { type: "array", items: { type: "string" }, description: "Only these tables (optional)" },
+      },
+    },
+    core: false,
+    sensitive: false,
+    keywords: ["supabase", "database", "postgres", "schema", "tables", "columns", "db", "sql"],
+  },
+  {
+    name: "supabase_query",
+    description: "Run a read-only SQL query on a Supabase database and get rows back (max 200). For writes, use supabase_dry_run then supabase_apply_migration.",
+    parameters: { type: "object", properties: { project: str("Supabase project name or ref (optional)"), sql: str("A SELECT query") }, required: ["sql"] },
+    core: false,
+    sensitive: false,
+    keywords: ["supabase", "database", "postgres", "query", "select", "sql", "rows", "db"],
+  },
+  {
+    name: "supabase_dry_run",
+    description:
+      "Check a migration against a Supabase database without changing it: runs the whole script inside a transaction and rolls it back. Reports success or the exact Postgres error. Always dry-run before supabase_apply_migration.",
+    parameters: { type: "object", properties: { project: str("Supabase project name or ref (optional)"), sql: str("The migration SQL") }, required: ["sql"] },
+    core: false,
+    sensitive: false,
+    keywords: ["supabase", "migration", "dry run", "test", "check", "sql", "database", "postgres", "schema change"],
+  },
+  {
+    name: "supabase_apply_migration",
+    description:
+      "Apply a migration to a Supabase database, statement by statement, while the user watches a live card of each table changing. It dry-runs first and stops at the first error. name is a short snake_case migration name. summaries optionally maps table name to a one-line result shown when that table is done (e.g. {\"users\": \"1,284 users, each in their workspace\"}). Tell the user in one sentence what you're applying before calling it.",
+    parameters: {
+      type: "object",
+      properties: {
+        project: str("Supabase project name or ref (optional)"),
+        name: str("snake_case migration name, e.g. add_workspaces"),
+        sql: str("The migration SQL"),
+        summaries: { type: "object", additionalProperties: { type: "string" }, description: "table → one-line summary (optional)" },
+      },
+      required: ["name", "sql"],
+    },
+    core: false,
+    sensitive: true,
+    keywords: ["supabase", "migration", "apply", "migrate", "alter table", "database", "postgres", "sql", "schema change"],
   },
   {
     name: "create_task",

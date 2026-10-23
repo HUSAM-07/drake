@@ -278,6 +278,7 @@ export class Harness {
     const name = found.call.function.name;
     let output: string;
     let ok = false;
+    let data: unknown;
 
     const args = safeJsonParse<Record<string, unknown> | null>(found.call.function.arguments, null);
     if (decision === "deny") output = `Not executed — Auto Review denied this action (${reason ?? "policy"}).`;
@@ -294,9 +295,13 @@ export class Harness {
         output = r;
         ok = true;
       } else {
-        const res = await executeTool(name, args, runtime, run.loadedTools);
+        const res = await executeTool(name, args, runtime, run.loadedTools, {
+          callId,
+          progress: (d) => store.emit({ type: "tool.progress", botId: run.botId, runId, toolCallId: callId, data: d }),
+        });
         output = res.output;
         ok = res.ok;
+        data = res.data;
         if (res.loadTools?.length) {
           for (const t of res.loadTools) if (!run.loadedTools.includes(t)) run.loadedTools.push(t);
         }
@@ -313,6 +318,7 @@ export class Harness {
       toolName: name,
       visible: false,
       surface: "system",
+      ...(data === undefined ? {} : { data }),
     });
     store.emit({ type: "message", botId: run.botId, entry });
     if (run.status === "waiting_approval") run.status = "running";

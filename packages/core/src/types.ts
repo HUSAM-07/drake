@@ -118,6 +118,8 @@ export interface TranscriptEntry {
   wake?: { kind: WakeKind; surface: Surface; at: number; author?: string } | null;
   /** Images (and later other files) attached to a user message. */
   attachments?: Attachment[] | null;
+  /** Structured result a tool returned for the UI (e.g. a migration card's final state). */
+  data?: unknown;
   createdAt: number;
 }
 

@@ -23,6 +23,8 @@ export interface Env {
   GOOGLE_CLIENT_SECRET?: string;
   /** Test only: send every Google call to this base (scripts/fake-openrouter.mjs). */
   GOOGLE_TEST_BASE?: string;
+  /** Supabase Management API base; tests point it at the fixture. */
+  SUPABASE_API_BASE?: string;
   DEFAULT_MODEL: string;
   FAST_MODEL: string;
   REVIEW_MODEL: string;

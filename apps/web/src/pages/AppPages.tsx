@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { MemoryItem, Skill } from "@shipwith/core";
 import { ApprovalCard, Composer } from "../components/Chat";
+import { SupabaseMark } from "../components/MigrationCard";
 import { Avatar, clock, Empty, Field, Markdown, SlackIcon, Thinking } from "../components/ui";
 import { api, type ConnectorInfo, type GoogleStatus, type OpenRouterStatus } from "../lib/api";
 import { startOpenRouterConnect, takeOpenRouterVerifier } from "../lib/openrouter";
@@ -472,6 +473,81 @@ function GoogleCard() {
   );
 }
 
+function SupabaseCard() {
+  const s = useStore((st) => st.supabase);
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      toast((e as Error).message, "err");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
+      <div className="flex items-center gap-3">
+        <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-[var(--bd-card)] shadow-[inset_0_0_0_1px_var(--line)]">
+          <SupabaseMark size={22} />
+        </span>
+        <div className="flex-1">
+          <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Supabase</h2>
+          <p className="text-[12.5px] text-muted">
+            {s?.configured ? `${s.projects?.length ?? 0} project${s.projects?.length === 1 ? "" : "s"}: ${(s.projects ?? []).map((p) => p.name).join(", ")}` : "Let your bots read your databases and run migrations you can watch live."}
+          </p>
+        </div>
+        {s?.configured && (
+          <span className="chip text-ok">
+            <Check size={12} /> connected
+          </span>
+        )}
+      </div>
+      {s?.configured ? (
+        <>
+          <p className="text-[12.5px] text-muted">Type @Supabase in any chat. Agents dry-run every migration first, and applying one asks Auto Review. Link a database to a project in its Settings so its agents use it by default.</p>
+          <div className="flex gap-2">
+            <button className="btn btn-outline h-8 text-[12.5px]" disabled={busy} onClick={() => run(async () => actions.setSupabase(await api.refreshSupabase()))}>
+              <RefreshCw size={13} /> Refresh projects
+            </button>
+            <button className="btn btn-ghost h-8 text-[12.5px] text-err" disabled={busy} onClick={() => run(async () => { await api.removeConnector("supabase"); actions.setSupabase({ configured: false }); })}>
+              Disconnect Supabase
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="flex gap-2">
+            <input className="input font-mono text-[12.5px]" type="password" autoComplete="off" placeholder="sbp_…" value={token} onChange={(e) => setToken(e.target.value)} />
+            <button
+              className="btn btn-primary h-10 shrink-0"
+              disabled={!token.trim() || busy}
+              onClick={() =>
+                run(async () => {
+                  actions.setSupabase(await api.connectSupabase(token.trim()));
+                  setToken("");
+                  toast("Supabase connected", "ok");
+                })
+              }
+            >
+              Connect
+            </button>
+          </div>
+          <p className="text-[12px] text-muted">
+            Create a personal access token at{" "}
+            <a className="underline" href="https://supabase.com/dashboard/account/tokens" target="_blank" rel="noreferrer">
+              supabase.com/dashboard/account/tokens
+            </a>{" "}
+            and paste it here. It's stored encrypted and never shown again.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
 /** Where OpenRouter sends the user back after they approve a key. */
 export function OpenRouterCallbackPage() {
   const [params] = useSearchParams();
@@ -538,6 +614,7 @@ export function ConnectPage() {
         <div className="space-y-5">
           <OpenRouterCard />
           <GoogleCard />
+          <SupabaseCard />
           <section className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
             <div className="flex items-center gap-3">
               <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.45)]"><Send size={20} strokeWidth={2.3} /></span>
