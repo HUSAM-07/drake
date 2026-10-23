@@ -75,6 +75,104 @@ async function outbox() {
   return (await fetch(`${FAKE}/outbox`)).json();
 }
 
+// ---------------------------------------------------------------- Google / Apple sign-in
+// Walks the real redirects: start → fake provider (test_* params pick the user) → callback →
+// /login#code=… . Returns what the browser would see.
+async function social(provider, { test = {}, next, withCookie = true, tamper = false } = {}) {
+  const q = new URLSearchParams({ from: "/login", tz: "Europe/London", ...(next ? { next } : {}) });
+  const start = await fetch(`${BASE}/api/auth/${provider}/start?${q}`, { redirect: "manual" });
+  const cookie = (start.headers.get("set-cookie") ?? "").split(";")[0];
+  const authUrl = new URL(start.headers.get("location"));
+  for (const [k, v] of Object.entries(test)) authUrl.searchParams.set(`test_${k}`, v);
+  if (tamper) {
+    const st = authUrl.searchParams.get("state");
+    authUrl.searchParams.set("state", st.slice(0, -1) + (st.endsWith("0") ? "1" : "0"));
+  }
+  const consent = await fetch(authUrl, { redirect: "manual" });
+  const headers = withCookie ? { cookie } : {};
+  let back;
+  if (provider === "google") back = await fetch(consent.headers.get("location"), { redirect: "manual", headers });
+  else {
+    // Apple: a page that form-POSTs to the callback.
+    const html = await consent.text();
+    const unesc = (v) => v.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&amp;/g, "&");
+    const fields = Object.fromEntries([...html.matchAll(/name="(\w+)" value="([^"]*)"/g)].map(([, k, v]) => [k, unesc(v)]));
+    back = await fetch(unesc(html.match(/action="([^"]+)"/)[1]), { method: "POST", redirect: "manual", headers: { ...headers, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields) });
+  }
+  const loc = back.headers.get("location") ?? "";
+  const frag = new URLSearchParams(loc.split("#")[1] ?? "");
+  return { start, authUrl, cookie, status: back.status, loc, code: frag.get("code"), error: frag.get("error"), next: frag.get("next") };
+}
+
+async function exchange(code) {
+  const r = await fetch(`${BASE}/api/auth/exchange`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) });
+  return { status: r.status, json: await r.json() };
+}
+
+const asUser = async (t, path) => (await fetch(`${BASE}${path}`, { headers: { authorization: `Bearer ${t}` } })).json();
+
+async function socialChecks(passwordUser) {
+  console.log("social sign-in");
+  const prov = (await api("GET", "/api/auth/providers")).json;
+  ok(prov.google === true && prov.apple === true, "providers endpoint offers Google and Apple");
+
+  // Google: new account
+  const stamp = Date.now();
+  const g = await social("google", { test: { email: `New.Google.${stamp}@gmail.test`, sub: `g-new-${stamp}`, name: "Grace Google" }, next: "/app/bots" });
+  const gq = g.authUrl.searchParams;
+  ok(gq.get("scope") === "openid email profile" && gq.get("redirect_uri").endsWith("/api/auth/google/callback") && gq.get("nonce") && g.cookie.startsWith("shipwith_login="), "Google start asks only for openid email profile, with a nonce and a state cookie");
+  ok(g.status === 303 && g.loc.startsWith("/login#code=") && g.next === "/app/bots", "Google callback lands on /login with a one-time code and the same-origin next");
+  ok(!/drk_/.test(g.loc), "the session token never appears in the redirect");
+  const gx = await exchange(g.code);
+  ok(gx.status === 200 && gx.json.token?.startsWith("drk_") && gx.json.created === true, "exchange trades the code for a session (new account)");
+  ok((await exchange(g.code)).status === 401, "a login code works only once");
+  const gme = await asUser(gx.json.token, "/api/me");
+  ok(gme.email === `new.google.${stamp}@gmail.test` && gme.name === "Grace Google" && gme.settings.timezone === "Europe/London", "new Google account has the verified email, name and browser time zone");
+  ok((await asUser(gx.json.token, "/api/bots")).some((b) => b.handle === "primary"), "new Google account gets its Primary bot");
+  ok((await api("POST", "/api/auth/login", { email: gme.email, password: "!" })).status === 401, "a Google-only account has no usable password");
+  const gAgain = await social("google", { test: { email: `renamed.${stamp}@gmail.test`, sub: `g-new-${stamp}` } });
+  const gAgainX = await exchange(gAgain.code);
+  ok(gAgainX.json.created === false && gAgainX.json.account.id === gme.id, "same Google subject with a changed email still finds the account");
+
+  // Google: links to an existing password account by verified email
+  const link = await social("google", { test: { email: passwordUser.email, sub: `g-link-${stamp}` } });
+  const linkX = await exchange(link.code);
+  ok(linkX.json.created === false && linkX.json.account.id === passwordUser.id, "Google sign-in with a password account's email links to that account");
+  ok((await api("POST", "/api/auth/login", { email: passwordUser.email, password: "correct horse battery" })).status === 200, "the linked account's password still works");
+  ok((await social("google", { test: { email: `unverified.${stamp}@gmail.test`, unverified: "1" } })).error === "unverified_email", "an unverified Google email is refused");
+
+  // CSRF and redirects
+  ok((await social("google", { test: { email: `x.${stamp}@gmail.test` }, tamper: true })).error === "expired", "a tampered state is rejected");
+  ok((await social("google", { test: { email: `y.${stamp}@gmail.test` }, withCookie: false })).error === "expired", "a callback without the browser's state cookie is rejected");
+  const evil = await social("google", { test: { email: `z.${stamp}@gmail.test` }, next: "//evil.example/app" });
+  ok(evil.code && evil.next === null, "an off-site next is dropped");
+
+  // Apple: first sign-in carries the name (form_post), later ones don't
+  const asub = `001.apple-${stamp}`;
+  const a1 = await social("apple", { test: { sub: asub, email: `ada.${stamp}@icloud.test`, first: "Ada", last: "Lovelace" } });
+  const aq = a1.authUrl.searchParams;
+  ok(aq.get("response_mode") === "form_post" && aq.get("scope") === "name email" && aq.get("client_id") === "si.shipwith.test" && a1.status === 303 && a1.code, "Apple start uses form_post with name email, and the POST callback hands back a code");
+  ok((await outbox()).some((o) => o.service === "apple" && o.method === "token" && o.body.ok), "Apple accepted the ES256 client_secret");
+  const a1x = await exchange(a1.code);
+  const ame = await asUser(a1x.json.token, "/api/me");
+  ok(a1x.json.created && ame.name === "Ada Lovelace" && ame.email === `ada.${stamp}@icloud.test`, "first Apple sign-in creates the account with the name Apple sends once");
+  const a2x = await exchange((await social("apple", { test: { sub: asub, email: `ada.${stamp}@icloud.test` } })).code);
+  ok(a2x.json.created === false && a2x.json.account.id === ame.id && a2x.json.account.name === "Ada Lovelace", "later Apple sign-ins (no name sent) find the same account");
+
+  // Apple: Hide My Email
+  const rsub = `002.relay-${stamp}`;
+  const r1x = await exchange((await social("apple", { test: { sub: rsub, relay: "1" } })).code);
+  const rme = await asUser(r1x.json.token, "/api/me");
+  ok(r1x.json.created && rme.email.endsWith("@privaterelay.appleid.com"), "a Hide My Email relay address signs up");
+  ok((await exchange((await social("apple", { test: { sub: rsub, relay: "1" } })).code)).json.account?.id === rme.id, "the relay account signs back in by Apple subject");
+
+  // Apple: forged id_token (signed by a key Apple never published)
+  const forged = await social("apple", { test: { sub: `003.forged-${stamp}`, email: `forged.${stamp}@icloud.test`, forge: "1" } });
+  ok(forged.error === "failed" && !forged.code, "a forged Apple id_token is rejected");
+  const after = await exchange((await social("apple", { test: { sub: `003.forged-${stamp}`, email: `forged.${stamp}@icloud.test` } })).code);
+  ok(after.json.created === true, "the forged attempt created no account");
+}
+
 async function main() {
   const email = `e2e-${Date.now()}@shipwith.test`;
   console.log("auth");
@@ -86,6 +184,7 @@ async function main() {
   ok(me.json.email === email, "GET /api/me");
   const bad = await api("POST", "/api/auth/login", { email, password: "wrong" });
   ok(bad.status === 401, "wrong password rejected");
+  await socialChecks(me.json);
 
   // realtime
   const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}/api/realtime?token=${token}`);

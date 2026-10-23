@@ -23,6 +23,14 @@ export interface Env {
   GOOGLE_CLIENT_SECRET?: string;
   /** Test only: send every Google call to this base (scripts/fake-openrouter.mjs). */
   GOOGLE_TEST_BASE?: string;
+  /** Sign in with Apple: team, key and Services ID (client_id) from the Apple Developer portal. */
+  APPLE_TEAM_ID?: string;
+  APPLE_KEY_ID?: string;
+  APPLE_SERVICES_ID?: string;
+  /** The Sign in with Apple .p8 key (PKCS8 PEM). A Worker secret. */
+  APPLE_PRIVATE_KEY?: string;
+  /** Test only: send every Apple call to this base (scripts/fake-openrouter.mjs). */
+  APPLE_TEST_BASE?: string;
   DEFAULT_MODEL: string;
   FAST_MODEL: string;
   REVIEW_MODEL: string;

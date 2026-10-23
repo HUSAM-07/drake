@@ -5,10 +5,11 @@ import { id as newId } from "@shipwith/core";
 
 export type AppEnv = { Bindings: Env; Variables: { account: AccountRow } };
 
-export async function createAccount(env: Env, email: string, password: string, name: string): Promise<AccountRow> {
+/** A null password makes a Google / Apple-only account: "!" never verifies, so password login stays closed. */
+export async function createAccount(env: Env, email: string, password: string | null, name: string): Promise<AccountRow> {
   const acct: AccountRow = { id: newId("acct"), email: email.toLowerCase().trim(), name: name.trim(), settings: "{}", created_at: Date.now() };
   await env.DB.prepare(`INSERT INTO accounts (id, email, name, password_hash, settings, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
-    .bind(acct.id, acct.email, acct.name, await hashPassword(password), acct.settings, acct.created_at)
+    .bind(acct.id, acct.email, acct.name, password === null ? "!" : await hashPassword(password), acct.settings, acct.created_at)
     .run();
   return acct;
 }
@@ -85,4 +86,63 @@ export async function pollCliLogin(env: Env, code: string, pollSecret: string): 
   // One-shot: hand the token over and forget it.
   await env.DB.prepare(`DELETE FROM cli_logins WHERE code = ?`).bind(row.code).run();
   return { status: "approved", token: row.token };
+}
+
+// ------------------------------------------------------------- Google / Apple sign-in
+
+export interface ProviderProfile {
+  provider: "google" | "apple";
+  /** The provider's stable user id (id_token `sub`). */
+  subject: string;
+  /** Verified, lowercased. For Apple it may be a Hide My Email relay address. */
+  email: string;
+  name: string;
+  relay?: boolean;
+}
+
+const ACCOUNT_COLS = `a.id, a.email, a.name, a.settings, a.created_at`;
+
+/**
+ * The account a provider identity signs in to: the one it's already linked to (so an email
+ * change at the provider doesn't matter), else the account with the same verified email, which
+ * gets linked. Null means a new account is needed (see linkIdentity).
+ */
+export async function accountForIdentity(env: Env, p: ProviderProfile): Promise<AccountRow | null> {
+  const linked = await env.DB.prepare(`SELECT ${ACCOUNT_COLS}, i.email AS identity_email FROM identities i JOIN accounts a ON a.id = i.account_id WHERE i.provider = ? AND i.subject = ?`)
+    .bind(p.provider, p.subject)
+    .first<AccountRow & { identity_email: string }>();
+  if (linked) {
+    const { identity_email, ...acct } = linked;
+    if (identity_email !== p.email) await env.DB.prepare(`UPDATE identities SET email = ? WHERE provider = ? AND subject = ?`).bind(p.email, p.provider, p.subject).run();
+    return acct;
+  }
+  const byEmail = await env.DB.prepare(`SELECT ${ACCOUNT_COLS} FROM accounts a WHERE a.email = ?`).bind(p.email).first<AccountRow>();
+  if (byEmail) await linkIdentity(env, byEmail.id, p);
+  return byEmail;
+}
+
+export async function linkIdentity(env: Env, accountId: string, p: ProviderProfile): Promise<void> {
+  await env.DB.prepare(`INSERT OR IGNORE INTO identities (provider, subject, account_id, email, created_at) VALUES (?, ?, ?, ?, ?)`)
+    .bind(p.provider, p.subject, accountId, p.email, Date.now())
+    .run();
+}
+
+/**
+ * Hands a finished provider sign-in to the web app without putting a session token in a URL:
+ * the callback redirects with this code in the fragment and the SPA redeems it once.
+ */
+export async function createLoginCode(env: Env, accountId: string, created: boolean): Promise<string> {
+  const code = randomToken(24);
+  await env.DB.prepare(`INSERT INTO login_codes (hash, account_id, created, created_at, expires_at) VALUES (?, ?, ?, ?, ?)`)
+    .bind(await sha256(code), accountId, created ? 1 : 0, Date.now(), Date.now() + 2 * 60_000)
+    .run();
+  return code;
+}
+
+/** One-shot: the row is deleted as it's read, so a code works at most once. */
+export async function redeemLoginCode(env: Env, code: string): Promise<{ accountId: string; created: boolean } | null> {
+  const row = await env.DB.prepare(`DELETE FROM login_codes WHERE hash = ? RETURNING account_id, created, expires_at`).bind(await sha256(code)).first<{ account_id: string; created: number; expires_at: number }>();
+  await env.DB.prepare(`DELETE FROM login_codes WHERE expires_at < ?`).bind(Date.now()).run();
+  if (!row || row.expires_at < Date.now()) return null;
+  return { accountId: row.account_id, created: !!row.created };
 }

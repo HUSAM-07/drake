@@ -4,14 +4,49 @@
 // API spend. It is never used in production; point OPENROUTER_BASE_URL at
 // https://openrouter.ai/api/v1 for real inference.
 //
-// It also fakes the Telegram Bot API and Slack Web API (under /telegram and /slack) and
-// records every outbound connector call so the e2e test can assert on deliveries.
+// It also fakes the Telegram Bot API and Slack Web API (under /telegram and /slack), Google
+// (connector APIs and OpenID Connect sign-in, under /google) and Sign in with Apple (under
+// /apple), and records every outbound connector call so the e2e test can assert on deliveries.
+import crypto from "node:crypto";
 import http from "node:http";
 
 const port = Number(process.env.PORT ?? 8790);
 const outbox = [];
 /** System prompt of the latest main-model call (not the gate/review/summary helpers), for prompt assertions. */
 let lastBotSystem = "";
+
+// ---------------------------------------------------------------- fake OpenID Connect providers
+// One RSA key signs every id_token (published at /google/certs and /apple/auth/keys); a second,
+// unpublished key with the same kid signs forged ones. The authorize endpoints take test_* query
+// params to pick the user, since there's no consent screen to click through.
+const idKey = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+const forgeKey = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+const jwks = { keys: [{ ...idKey.publicKey.export({ format: "jwk" }), kid: "fake-key-1", alg: "RS256", use: "sig" }] };
+const b64j = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+function signJwt(claims, key = idKey.privateKey) {
+  const head = `${b64j({ alg: "RS256", kid: "fake-key-1", typ: "JWT" })}.${b64j(claims)}`;
+  return `${head}.${crypto.sign("sha256", Buffer.from(head), key).toString("base64url")}`;
+}
+/** code -> what the token endpoint should put in the id_token */
+const oidcCodes = new Map();
+const appleSeen = new Set();
+const APPLE_TEAM = "TESTTEAM01";
+const APPLE_KEY = "TESTKEY001";
+
+/** Apple's client_secret: an ES256 JWT from the team's .p8 key. Signature checked when the fixture knows the key. */
+function checkAppleSecret(secret, clientId) {
+  const [h, p, sig] = (secret ?? "").split(".");
+  if (!h || !p || !sig) return "malformed client_secret";
+  const head = JSON.parse(Buffer.from(h, "base64url"));
+  const c = JSON.parse(Buffer.from(p, "base64url"));
+  if (head.alg !== "ES256" || head.kid !== APPLE_KEY) return `bad header ${JSON.stringify(head)}`;
+  if (c.iss !== APPLE_TEAM || c.sub !== clientId || c.aud !== "https://appleid.apple.com" || !(c.exp > Date.now() / 1000)) return `bad claims ${JSON.stringify(c)}`;
+  if (process.env.APPLE_PRIVATE_KEY) {
+    const pub = crypto.createPublicKey(crypto.createPrivateKey(process.env.APPLE_PRIVATE_KEY.replace(/\\n/g, "\n")));
+    if (!crypto.verify("sha256", Buffer.from(`${h}.${p}`), { key: pub, dsaEncoding: "ieee-p1363" }, Buffer.from(sig, "base64url"))) return "bad signature";
+  }
+  return null;
+}
 
 const text = (m) => (typeof m?.content === "string" ? m.content : Array.isArray(m?.content) ? m.content.map((p) => p.text ?? "").join("") : "");
 let n = 0;
@@ -110,8 +145,27 @@ const server = http.createServer(async (req, res) => {
     const authed = (req.headers.authorization ?? "").startsWith("Bearer ya29.fake");
     const form = Object.fromEntries(new URLSearchParams(raw));
     const record = (method, body) => outbox.push({ service: "google", method, body });
+    if (path === "/certs") return json(200, jwks);
+    if (path === "/auth") {
+      // Sign-in consent: pretend the user picked test_email (default google.user@gmail.test).
+      const q = url.searchParams;
+      const code = `g-${crypto.randomUUID()}`;
+      const email = q.get("test_email") ?? "google.user@gmail.test";
+      oidcCodes.set(code, { aud: q.get("client_id"), redirect: q.get("redirect_uri"), nonce: q.get("nonce"), sub: q.get("test_sub") ?? `g-${email}`, email, email_verified: q.get("test_unverified") !== "1", name: q.get("test_name") ?? "Google User" });
+      record("auth", { scope: q.get("scope"), redirect_uri: q.get("redirect_uri") });
+      res.writeHead(302, { location: `${q.get("redirect_uri")}?${new URLSearchParams({ code, state: q.get("state") ?? "" })}` });
+      return res.end();
+    }
     if (path === "/token") {
       if (form.client_secret !== "test-client-secret") return json(401, { error: "invalid_client" });
+      const login = oidcCodes.get(form.code);
+      if (form.grant_type === "authorization_code" && login) {
+        oidcCodes.delete(form.code);
+        if (form.redirect_uri !== login.redirect || form.client_id !== login.aud) return json(400, { error: "redirect_uri_mismatch" });
+        const { redirect: _r, ...claims } = login;
+        const now = Math.floor(Date.now() / 1000);
+        return json(200, { access_token: "ya29.fake-login", expires_in: 3600, scope: "openid email profile", token_type: "Bearer", id_token: signJwt({ iss: "https://accounts.google.com", iat: now, exp: now + 3600, ...claims }) });
+      }
       if (form.grant_type === "authorization_code" && form.code === "good-google-code") {
         return json(200, { access_token: "ya29.fake-1", refresh_token: "1//fake-refresh", expires_in: 3600, scope: "openid https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/documents" });
       }
@@ -144,6 +198,42 @@ const server = http.createServer(async (req, res) => {
     }
     if (path === "/docs/v1/documents/doc1") return json(200, { title: "Plan", body: { content: [{ paragraph: { elements: [{ textRun: { content: "Ship shipwith.\n" } }] } }] } });
     return json(404, { error: { message: `fake google: no route ${req.method} ${path}` } });
+  }
+  // Fake Sign in with Apple (APPLE_TEST_BASE=<this>/apple).
+  if (url.pathname.startsWith("/apple/")) {
+    const path = url.pathname.slice("/apple".length);
+    if (path === "/auth/keys") return json(200, jwks);
+    if (path === "/auth/authorize") {
+      // Apple answers with a page that form-POSTs code, state and (first time only) user to redirect_uri.
+      const q = url.searchParams;
+      if (q.get("response_mode") !== "form_post" || q.get("scope") !== "name email") return json(400, { error: "invalid_request" });
+      const sub = q.get("test_sub") ?? "001234.apple-user";
+      const relay = q.get("test_relay") === "1";
+      const email = q.get("test_email") ?? (relay ? `${sub.replace(/\W/g, "")}@privaterelay.appleid.com` : "apple.user@icloud.test");
+      const code = `a-${crypto.randomUUID()}`;
+      oidcCodes.set(code, { aud: q.get("client_id"), redirect: q.get("redirect_uri"), nonce: q.get("nonce"), sub, email, email_verified: "true", is_private_email: relay ? "true" : "false", forge: q.get("test_forge") === "1" });
+      const fields = { code, state: q.get("state") ?? "" };
+      if (!appleSeen.has(sub)) fields.user = JSON.stringify({ name: { firstName: q.get("test_first") ?? "Ada", lastName: q.get("test_last") ?? "Apple" }, email });
+      appleSeen.add(sub);
+      const esc = (v) => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+      res.writeHead(200, { "content-type": "text/html" });
+      return res.end(`<!doctype html><form method="post" action="${esc(q.get("redirect_uri"))}">${Object.entries(fields).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join("")}<button>Continue as ${esc(email)}</button></form><script>document.forms[0].submit()</script>`);
+    }
+    if (path === "/auth/token") {
+      const form = Object.fromEntries(new URLSearchParams(raw));
+      const bad = checkAppleSecret(form.client_secret, form.client_id);
+      outbox.push({ service: "apple", method: "token", body: { ok: !bad, why: bad } });
+      if (bad) return json(400, { error: "invalid_client", detail: bad });
+      const login = oidcCodes.get(form.code);
+      if (!login || form.grant_type !== "authorization_code") return json(400, { error: "invalid_grant" });
+      oidcCodes.delete(form.code);
+      if (form.redirect_uri !== login.redirect || form.client_id !== login.aud) return json(400, { error: "invalid_grant" });
+      const { redirect: _r, forge, ...claims } = login;
+      const now = Math.floor(Date.now() / 1000);
+      const idToken = signJwt({ iss: "https://appleid.apple.com", iat: now, exp: now + 600, auth_time: now, nonce_supported: true, ...claims }, forge ? forgeKey.privateKey : idKey.privateKey);
+      return json(200, { access_token: "apple-access", token_type: "Bearer", expires_in: 3600, refresh_token: "apple-refresh", id_token: idToken });
+    }
+    return json(404, { error: `fake apple: no route ${req.method} ${path}` });
   }
   // Bring-your-own-key: key introspection and the OAuth PKCE code exchange.
   if (url.pathname.endsWith("/key")) {

@@ -170,7 +170,7 @@ export function Segmented<T extends string>({ value, options, onChange, classNam
   );
 }
 
-type LiquidProps = { children: ReactNode; className?: string; onClick?: () => void; type?: "button" | "submit"; disabled?: boolean; shimmer?: boolean; elastic?: number; to?: string; title?: string; "aria-label"?: string };
+type LiquidProps = { children: ReactNode; className?: string; onClick?: () => void; type?: "button" | "submit"; disabled?: boolean; shimmer?: boolean; elastic?: number; to?: string; reloadDocument?: boolean; title?: string; "aria-label"?: string };
 
 const MotionLink = motion.create(Link);
 

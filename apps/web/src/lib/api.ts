@@ -49,7 +49,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   const text = await res.text();
   const json = text ? JSON.parse(text) : null;
   if (!res.ok) {
-    if (res.status === 401 && path !== "/api/auth/login") window.dispatchEvent(new Event("shipwith:unauthorized"));
+    if (res.status === 401 && path !== "/api/auth/login" && path !== "/api/auth/exchange") window.dispatchEvent(new Event("shipwith:unauthorized"));
     throw new ApiError(res.status, json?.error ?? "error", json?.detail);
   }
   return json as T;
@@ -110,6 +110,10 @@ export type ProjectInput = Partial<Pick<Project, "name" | "emoji" | "color" | "d
 export const api = {
   signup: (b: { email: string; password: string; name?: string; timezone?: string }) => req<{ token: string }>("POST", "/api/auth/signup", b),
   login: (b: { email: string; password: string }) => req<{ token: string }>("POST", "/api/auth/login", b),
+  /** Which "Continue with …" buttons this server can offer. */
+  providers: () => req<{ google: boolean; apple: boolean }>("GET", "/api/auth/providers"),
+  /** Trades the one-time code a Google / Apple sign-in hands back for a session token. */
+  exchange: (code: string) => req<{ token: string; created: boolean }>("POST", "/api/auth/exchange", { code }),
   logout: () => req("POST", "/api/auth/logout"),
   me: () => req<Me>("GET", "/api/me"),
   updateSettings: (b: Partial<Me["settings"]>) => req<Me["settings"]>("PATCH", "/api/settings", b),

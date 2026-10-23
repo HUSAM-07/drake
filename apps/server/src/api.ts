@@ -14,19 +14,24 @@ import {
   type StepInput,
 } from "@shipwith/core";
 import {
+  accountForIdentity,
   accountForToken,
   approveCliLogin,
   bearer,
   createAccount,
+  createLoginCode,
   issueToken,
+  linkIdentity,
   login,
   pollCliLogin,
+  redeemLoginCode,
   requireAuth,
   revokeToken,
   startCliLogin,
   type AppEnv,
 } from "./auth";
 import { randomToken, timingSafeEqual } from "./crypto";
+import { completeAppleLogin, completeGoogleLogin, LOGIN_COOKIE, LoginError, loginProviders, readLoginState, startLogin, type Provider } from "./social";
 import { handleSlackEvent, handleSlackInteractive, setupSlack, verifySlack, type SlackConfig } from "./connectors/slack";
 import { completeGoogleAuth, disconnectGoogle, googleAvailable, startGoogleAuth, STATE_COOKIE, verifyGoogleState } from "./connectors/google";
 import { checkOpenRouterKey, exchangeOpenRouterCode, getOpenRouterKey, saveOpenRouterKey, sharedKeyAllowed } from "./connectors/openrouter";
@@ -34,7 +39,7 @@ import { firstSeen, getConnector, putConnector } from "./connectors/store";
 import { boardTasks, getProject, listProjects, migrateSections, toProject, uniqueSlug, type ProjectRow } from "./board";
 import { IMAGE_TYPES, loadAttachments, MAX_UPLOAD_BYTES, storeImage, verifyFileSig } from "./files";
 import { createLinkCode, handleTelegramUpdate, setupTelegram, type TelegramConfig } from "./connectors/telegram";
-import type { AccountSettings, BotRow, Env } from "./env";
+import type { AccountRow, AccountSettings, BotRow, Env } from "./env";
 
 export const app = new Hono<AppEnv>();
 
@@ -175,15 +180,21 @@ app.get("/api/google/oauth/callback", async (c) => {
   }
 });
 
+/** A new account with its Primary bot, for password signup and first-time Google / Apple sign-in. */
+async function setUpAccount(env: Env, a: { email: string; password: string | null; name: string; timezone?: string | null }): Promise<AccountRow> {
+  const acct = await createAccount(env, a.email, a.password, a.name);
+  if (a.timezone) await env.DB.prepare(`UPDATE accounts SET settings = ? WHERE id = ?`).bind(JSON.stringify({ timezone: a.timezone }), acct.id).run();
+  await createBot(env, acct.id, { name: "Primary", handle: "primary", role: PRIMARY_ROLE, emoji: "⛵", color: "#f97316", timezone: a.timezone || "UTC" });
+  return acct;
+}
+
 app.post("/api/auth/signup", async (c) => {
   const b = await body<{ email: string; password: string; name: string; timezone: string }>(c);
   if (!b.email || !/^\S+@\S+\.\S+$/.test(b.email)) return c.json({ error: "invalid_email" }, 400);
   if (!b.password || b.password.length < 8) return c.json({ error: "password_too_short", detail: "Use at least 8 characters." }, 400);
   const exists = await c.env.DB.prepare(`SELECT 1 FROM accounts WHERE email = ?`).bind(b.email.toLowerCase().trim()).first();
   if (exists) return c.json({ error: "email_taken" }, 409);
-  const acct = await createAccount(c.env, b.email, b.password, b.name ?? "");
-  if (b.timezone) await c.env.DB.prepare(`UPDATE accounts SET settings = ? WHERE id = ?`).bind(JSON.stringify({ timezone: b.timezone }), acct.id).run();
-  await createBot(c.env, acct.id, { name: "Primary", handle: "primary", role: PRIMARY_ROLE, emoji: "⛵", color: "#f97316", timezone: b.timezone || "UTC" });
+  const acct = await setUpAccount(c.env, { email: b.email, password: b.password, name: b.name ?? "", timezone: b.timezone });
   const token = await issueToken(c.env, acct.id, "web", "web");
   return c.json({ token, account: { id: acct.id, email: acct.email, name: acct.name } });
 });
@@ -194,6 +205,73 @@ app.post("/api/auth/login", async (c) => {
   if (!acct) return c.json({ error: "invalid_credentials" }, 401);
   const token = await issueToken(c.env, acct.id, b.kind === "cli" ? "cli" : "web", b.kind ?? "web");
   return c.json({ token, account: { id: acct.id, email: acct.email, name: acct.name } });
+});
+
+// ---------------------------------------------------------------- Google / Apple sign-in
+//
+// start → provider → callback → /login#code=… → the SPA redeems the one-time code for a session
+// token (POST /api/auth/exchange). The long-lived token never appears in a URL.
+
+app.get("/api/auth/providers", (c) => c.json(loginProviders(c.env)));
+
+const isProvider = (p: string): p is Provider => p === "google" || p === "apple";
+const loginCookieOpts = (env: Env, provider: Provider) => {
+  const secure = env.PUBLIC_URL.startsWith("https://");
+  // Apple returns with a cross-site form POST, which only carries SameSite=None cookies.
+  return { path: "/api/auth", httpOnly: true, secure, sameSite: (provider === "apple" && secure ? "None" : "Lax") as "None" | "Lax" };
+};
+
+app.get("/api/auth/:provider/start", async (c) => {
+  const provider = c.req.param("provider");
+  if (!isProvider(provider)) return notFound(c);
+  const from = c.req.query("from") === "/signup" ? "/signup" : "/login";
+  if (!loginProviders(c.env)[provider]) return c.redirect(`${from}#error=unavailable`, 302);
+  const { url, cookieNonce } = await startLogin(c.env, provider, { next: c.req.query("next"), from, tz: c.req.query("tz") });
+  setCookie(c, LOGIN_COOKIE, cookieNonce, { ...loginCookieOpts(c.env, provider), maxAge: 600 });
+  return c.redirect(url, 302);
+});
+
+async function finishLogin(c: Context<AppEnv>, provider: Provider, input: { code?: string; state?: string; error?: string; user?: string }) {
+  const st = await readLoginState(c.env, provider, input.state, getCookie(c, LOGIN_COOKIE));
+  deleteCookie(c, LOGIN_COOKIE, loginCookieOpts(c.env, provider));
+  // 303 so Apple's POST becomes a GET of the page.
+  const back = (from: string, error: string) => c.redirect(`${from}#error=${error}`, 303);
+  if (input.error) return back(st.ok ? st.state.from : st.from, /denied|cancel/.test(input.error) ? "denied" : "failed");
+  if (!st.ok || !input.code) return back(st.ok ? st.state.from : st.from, "expired");
+  try {
+    const profile = provider === "google" ? await completeGoogleLogin(c.env, input.code, st.state.oidcNonce) : await completeAppleLogin(c.env, input.code, st.state.oidcNonce, input.user);
+    let acct = await accountForIdentity(c.env, profile);
+    const created = !acct;
+    if (!acct) {
+      acct = await setUpAccount(c.env, { email: profile.email, password: null, name: profile.name, timezone: st.state.tz });
+      await linkIdentity(c.env, acct.id, profile);
+    } else if (!acct.name && profile.name) {
+      await c.env.DB.prepare(`UPDATE accounts SET name = ? WHERE id = ?`).bind(profile.name, acct.id).run();
+    }
+    const code = await createLoginCode(c.env, acct.id, created);
+    return c.redirect(`/login#${new URLSearchParams({ code, ...(st.state.next ? { next: st.state.next } : {}) })}`, 303);
+  } catch (err) {
+    console.error(`${provider} sign-in failed`, err);
+    return back(st.state.from, err instanceof LoginError ? err.code : "failed");
+  }
+}
+
+app.get("/api/auth/google/callback", (c) => finishLogin(c, "google", c.req.query()));
+
+app.post("/api/auth/apple/callback", async (c) => {
+  const f = await c.req.parseBody();
+  const str = (k: string) => (typeof f[k] === "string" ? (f[k] as string) : undefined);
+  return finishLogin(c, "apple", { code: str("code"), state: str("state"), error: str("error"), user: str("user") });
+});
+
+app.post("/api/auth/exchange", async (c) => {
+  const b = await body<{ code: string }>(c);
+  const r = b.code ? await redeemLoginCode(c.env, b.code) : null;
+  if (!r) return c.json({ error: "invalid_code", detail: "That sign-in link expired. Try again." }, 401);
+  const acct = await c.env.DB.prepare(`SELECT id, email, name FROM accounts WHERE id = ?`).bind(r.accountId).first<{ id: string; email: string; name: string }>();
+  if (!acct) return c.json({ error: "invalid_code" }, 401);
+  const token = await issueToken(c.env, acct.id, "web", "web");
+  return c.json({ token, account: acct, created: r.created });
 });
 
 app.post("/api/auth/cli/start", async (c) => {
