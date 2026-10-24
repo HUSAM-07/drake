@@ -78,11 +78,20 @@ async function outbox() {
 // ---------------------------------------------------------------- Google / Apple sign-in
 // Walks the real redirects: start → fake provider (test_* params pick the user) → callback →
 // /login#code=… . Returns what the browser would see.
-async function social(provider, { test = {}, next, withCookie = true, tamper = false } = {}) {
+async function social(provider, { next, ...opts } = {}) {
   const q = new URLSearchParams({ from: "/login", tz: "Europe/London", ...(next ? { next } : {}) });
   const start = await fetch(`${BASE}/api/auth/${provider}/start?${q}`, { redirect: "manual" });
-  const cookie = (start.headers.get("set-cookie") ?? "").split(";")[0];
-  const authUrl = new URL(start.headers.get("location"));
+  return walk(provider, start.headers.get("location"), (start.headers.get("set-cookie") ?? "").split(";")[0], opts);
+}
+
+/** Connecting a provider from Settings: POST …/link with the session, then the same walk. */
+async function linkWith(t, provider, { move = false, ...opts } = {}) {
+  const r = await fetch(`${BASE}/api/auth/${provider}/link`, { method: "POST", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" }, body: JSON.stringify({ move }) });
+  return walk(provider, (await r.json()).url, (r.headers.get("set-cookie") ?? "").split(";")[0], opts);
+}
+
+async function walk(provider, startLocation, cookie, { test = {}, withCookie = true, tamper = false } = {}) {
+  const authUrl = new URL(startLocation);
   for (const [k, v] of Object.entries(test)) authUrl.searchParams.set(`test_${k}`, v);
   if (tamper) {
     const st = authUrl.searchParams.get("state");
@@ -101,7 +110,7 @@ async function social(provider, { test = {}, next, withCookie = true, tamper = f
   }
   const loc = back.headers.get("location") ?? "";
   const frag = new URLSearchParams(loc.split("#")[1] ?? "");
-  return { start, authUrl, cookie, status: back.status, loc, code: frag.get("code"), error: frag.get("error"), next: frag.get("next") };
+  return { authUrl, cookie, status: back.status, loc, frag, code: frag.get("code"), error: frag.get("error"), next: frag.get("next") };
 }
 
 async function exchange(code) {
@@ -171,6 +180,40 @@ async function socialChecks(passwordUser) {
   ok(forged.error === "failed" && !forged.code, "a forged Apple id_token is rejected");
   const after = await exchange((await social("apple", { test: { sub: `003.forged-${stamp}`, email: `forged.${stamp}@icloud.test` } })).code);
   ok(after.json.created === true, "the forged attempt created no account");
+
+  // Settings: connect providers to the signed-in account
+  console.log("sign-in methods (Settings)");
+  const ids = async (t) => (await fetch(`${BASE}/api/auth/identities`, { headers: { authorization: `Bearer ${t}` } })).json();
+  const pw0 = await ids(token);
+  ok(pw0.password === true && pw0.identities.some((i) => i.provider === "google" && i.subject === `g-link-${stamp}`), "Settings lists the password and the Google identity linked by email");
+  ok((await fetch(`${BASE}/api/auth/apple/link`, { method: "POST" })).status === 401, "connecting a provider needs a session");
+  const l1 = await linkWith(token, "apple", { test: { sub: `004.link-${stamp}`, email: `linked.${stamp}@icloud.test` } });
+  ok(l1.loc.startsWith("/app/settings#") && l1.frag.get("linked") === "1" && l1.frag.get("provider") === "apple" && !l1.code, "connecting Apple from Settings links it and lands back on Settings");
+  ok((await exchange((await social("apple", { test: { sub: `004.link-${stamp}` } })).code)).json.account?.id === passwordUser.id, "the connected Apple ID then signs in to that account");
+  ok((await linkWith(token, "apple", { test: { sub: `005.nocookie-${stamp}` }, withCookie: false })).loc === "/app/settings#error=expired", "a link callback without the browser's cookie is rejected");
+
+  // Hide My Email: the relay account made earlier has that Apple ID as its only way in.
+  const conflict = await linkWith(token, "apple", { test: { sub: rsub, relay: "1" } });
+  ok(conflict.frag.get("error") === "already_linked" && conflict.frag.get("movable") === "1" && conflict.frag.get("other") === rme.email, "an Apple ID that's another account's only way in asks before moving");
+  const moved = await linkWith(token, "apple", { move: true, test: { sub: rsub, relay: "1" } });
+  ok(moved.frag.get("moved") === "1", "confirming moves it to the signed-in account");
+  ok((await exchange((await social("apple", { test: { sub: rsub, relay: "1" } })).code)).json.account?.id === passwordUser.id, "Hide My Email sign-ins now reach the existing account");
+  ok((await fetch(`${BASE}/api/me`, { headers: { authorization: `Bearer ${r1x.json.token}` } })).status === 401, "the account it moved from is signed out");
+
+  // An identity whose account has other ways in never moves.
+  const graceToken = gx.json.token;
+  const taken = await linkWith(graceToken, "google", { move: true, test: { sub: `g-link-${stamp}`, email: passwordUser.email } });
+  ok(taken.frag.get("error") === "already_linked" && taken.frag.get("movable") === "0", "an identity on an account with a password can't be moved, even with confirmation");
+  ok((await ids(token)).identities.some((i) => i.subject === `g-link-${stamp}`), "the password account keeps its Google identity");
+
+  // Disconnecting
+  const graceIds = await ids(graceToken);
+  const only = graceIds.identities[0];
+  const last = await fetch(`${BASE}/api/auth/identities/${only.provider}/${encodeURIComponent(only.subject)}`, { method: "DELETE", headers: { authorization: `Bearer ${graceToken}` } });
+  ok(graceIds.password === false && graceIds.identities.length === 1 && last.status === 409, "an account's last way in can't be disconnected");
+  const un = await api("DELETE", `/api/auth/identities/apple/${encodeURIComponent(`004.link-${stamp}`)}`);
+  ok(un.status === 200 && !(await ids(token)).identities.some((i) => i.subject === `004.link-${stamp}`), "a password account can disconnect Apple");
+  ok((await exchange((await social("apple", { test: { sub: `004.link-${stamp}`, email: `linked.${stamp}@icloud.test` } })).code)).json.created === true, "a disconnected Apple ID no longer opens that account");
 }
 
 async function main() {

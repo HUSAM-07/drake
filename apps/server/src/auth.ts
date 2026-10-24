@@ -127,6 +127,64 @@ export async function linkIdentity(env: Env, accountId: string, p: ProviderProfi
     .run();
 }
 
+export interface IdentityRow {
+  provider: "google" | "apple";
+  subject: string;
+  email: string;
+  created_at: number;
+}
+
+export async function listIdentities(env: Env, accountId: string): Promise<IdentityRow[]> {
+  const r = await env.DB.prepare(`SELECT provider, subject, email, created_at FROM identities WHERE account_id = ? ORDER BY created_at`).bind(accountId).all<IdentityRow>();
+  return r.results ?? [];
+}
+
+/** How many ways an account can sign in: its password (if it has one) plus each linked identity. */
+export async function signInMethods(env: Env, accountId: string): Promise<{ password: boolean; identities: number }> {
+  const row = await env.DB.prepare(`SELECT a.password_hash != '!' AS password, (SELECT COUNT(*) FROM identities i WHERE i.account_id = a.id) AS identities FROM accounts a WHERE a.id = ?`)
+    .bind(accountId)
+    .first<{ password: number; identities: number }>();
+  return { password: !!row?.password, identities: row?.identities ?? 0 };
+}
+
+export type LinkResult = "linked" | "moved" | { error: "already_linked"; movable: boolean; otherEmail: string };
+
+/**
+ * Connects a provider identity to a signed-in account (Settings). If it already belongs to another
+ * account, it moves only when that's the other account's only way in (so whoever controls this
+ * provider account is the only person who could reach it) and the user confirmed the move. The
+ * other account stays as it is, minus its way in.
+ */
+export async function linkIdentityTo(env: Env, accountId: string, p: ProviderProfile, move: boolean): Promise<LinkResult> {
+  const owner = await env.DB.prepare(`SELECT i.account_id, a.email FROM identities i JOIN accounts a ON a.id = i.account_id WHERE i.provider = ? AND i.subject = ?`)
+    .bind(p.provider, p.subject)
+    .first<{ account_id: string; email: string }>();
+  if (!owner) {
+    await linkIdentity(env, accountId, p);
+    return "linked";
+  }
+  if (owner.account_id === accountId) {
+    await env.DB.prepare(`UPDATE identities SET email = ? WHERE provider = ? AND subject = ?`).bind(p.email, p.provider, p.subject).run();
+    return "linked";
+  }
+  const other = await signInMethods(env, owner.account_id);
+  const movable = !other.password && other.identities === 1;
+  if (!move || !movable) return { error: "already_linked", movable, otherEmail: owner.email };
+  await env.DB.prepare(`UPDATE identities SET account_id = ?, email = ? WHERE provider = ? AND subject = ?`).bind(accountId, p.email, p.provider, p.subject).run();
+  await env.DB.prepare(`DELETE FROM tokens WHERE account_id = ?`).bind(owner.account_id).run();
+  return "moved";
+}
+
+/** Disconnects an identity, unless it's the account's last way to sign in. */
+export async function unlinkIdentity(env: Env, accountId: string, provider: string, subject: string): Promise<"ok" | "not_found" | "last_sign_in_method"> {
+  const row = await env.DB.prepare(`SELECT 1 FROM identities WHERE account_id = ? AND provider = ? AND subject = ?`).bind(accountId, provider, subject).first();
+  if (!row) return "not_found";
+  const m = await signInMethods(env, accountId);
+  if (!m.password && m.identities <= 1) return "last_sign_in_method";
+  await env.DB.prepare(`DELETE FROM identities WHERE account_id = ? AND provider = ? AND subject = ?`).bind(accountId, provider, subject).run();
+  return "ok";
+}
+
 /**
  * Hands a finished provider sign-in to the web app without putting a session token in a URL:
  * the callback redirects with this code in the fragment and the SPA redeems it once.

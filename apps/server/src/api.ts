@@ -22,12 +22,16 @@ import {
   createLoginCode,
   issueToken,
   linkIdentity,
+  linkIdentityTo,
+  listIdentities,
   login,
   pollCliLogin,
   redeemLoginCode,
   requireAuth,
   revokeToken,
+  signInMethods,
   startCliLogin,
+  unlinkIdentity,
   type AppEnv,
 } from "./auth";
 import { randomToken, timingSafeEqual } from "./crypto";
@@ -237,8 +241,23 @@ async function finishLogin(c: Context<AppEnv>, provider: Provider, input: { code
   deleteCookie(c, LOGIN_COOKIE, loginCookieOpts(c.env, provider));
   // 303 so Apple's POST becomes a GET of the page.
   const back = (from: string, error: string) => c.redirect(`${from}#error=${error}`, 303);
-  if (input.error) return back(st.ok ? st.state.from : st.from, /denied|cancel/.test(input.error) ? "denied" : "failed");
-  if (!st.ok || !input.code) return back(st.ok ? st.state.from : st.from, "expired");
+  const errorPage = st.ok ? (st.state.link ? "/app/settings" : st.state.from) : st.from;
+  if (input.error) return back(errorPage, /denied|cancel/.test(input.error) ? "denied" : "failed");
+  if (!st.ok || !input.code) return back(errorPage, "expired");
+  const link = st.state.link;
+  if (link) {
+    // Connecting from Settings: the browser already has a session, so no login code.
+    const settings = (q: Record<string, string>) => c.redirect(`/app/settings#${new URLSearchParams({ provider, ...q })}`, 303);
+    try {
+      const profile = provider === "google" ? await completeGoogleLogin(c.env, input.code, st.state.oidcNonce) : await completeAppleLogin(c.env, input.code, st.state.oidcNonce, input.user);
+      const r = await linkIdentityTo(c.env, link.accountId, profile, link.move);
+      if (typeof r === "string") return settings({ [r]: "1" });
+      return settings({ error: r.error, movable: r.movable ? "1" : "0", other: r.otherEmail });
+    } catch (err) {
+      console.error(`${provider} link failed`, err);
+      return settings({ error: err instanceof LoginError ? err.code : "failed" });
+    }
+  }
   try {
     const profile = provider === "google" ? await completeGoogleLogin(c.env, input.code, st.state.oidcNonce) : await completeAppleLogin(c.env, input.code, st.state.oidcNonce, input.user);
     let acct = await accountForIdentity(c.env, profile);
@@ -311,6 +330,30 @@ api.get("/me", async (c) => {
 api.post("/auth/logout", async (c) => {
   const t = bearer(c);
   if (t) await revokeToken(c.env, t);
+  return c.json({ ok: true });
+});
+
+// Sign-in methods (Settings): the password, plus Google / Apple identities linked to this account.
+api.get("/auth/identities", async (c) => {
+  const a = c.get("account");
+  const [ids, m] = await Promise.all([listIdentities(c.env, a.id), signInMethods(c.env, a.id)]);
+  return c.json({ password: m.password, providers: loginProviders(c.env), identities: ids.map((i) => ({ provider: i.provider, subject: i.subject, email: i.email, createdAt: i.created_at })) });
+});
+
+api.post("/auth/:provider/link", async (c) => {
+  const provider = c.req.param("provider");
+  if (!isProvider(provider)) return notFound(c);
+  if (!loginProviders(c.env)[provider]) return c.json({ error: "unavailable" }, 400);
+  const b = await body<{ move: boolean }>(c);
+  const { url, cookieNonce } = await startLogin(c.env, provider, { link: { accountId: c.get("account").id, move: b.move === true } });
+  setCookie(c, LOGIN_COOKIE, cookieNonce, { ...loginCookieOpts(c.env, provider), maxAge: 600 });
+  return c.json({ url });
+});
+
+api.delete("/auth/identities/:provider/:subject", async (c) => {
+  const r = await unlinkIdentity(c.env, c.get("account").id, c.req.param("provider"), c.req.param("subject"));
+  if (r === "not_found") return notFound(c);
+  if (r === "last_sign_in_method") return c.json({ error: r, detail: "This is the only way to sign in to this account. Connect another first." }, 409);
   return c.json({ ok: true });
 });
 

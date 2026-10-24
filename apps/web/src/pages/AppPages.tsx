@@ -4,8 +4,8 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { MemoryItem, Skill } from "@shipwith/core";
 import { ApprovalCard, Composer } from "../components/Chat";
 import { SupabaseMark } from "../components/MigrationCard";
-import { Avatar, clock, Empty, Field, Markdown, SlackIcon, Thinking } from "../components/ui";
-import { api, type ConnectorInfo, type GoogleStatus, type OpenRouterStatus } from "../lib/api";
+import { AppleLogo, Avatar, clock, Empty, Field, GoogleLogo, Markdown, SlackIcon, Thinking } from "../components/ui";
+import { api, type ConnectorInfo, type GoogleStatus, type OpenRouterStatus, type SignInMethods } from "../lib/api";
 import { startOpenRouterConnect, takeOpenRouterVerifier } from "../lib/openrouter";
 import { actions, toast, useStore } from "../lib/store";
 
@@ -703,6 +703,120 @@ export function ConnectPage() {
 
 // ---------------------------------------------------------------- settings
 
+const PROVIDER_NAME = { google: "Google", apple: "Apple" } as const;
+const LINK_ERRORS: Record<string, string> = {
+  denied: "Cancelled.",
+  expired: "That took too long or was started in another browser. Try again.",
+  unverified_email: "Verify your email with that provider first.",
+  no_email: "That provider didn't share an email address.",
+  failed: "Couldn't connect it. Try again.",
+};
+
+/**
+ * Sign-in methods: connect Google / Apple to the account you're signed in to. This is how a
+ * Hide My Email Apple ID (which can't match your email) reaches an existing account.
+ */
+function SignInMethodsCard() {
+  const [data, setData] = useState<SignInMethods | null>(null);
+  const [conflict, setConflict] = useState<{ provider: "google" | "apple"; other: string; movable: boolean } | null>(null);
+  const [busy, setBusy] = useState("");
+  const load = () => api.identities().then(setData, () => {});
+
+  useEffect(() => {
+    load();
+    // Back from the provider: /app/settings#provider=apple&linked=1 (or moved=1, or error=…).
+    const h = new URLSearchParams(location.hash.slice(1));
+    const p = h.get("provider") as "google" | "apple" | null;
+    if (!p && !h.get("error")) return;
+    history.replaceState(null, "", location.pathname + location.search);
+    const name = p ? PROVIDER_NAME[p] : "That sign-in";
+    if (h.get("linked")) toast(`${name} connected`, "ok");
+    else if (h.get("moved")) toast(`${name} moved to this account`, "ok");
+    else if (h.get("error") === "already_linked" && p) setConflict({ provider: p, other: h.get("other") ?? "another account", movable: h.get("movable") === "1" });
+    else toast(LINK_ERRORS[h.get("error") ?? ""] ?? LINK_ERRORS.failed, "err");
+  }, []);
+
+  const connect = async (p: "google" | "apple", move = false) => {
+    setBusy(p);
+    try {
+      location.href = (await api.linkProvider(p, move)).url;
+    } catch (e) {
+      toast((e as Error).message, "err");
+      setBusy("");
+    }
+  };
+  const disconnect = async (p: string, subject: string) => {
+    setBusy(subject);
+    try {
+      await api.unlinkProvider(p, subject);
+      await load();
+    } catch (e) {
+      toast((e as Error).message, "err");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  if (!data) return null;
+  const lastOne = !data.password && data.identities.length <= 1;
+  const offered = (["apple", "google"] as const).filter((p) => data.providers[p]);
+  return (
+    <section className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
+      <div>
+        <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Sign-in methods</h2>
+        <p className="text-[12.5px] text-muted">Every method here opens this account. Connect Apple to use it with Hide My Email.</p>
+      </div>
+      <div className="grouped divide-y divide-[var(--line)] bg-surface-2 shadow-[inset_0_0_0_1px_var(--line)]">
+        <div className="flex items-center gap-3 px-4 py-3 text-[13.5px]">
+          <KeyRound size={17} className="text-muted" />
+          <span className="flex-1">Email and password</span>
+          <span className="text-[12.5px] text-muted">{data.password ? "Set" : "Not set"}</span>
+        </div>
+        {data.identities.map((i) => (
+          <div key={`${i.provider}:${i.subject}`} className="flex items-center gap-3 px-4 py-3 text-[13.5px]">
+            {i.provider === "apple" ? <AppleLogo size={17} className="-mt-[2px]" /> : <GoogleLogo size={16} />}
+            <span className="min-w-0 flex-1 truncate">
+              {PROVIDER_NAME[i.provider]} <span className="text-muted">· {i.email}</span>
+            </span>
+            <button className="btn btn-ghost h-8 text-[12.5px] text-err" disabled={lastOne || busy === i.subject} title={lastOne ? "This is the only way into this account" : undefined} onClick={() => disconnect(i.provider, i.subject)}>
+              Disconnect
+            </button>
+          </div>
+        ))}
+      </div>
+      {conflict && (
+        <div className="rounded-[14px] bg-surface-2 p-4 text-[13px] shadow-[inset_0_0_0_1px_var(--line)]">
+          {conflict.movable ? (
+            <>
+              <p>
+                That {PROVIDER_NAME[conflict.provider]} account already signs in to another shipwith account (<span className="font-medium">{conflict.other}</span>), and it's that account's only way in. Move it here? You won't be able to open the other account afterwards.
+              </p>
+              <div className="mt-3 flex gap-2">
+                <button className="btn btn-primary h-9" disabled={!!busy} onClick={() => connect(conflict.provider, true)}>Move it here</button>
+                <button className="btn btn-ghost h-9" onClick={() => setConflict(null)}>Cancel</button>
+              </div>
+            </>
+          ) : (
+            <p>
+              That {PROVIDER_NAME[conflict.provider]} account is connected to another shipwith account (<span className="font-medium">{conflict.other}</span>). Sign in there and disconnect it first.
+            </p>
+          )}
+        </div>
+      )}
+      {offered.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {offered.map((p) => (
+            <button key={p} className={`btn h-10 ${p === "apple" ? "btn-primary" : "btn-outline"}`} disabled={!!busy} onClick={() => connect(p)}>
+              {p === "apple" ? <AppleLogo size={16} className="-mt-[2px]" /> : <GoogleLogo size={15} />}
+              Connect {PROVIDER_NAME[p]}
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function SettingsPage() {
   const me = useStore((s) => s.me);
   const [tz, setTz] = useState(me?.settings.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
@@ -718,6 +832,7 @@ export function SettingsPage() {
       <PageHeader title="Settings" sub={me?.email} icon={<KeyRound size={21} strokeWidth={2.2} />} />
       <Page>
         <div className="space-y-5">
+          <SignInMethodsCard />
           <section className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
             <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Notifications</h2>
             <Field label="Timezone"><input className="input" value={tz} onChange={(e) => setTz(e.target.value)} /></Field>

@@ -58,11 +58,16 @@ export interface LoginState {
   tz: string | null;
   /** The OIDC nonce the provider must echo in its id_token. */
   oidcNonce: string;
+  /**
+   * Set when a signed-in user is connecting this provider from Settings rather than signing in.
+   * `move` is their confirmation that an identity which is another account's only way in may move here.
+   */
+  link: { accountId: string; move: boolean } | null;
 }
 
 // ---------------------------------------------------------------- start
 
-export async function startLogin(env: Env, provider: Provider, opts: { next?: string; from?: string; tz?: string }): Promise<{ url: string; cookieNonce: string }> {
+export async function startLogin(env: Env, provider: Provider, opts: { next?: string; from?: string; tz?: string; link?: { accountId: string; move: boolean } }): Promise<{ url: string; cookieNonce: string }> {
   const cookieNonce = randomToken(16);
   const s = {
     p: provider,
@@ -71,6 +76,8 @@ export async function startLogin(env: Env, provider: Provider, opts: { next?: st
     x: safeNext(opts.next),
     f: opts.from === "/signup" ? "/signup" : "/login",
     z: opts.tz && /^[\w+\-/]{1,64}$/.test(opts.tz) ? opts.tz : null,
+    l: opts.link?.accountId ?? null,
+    m: !!opts.link?.move,
   };
   const payload = b64url(enc.encode(JSON.stringify(s)));
   const state = `${payload}.${await hmacSha256Hex(stateKey(env), payload)}`;
@@ -86,10 +93,13 @@ export async function startLogin(env: Env, provider: Provider, opts: { next?: st
   return { url: url.toString(), cookieNonce };
 }
 
-/** Validates state + cookie nonce for the provider. Errors still get `from` so they land on the right page. */
-export async function readLoginState(env: Env, provider: Provider, state: string | undefined, cookieNonce: string | undefined): Promise<{ ok: true; state: LoginState } | { ok: false; from: LoginState["from"] }> {
+/**
+ * Validates state + cookie nonce for the provider. Failures still say where to send the browser
+ * (the page that started it, or Settings for a link), read only from a correctly signed state.
+ */
+export async function readLoginState(env: Env, provider: Provider, state: string | undefined, cookieNonce: string | undefined): Promise<{ ok: true; state: LoginState } | { ok: false; from: LoginState["from"] | "/app/settings" }> {
   const [payload, sig] = (state ?? "").split(".");
-  let s: { p: Provider; n: string; e: number; x: string | null; f: LoginState["from"]; z: string | null } | null = null;
+  let s: { p: Provider; n: string; e: number; x: string | null; f: LoginState["from"]; z: string | null; l?: string | null; m?: boolean } | null = null;
   if (payload && sig && timingSafeEqual(await hmacSha256Hex(stateKey(env), payload), sig)) {
     try {
       s = JSON.parse(dec.decode(fromB64url(payload)));
@@ -98,8 +108,8 @@ export async function readLoginState(env: Env, provider: Provider, state: string
     }
   }
   const from = s?.f === "/signup" ? "/signup" : "/login";
-  if (!s || s.p !== provider || s.e < Date.now() || !cookieNonce || !timingSafeEqual(s.n, cookieNonce)) return { ok: false, from };
-  return { ok: true, state: { next: safeNext(s.x), from, tz: s.z, oidcNonce: await sha256(cookieNonce) } };
+  if (!s || s.p !== provider || s.e < Date.now() || !cookieNonce || !timingSafeEqual(s.n, cookieNonce)) return { ok: false, from: s?.l ? "/app/settings" : from };
+  return { ok: true, state: { next: safeNext(s.x), from, tz: s.z, oidcNonce: await sha256(cookieNonce), link: s.l ? { accountId: s.l, move: !!s.m } : null } };
 }
 
 // ---------------------------------------------------------------- finish

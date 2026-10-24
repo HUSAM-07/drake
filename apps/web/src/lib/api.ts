@@ -65,6 +65,12 @@ export interface Me {
   openrouter: { connected: boolean; last4: string | null };
 }
 
+export interface SignInMethods {
+  password: boolean;
+  providers: { google: boolean; apple: boolean };
+  identities: { provider: "google" | "apple"; subject: string; email: string; createdAt: number }[];
+}
+
 export interface GoogleStatus {
   /** The server has a Google OAuth client configured. */
   available: boolean;
@@ -213,6 +219,11 @@ export const api = {
   telegramLink: () => req<{ linkUrl: string; code: string }>("POST", "/api/connectors/telegram/link"),
   setupSlack: (botToken: string, signingSecret: string) => req<{ team: string }>("PUT", "/api/connectors/slack", { botToken, signingSecret }),
   removeConnector: (kind: string) => req("DELETE", `/api/connectors/${kind}`),
+  /** Sign-in methods: the password plus Google / Apple identities linked to this account. */
+  identities: () => req<SignInMethods>("GET", "/api/auth/identities"),
+  /** Starts connecting a provider; the browser goes to `url`. `move` confirms taking it from another account. */
+  linkProvider: (provider: "google" | "apple", move = false) => req<{ url: string }>("POST", `/api/auth/${provider}/link`, { move }),
+  unlinkProvider: (provider: string, subject: string) => req("DELETE", `/api/auth/identities/${provider}/${encodeURIComponent(subject)}`),
   updateLink: (id: string, b: { proactive?: boolean; activeBotId?: string }) => req("PATCH", `/api/links/${id}`, b),
   deleteLink: (id: string) => req("DELETE", `/api/links/${id}`),
 };
