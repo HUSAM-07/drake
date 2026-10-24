@@ -1,7 +1,7 @@
 import { motion } from "motion/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Avatar, LiquidButton, Logo } from "../components/ui";
+import { AppleLogo, Avatar, GoogleLogo, LiquidButton, Logo } from "../components/ui";
 import { api, ApiError, setToken } from "../lib/api";
 
 const MESSAGES: Record<string, string> = {
@@ -9,7 +9,19 @@ const MESSAGES: Record<string, string> = {
   email_taken: "There's already an account with that email. Log in instead.",
   password_too_short: "Use at least 8 characters.",
   invalid_email: "That doesn't look like an email address.",
+  // Back from Google / Apple (/login#error=…)
+  denied: "Sign-in was cancelled.",
+  expired: "That sign-in timed out or was started in another browser. Try again.",
+  unverified_email: "Verify your email with that provider first, then try again.",
+  no_email: "shipwith needs an email address to set up your account.",
+  unavailable: "That sign-in option isn't set up on this server.",
+  failed: "Couldn't sign you in. Try again.",
+  invalid_code: "That sign-in expired. Try again.",
 };
+
+/** Same-origin paths only: "next" can arrive in a crafted link. */
+const safeNext = (n: string | null) => (n && /^\/(?![/\\])/.test(n) ? n : null);
+
 
 export function AuthPage({ mode }: { mode: "login" | "signup" }) {
   const [form, setForm] = useState({ name: "", email: "", password: "" });
@@ -17,6 +29,39 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
   const [params] = useSearchParams();
+  const [providers, setProviders] = useState({ google: false, apple: false });
+
+  useEffect(() => {
+    api.providers().then(setProviders, () => {});
+  }, []);
+
+  // Back from Google / Apple: /login#code=… (or #error=…). Trade the one-time code for a session.
+  useEffect(() => {
+    const h = new URLSearchParams(location.hash.slice(1));
+    const code = h.get("code");
+    const err = h.get("error");
+    if (!code && !err) return;
+    history.replaceState(null, "", location.pathname + location.search);
+    if (err) return setError(MESSAGES[err] ?? MESSAGES.failed);
+    setBusy(true);
+    api
+      .exchange(code!)
+      .then((r) => {
+        setToken(r.token);
+        navigate(safeNext(h.get("next")) ?? (r.created ? "/app/connect" : "/app"), { replace: true });
+      })
+      .catch((e) => {
+        setError(e instanceof ApiError ? MESSAGES[e.code] ?? MESSAGES.failed : "Couldn't reach the server.");
+        setBusy(false);
+      });
+  }, [navigate]);
+
+  const startUrl = (p: "google" | "apple") => {
+    const q = new URLSearchParams({ from: mode === "signup" ? "/signup" : "/login", tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    const next = safeNext(params.get("next"));
+    if (next) q.set("next", next);
+    return `/api/auth/${p}/start?${q}`;
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -28,7 +73,8 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
           ? await api.signup({ ...form, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })
           : await api.login({ email: form.email, password: form.password });
       setToken(r.token);
-      navigate(params.get("next") ?? "/app", { replace: true });
+      // New accounts start by connecting an OpenRouter key; bots can't run without one.
+      navigate(safeNext(params.get("next")) ?? (mode === "signup" ? "/app/connect" : "/app"), { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? MESSAGES[err.code] ?? err.detail ?? err.code : "Couldn't reach the server.");
     } finally {
@@ -55,10 +101,31 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
                 <Logo size={72} />
               </motion.span>
             </Link>
-            <h1 className="mt-6 text-[28px] leading-[34px] font-semibold tracking-[-0.045em]">{mode === "signup" ? "Hire your first bot" : "Sign in to Drake"}</h1>
+            <h1 className="mt-6 text-[28px] leading-[34px] font-semibold tracking-[-0.045em]">{mode === "signup" ? "Hire your first bot" : "Sign in to shipwith"}</h1>
             <p className="mt-2 text-[15px] text-muted">{mode === "signup" ? "It gets its own computer, memory and schedule." : "Your bots kept working while you were away."}</p>
           </div>
-          <form onSubmit={submit} className="relative mt-8">
+          {(providers.apple || providers.google) && (
+            <div className="relative mt-8 flex flex-col gap-3">
+              {providers.apple && (
+                <LiquidButton to={startUrl("apple")} reloadDocument className="btn-primary h-[50px] w-full text-[17px]">
+                  <AppleLogo />
+                  Continue with Apple
+                </LiquidButton>
+              )}
+              {providers.google && (
+                <LiquidButton to={startUrl("google")} reloadDocument className="btn-glass h-[50px] w-full text-[17px]">
+                  <GoogleLogo />
+                  Continue with Google
+                </LiquidButton>
+              )}
+              <div className="mt-3 flex items-center gap-3 text-[13px] text-faint" aria-hidden>
+                <span className="h-px flex-1 bg-[var(--line)]" />
+                or
+                <span className="h-px flex-1 bg-[var(--line)]" />
+              </div>
+            </div>
+          )}
+          <form onSubmit={submit} className={`relative ${providers.apple || providers.google ? "mt-3" : "mt-8"}`}>
             <div className="grouped bg-surface-2 shadow-[inset_0_0_0_1px_var(--line)]">
               {mode === "signup" && (
                 <input className="h-12 w-full bg-transparent px-4 text-[17px] tracking-[-0.02em] outline-none placeholder:text-faint" placeholder="Name" autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
@@ -76,7 +143,7 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
             </LiquidButton>
           </form>
           <p className="relative mt-6 text-center text-[15px] text-muted">
-            {mode === "signup" ? "Already have an account? " : "New to Drake? "}
+            {mode === "signup" ? "Already have an account? " : "New to shipwith? "}
             <Link className="font-medium text-text underline decoration-[var(--faint)] underline-offset-4 hover:decoration-[var(--text)]" to={mode === "signup" ? `/login${location.search}` : `/signup${location.search}`}>
               {mode === "signup" ? "Sign in" : "Create one"}
             </Link>
@@ -84,7 +151,7 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
         </div>
         <div className="mt-6 flex items-center justify-center gap-2 text-[13px] text-text-2">
           <span className="flex -space-x-2">
-            {["🐉", "🦉", "🦖"].map((e) => (
+            {["⛵", "🦉", "🦖"].map((e) => (
               <span key={e} className="rounded-full ring-2 ring-[var(--bg)]"><Avatar emoji={e} size={24} /></span>
             ))}
           </span>

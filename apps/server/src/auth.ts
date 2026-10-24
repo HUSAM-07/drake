@@ -1,14 +1,15 @@
 import type { Context, Next } from "hono";
 import { hashPassword, randomCode, randomToken, sha256, verifyPassword } from "./crypto";
 import type { AccountRow, Env } from "./env";
-import { id as newId } from "@drake/core";
+import { id as newId } from "@shipwith/core";
 
 export type AppEnv = { Bindings: Env; Variables: { account: AccountRow } };
 
-export async function createAccount(env: Env, email: string, password: string, name: string): Promise<AccountRow> {
+/** A null password makes a Google / Apple-only account: "!" never verifies, so password login stays closed. */
+export async function createAccount(env: Env, email: string, password: string | null, name: string): Promise<AccountRow> {
   const acct: AccountRow = { id: newId("acct"), email: email.toLowerCase().trim(), name: name.trim(), settings: "{}", created_at: Date.now() };
   await env.DB.prepare(`INSERT INTO accounts (id, email, name, password_hash, settings, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
-    .bind(acct.id, acct.email, acct.name, await hashPassword(password), acct.settings, acct.created_at)
+    .bind(acct.id, acct.email, acct.name, password === null ? "!" : await hashPassword(password), acct.settings, acct.created_at)
     .run();
   return acct;
 }
@@ -73,7 +74,7 @@ export async function startCliLogin(env: Env): Promise<{ code: string; pollSecre
 export async function approveCliLogin(env: Env, code: string, accountId: string): Promise<boolean> {
   const row = await env.DB.prepare(`SELECT * FROM cli_logins WHERE code = ? AND expires_at > ? AND account_id IS NULL`).bind(code.toUpperCase(), Date.now()).first();
   if (!row) return false;
-  const token = await issueToken(env, accountId, "cli", "drake cli");
+  const token = await issueToken(env, accountId, "cli", "shipwith cli");
   await env.DB.prepare(`UPDATE cli_logins SET account_id = ?, token = ? WHERE code = ?`).bind(accountId, token, code.toUpperCase()).run();
   return true;
 }
@@ -85,4 +86,121 @@ export async function pollCliLogin(env: Env, code: string, pollSecret: string): 
   // One-shot: hand the token over and forget it.
   await env.DB.prepare(`DELETE FROM cli_logins WHERE code = ?`).bind(row.code).run();
   return { status: "approved", token: row.token };
+}
+
+// ------------------------------------------------------------- Google / Apple sign-in
+
+export interface ProviderProfile {
+  provider: "google" | "apple";
+  /** The provider's stable user id (id_token `sub`). */
+  subject: string;
+  /** Verified, lowercased. For Apple it may be a Hide My Email relay address. */
+  email: string;
+  name: string;
+  relay?: boolean;
+}
+
+const ACCOUNT_COLS = `a.id, a.email, a.name, a.settings, a.created_at`;
+
+/**
+ * The account a provider identity signs in to: the one it's already linked to (so an email
+ * change at the provider doesn't matter), else the account with the same verified email, which
+ * gets linked. Null means a new account is needed (see linkIdentity).
+ */
+export async function accountForIdentity(env: Env, p: ProviderProfile): Promise<AccountRow | null> {
+  const linked = await env.DB.prepare(`SELECT ${ACCOUNT_COLS}, i.email AS identity_email FROM identities i JOIN accounts a ON a.id = i.account_id WHERE i.provider = ? AND i.subject = ?`)
+    .bind(p.provider, p.subject)
+    .first<AccountRow & { identity_email: string }>();
+  if (linked) {
+    const { identity_email, ...acct } = linked;
+    if (identity_email !== p.email) await env.DB.prepare(`UPDATE identities SET email = ? WHERE provider = ? AND subject = ?`).bind(p.email, p.provider, p.subject).run();
+    return acct;
+  }
+  const byEmail = await env.DB.prepare(`SELECT ${ACCOUNT_COLS} FROM accounts a WHERE a.email = ?`).bind(p.email).first<AccountRow>();
+  if (byEmail) await linkIdentity(env, byEmail.id, p);
+  return byEmail;
+}
+
+export async function linkIdentity(env: Env, accountId: string, p: ProviderProfile): Promise<void> {
+  await env.DB.prepare(`INSERT OR IGNORE INTO identities (provider, subject, account_id, email, created_at) VALUES (?, ?, ?, ?, ?)`)
+    .bind(p.provider, p.subject, accountId, p.email, Date.now())
+    .run();
+}
+
+export interface IdentityRow {
+  provider: "google" | "apple";
+  subject: string;
+  email: string;
+  created_at: number;
+}
+
+export async function listIdentities(env: Env, accountId: string): Promise<IdentityRow[]> {
+  const r = await env.DB.prepare(`SELECT provider, subject, email, created_at FROM identities WHERE account_id = ? ORDER BY created_at`).bind(accountId).all<IdentityRow>();
+  return r.results ?? [];
+}
+
+/** How many ways an account can sign in: its password (if it has one) plus each linked identity. */
+export async function signInMethods(env: Env, accountId: string): Promise<{ password: boolean; identities: number }> {
+  const row = await env.DB.prepare(`SELECT a.password_hash != '!' AS password, (SELECT COUNT(*) FROM identities i WHERE i.account_id = a.id) AS identities FROM accounts a WHERE a.id = ?`)
+    .bind(accountId)
+    .first<{ password: number; identities: number }>();
+  return { password: !!row?.password, identities: row?.identities ?? 0 };
+}
+
+export type LinkResult = "linked" | "moved" | { error: "already_linked"; movable: boolean; otherEmail: string };
+
+/**
+ * Connects a provider identity to a signed-in account (Settings). If it already belongs to another
+ * account, it moves only when that's the other account's only way in (so whoever controls this
+ * provider account is the only person who could reach it) and the user confirmed the move. The
+ * other account stays as it is, minus its way in.
+ */
+export async function linkIdentityTo(env: Env, accountId: string, p: ProviderProfile, move: boolean): Promise<LinkResult> {
+  const owner = await env.DB.prepare(`SELECT i.account_id, a.email FROM identities i JOIN accounts a ON a.id = i.account_id WHERE i.provider = ? AND i.subject = ?`)
+    .bind(p.provider, p.subject)
+    .first<{ account_id: string; email: string }>();
+  if (!owner) {
+    await linkIdentity(env, accountId, p);
+    return "linked";
+  }
+  if (owner.account_id === accountId) {
+    await env.DB.prepare(`UPDATE identities SET email = ? WHERE provider = ? AND subject = ?`).bind(p.email, p.provider, p.subject).run();
+    return "linked";
+  }
+  const other = await signInMethods(env, owner.account_id);
+  const movable = !other.password && other.identities === 1;
+  if (!move || !movable) return { error: "already_linked", movable, otherEmail: owner.email };
+  await env.DB.prepare(`UPDATE identities SET account_id = ?, email = ? WHERE provider = ? AND subject = ?`).bind(accountId, p.email, p.provider, p.subject).run();
+  await env.DB.prepare(`DELETE FROM tokens WHERE account_id = ?`).bind(owner.account_id).run();
+  return "moved";
+}
+
+/** Disconnects an identity, unless it's the account's last way to sign in. */
+export async function unlinkIdentity(env: Env, accountId: string, provider: string, subject: string): Promise<"ok" | "not_found" | "last_sign_in_method"> {
+  const row = await env.DB.prepare(`SELECT 1 FROM identities WHERE account_id = ? AND provider = ? AND subject = ?`).bind(accountId, provider, subject).first();
+  if (!row) return "not_found";
+  const m = await signInMethods(env, accountId);
+  if (!m.password && m.identities <= 1) return "last_sign_in_method";
+  await env.DB.prepare(`DELETE FROM identities WHERE account_id = ? AND provider = ? AND subject = ?`).bind(accountId, provider, subject).run();
+  return "ok";
+}
+
+/**
+ * Hands a finished provider sign-in to the web app without putting a session token in a URL:
+ * the callback redirects with this code in the fragment and the SPA redeems it once.
+ */
+export async function createLoginCode(env: Env, accountId: string, created: boolean): Promise<string> {
+  const code = randomToken(24);
+  await env.DB.prepare(`INSERT INTO login_codes (hash, account_id, created, created_at, expires_at) VALUES (?, ?, ?, ?, ?)`)
+    .bind(await sha256(code), accountId, created ? 1 : 0, Date.now(), Date.now() + 2 * 60_000)
+    .run();
+  return code;
+}
+
+/** One-shot: the row is deleted as it's read, so a code works at most once. */
+export async function redeemLoginCode(env: Env, code: string): Promise<{ accountId: string; created: boolean } | null> {
+  const row = await env.DB.prepare(`DELETE FROM login_codes WHERE hash = ? RETURNING account_id, created, expires_at`).bind(await sha256(code)).first<{ account_id: string; created: number; expires_at: number }>();
+  await env.DB.prepare(`DELETE FROM login_codes WHERE expires_at < ?`).bind(Date.now()).run();
+  if (!row || row.expires_at < Date.now()) return null;
+  return { accountId: row.account_id, created: !!row.created };
 }

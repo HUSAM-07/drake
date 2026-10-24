@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { Button as AriaButton, Dialog, Modal as AriaModal, ModalOverlay, Switch as AriaSwitch } from "react-aria-components";
-import type { BotStatus } from "@drake/core";
+import type { BotStatus } from "@shipwith/core";
 import { installSpecular, morphSpring, useElastic } from "../lib/liquid";
 import { useStore } from "../lib/store";
 
@@ -34,7 +34,7 @@ marked.use({
 
 export function Markdown({ text, className = "" }: { text: string; className?: string }) {
   const html = useMemo(() => marked.parse(text, { async: false }) as string, [text]);
-  return <div className={`prose-drake ${className}`} dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div className={`prose-shipwith ${className}`} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 // ---------------------------------------------------------------- avatar & status
@@ -170,7 +170,7 @@ export function Segmented<T extends string>({ value, options, onChange, classNam
   );
 }
 
-type LiquidProps = { children: ReactNode; className?: string; onClick?: () => void; type?: "button" | "submit"; disabled?: boolean; shimmer?: boolean; elastic?: number; to?: string; title?: string; "aria-label"?: string };
+type LiquidProps = { children: ReactNode; className?: string; onClick?: () => void; type?: "button" | "submit"; disabled?: boolean; shimmer?: boolean; elastic?: number; to?: string; reloadDocument?: boolean; title?: string; "aria-label"?: string };
 
 const MotionLink = motion.create(Link);
 
@@ -253,7 +253,10 @@ export function Empty({ icon, title, children }: { icon: ReactNode; title: strin
   );
 }
 
-/** Drake app icon: a monochrome squircle with a glass highlight (inverts with the theme). */
+/** shipwith app icon: a lowercase "s" on a monochrome squircle with a glass highlight (inverts with the theme). */
+/** The shipwith mark's four pieces, centred on the cross (bounds x -90…156, y -79…79). */
+const MARK_PATH = "M-41 -79H-4V-28A24 24 0 0 1 -28 -4H-90V-41H-41ZM4 -79H41V-41H156V-4H28A24 24 0 0 1 4 -28ZM4 28A24 24 0 0 1 28 4H156V41H41V79H4ZM-90 4H-28A24 24 0 0 1 -4 28V79H-41V41H-90Z";
+
 export function Logo({ size = 26 }: { size?: number }) {
   const gid = useId().replace(/:/g, "");
   return (
@@ -266,7 +269,8 @@ export function Logo({ size = 26 }: { size?: number }) {
       </defs>
       <path d="M32 0c19.6 0 25.6 1.6 28.8 4.8C64 8 64 14 64 32s0 24-3.2 27.2C57.6 62.4 51.6 64 32 64S6.4 62.4 3.2 59.2C0 56 0 50 0 32S0 8 3.2 4.8C6.4 1.6 12.4 0 32 0Z" fill="var(--text)" />
       <path d="M32 0c19.6 0 25.6 1.6 28.8 4.8C64 8 64 14 64 32H0C0 14 0 8 3.2 4.8 6.4 1.6 12.4 0 32 0Z" fill={`url(#${gid}h)`} />
-      <path d="M19 46V18h13c9.6 0 15.6 5.6 15.6 14S41.6 46 32 46H19Zm7-6.1h5.9c5.2 0 8.6-3 8.6-7.9s-3.4-7.9-8.6-7.9H26v15.8Z" fill="var(--bg)" />
+      {/* The shipwith mark (geometry from scripts/brand-assets.mjs), 62% of the tile wide, centred. */}
+      <path transform="translate(32 32) scale(0.1613) translate(-33 0)" fill="var(--bg)" d={MARK_PATH} />
     </svg>
   );
 }
@@ -290,7 +294,7 @@ export function GlassDefs() {
   )}`;
   return (
     <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden>
-      <filter id="drake-lens" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
+      <filter id="shipwith-lens" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
         <feImage href={map} x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="map" />
         <feDisplacementMap in="SourceGraphic" in2="map" scale="38" xChannelSelector="R" yChannelSelector="G" />
       </filter>
@@ -303,6 +307,25 @@ export function SlackIcon({ size = 18, className = "" }: { size?: number; classN
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden>
       <path d="M5.042 15.165a2.528 2.528 0 0 1-2.52 2.523A2.528 2.528 0 0 1 0 15.165a2.527 2.527 0 0 1 2.522-2.52h2.52v2.52zm1.271 0a2.527 2.527 0 0 1 2.521-2.52 2.527 2.527 0 0 1 2.521 2.52v6.313A2.528 2.528 0 0 1 8.834 24a2.528 2.528 0 0 1-2.521-2.522v-6.313zM8.834 5.042a2.528 2.528 0 0 1-2.521-2.52A2.528 2.528 0 0 1 8.834 0a2.528 2.528 0 0 1 2.521 2.522v2.52H8.834zm0 1.271a2.528 2.528 0 0 1 2.521 2.521 2.528 2.528 0 0 1-2.521 2.521H2.522A2.528 2.528 0 0 1 0 8.834a2.528 2.528 0 0 1 2.522-2.521h6.312zm10.122 2.521a2.528 2.528 0 0 1 2.522-2.521A2.528 2.528 0 0 1 24 8.834a2.528 2.528 0 0 1-2.522 2.521h-2.522V8.834zm-1.268 0a2.528 2.528 0 0 1-2.523 2.521 2.527 2.527 0 0 1-2.52-2.521V2.522A2.527 2.527 0 0 1 15.165 0a2.528 2.528 0 0 1 2.523 2.522v6.312zm-2.523 10.122a2.528 2.528 0 0 1 2.523 2.522A2.528 2.528 0 0 1 15.165 24a2.527 2.527 0 0 1-2.52-2.522v-2.522h2.52zm0-1.268a2.527 2.527 0 0 1-2.52-2.523 2.526 2.526 0 0 1 2.52-2.52h6.313A2.527 2.527 0 0 1 24 15.165a2.528 2.528 0 0 1-2.522 2.523h-6.313z" />
+    </svg>
+  );
+}
+
+export function AppleLogo({ size = 19, className = "-mt-[3px]" }: { size?: number; className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="currentColor" aria-hidden className={className}>
+      <path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z" />
+    </svg>
+  );
+}
+
+export function GoogleLogo({ size = 18, className = "" }: { size?: number; className?: string }) {
+  return (
+    <svg viewBox="0 0 48 48" width={size} height={size} aria-hidden className={className}>
+      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+      <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
     </svg>
   );
 }

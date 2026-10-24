@@ -1,4 +1,4 @@
-// Drake app server — the single Cloudflare Worker every surface talks to.
+// shipwith app server — the single Cloudflare Worker every surface talks to.
 import { app } from "./api";
 import type { Env } from "./env";
 
@@ -7,13 +7,21 @@ export { AccountHub } from "./do/hub";
 export { Computer } from "./do/computer";
 export { AgentRunWorkflow } from "./engine/workflows";
 
+/** Hostnames from before the rename to shipwith. */
+const LEGACY_HOSTS = new Set(["drake.ihusam.tech", "drake.morrow-invitations.workers.dev"]);
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/hooks/") || url.pathname.startsWith("/internal/")) {
+    if (["/api/", "/hooks/", "/internal/", "/f/"].some((p) => url.pathname.startsWith(p))) {
       return app.fetch(request, env, ctx);
     }
+    // Old name: send people to the new address (APIs, webhooks and file links above keep working there).
+    const home = new URL(env.PUBLIC_URL);
+    if (LEGACY_HOSTS.has(url.hostname) && url.hostname !== home.hostname) {
+      return Response.redirect(`${home.origin}${url.pathname}${url.search}`, 301);
+    }
     if (env.ASSETS) return env.ASSETS.fetch(request);
-    return new Response("Drake API server. Build the web app (pnpm --filter @drake/web build) to serve the UI.", { status: 200 });
+    return new Response("shipwith API server. Build the web app (pnpm --filter @shipwith/web build) to serve the UI.", { status: 200 });
   },
 } satisfies ExportedHandler<Env>;

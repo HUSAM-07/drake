@@ -1,11 +1,21 @@
-// Thin REST client for the Drake app server.
-import type { Approval, BotSummary, Group, MemoryItem, Routine, RunRecord, Skill, TranscriptEntry } from "@drake/core";
+// Thin REST client for the shipwith app server.
+import type { Approval, Attachment, BotSummary, Group, MemoryItem, Project, Routine, RunRecord, Skill, Task, TranscriptEntry } from "@shipwith/core";
+import type { PreparedImage } from "./images";
 
-const TOKEN_KEY = "drake.token";
+const TOKEN_KEY = "shipwith.token";
+/** Where the token lived before the rename; read once and moved. */
+const LEGACY_TOKEN_KEY = "drake.token";
 
 export function getToken(): string | null {
   try {
-    return localStorage.getItem(TOKEN_KEY);
+    const token = localStorage.getItem(TOKEN_KEY);
+    if (token) return token;
+    const legacy = localStorage.getItem(LEGACY_TOKEN_KEY);
+    if (legacy) {
+      localStorage.setItem(TOKEN_KEY, legacy);
+      localStorage.removeItem(LEGACY_TOKEN_KEY);
+    }
+    return legacy;
   } catch {
     return null;
   }
@@ -39,7 +49,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   const text = await res.text();
   const json = text ? JSON.parse(text) : null;
   if (!res.ok) {
-    if (res.status === 401 && path !== "/api/auth/login") window.dispatchEvent(new Event("drake:unauthorized"));
+    if (res.status === 401 && path !== "/api/auth/login" && path !== "/api/auth/exchange") window.dispatchEvent(new Event("shipwith:unauthorized"));
     throw new ApiError(res.status, json?.error ?? "error", json?.detail);
   }
   return json as T;
@@ -52,6 +62,42 @@ export interface Me {
   email: string;
   name: string;
   settings: { timezone?: string; quietHours?: { start: number; end: number } | null; proactive?: { telegram?: boolean; slack?: boolean } };
+  openrouter: { connected: boolean; last4: string | null };
+}
+
+export interface SignInMethods {
+  password: boolean;
+  providers: { google: boolean; apple: boolean };
+  identities: { provider: "google" | "apple"; subject: string; email: string; createdAt: number }[];
+}
+
+export interface GoogleStatus {
+  /** The server has a Google OAuth client configured. */
+  available: boolean;
+  configured: boolean;
+  email?: string;
+  gmail?: boolean;
+  drive?: boolean;
+  docs?: boolean;
+}
+
+export interface OpenRouterStatus {
+  connected: boolean;
+  /** True when this account runs on the server's own key instead of one it brought. */
+  sharedKey: boolean;
+  authUrl: string;
+  last4?: string;
+  label?: string | null;
+  source?: "oauth" | "paste";
+  valid?: boolean;
+  usage?: number | null;
+  limit?: number | null;
+}
+
+export interface SupabaseStatus {
+  configured: boolean;
+  projects?: { ref: string; name: string; region: string }[];
+  last4?: string;
 }
 
 export interface ConnectorInfo {
@@ -63,9 +109,23 @@ export interface ConnectorInfo {
   interactivityUrl?: string;
 }
 
+/** A project's Delegate board as the server sends it. */
+export interface Board {
+  project: Project;
+  agents: BotSummary[];
+  tasks: Task[];
+  now: number;
+}
+
+export type ProjectInput = Partial<Pick<Project, "name" | "emoji" | "color" | "description" | "defaultModel" | "autoAssign" | "position" | "supabaseRef">>;
+
 export const api = {
   signup: (b: { email: string; password: string; name?: string; timezone?: string }) => req<{ token: string }>("POST", "/api/auth/signup", b),
   login: (b: { email: string; password: string }) => req<{ token: string }>("POST", "/api/auth/login", b),
+  /** Which "Continue with …" buttons this server can offer. */
+  providers: () => req<{ google: boolean; apple: boolean }>("GET", "/api/auth/providers"),
+  /** Trades the one-time code a Google / Apple sign-in hands back for a session token. */
+  exchange: (code: string) => req<{ token: string; created: boolean }>("POST", "/api/auth/exchange", { code }),
   logout: () => req("POST", "/api/auth/logout"),
   me: () => req<Me>("GET", "/api/me"),
   updateSettings: (b: Partial<Me["settings"]>) => req<Me["settings"]>("PATCH", "/api/settings", b),
@@ -79,7 +139,25 @@ export const api = {
   deleteBot: (id: string) => req("DELETE", `/api/bots/${id}`),
   messages: (id: string, opts: { before?: number; activity?: boolean } = {}) =>
     req<Entry[]>("GET", `/api/bots/${id}/messages?limit=150${opts.before ? `&before=${opts.before}` : ""}${opts.activity ? "&activity=1" : ""}`),
-  send: (id: string, text: string, clientId: string) => req<{ entry: Entry; runId: string | null; queued: boolean }>("POST", `/api/bots/${id}/messages`, { text, clientId, surface: "web" }),
+  send: (id: string, text: string, clientId: string, attachments: Attachment[] = []) =>
+    req<{ entry: Entry; runId: string | null; queued: boolean }>("POST", `/api/bots/${id}/messages`, { text, clientId, surface: "web", attachments: attachments.map((a) => a.id) }),
+  upload: async (img: PreparedImage): Promise<Attachment> => {
+    const token = getToken();
+    const res = await fetch("/api/uploads", {
+      method: "POST",
+      headers: {
+        "content-type": img.blob.type,
+        "x-file-name": encodeURIComponent(img.name),
+        "x-image-width": String(img.width),
+        "x-image-height": String(img.height),
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      body: img.blob,
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) throw new ApiError(res.status, json?.error ?? "upload_failed", json?.detail);
+    return json as Attachment;
+  },
   read: (id: string) => req("POST", `/api/bots/${id}/read`),
   runs: (id: string) => req<RunRecord[]>("GET", `/api/bots/${id}/runs?limit=30`),
   cancelRun: (id: string, runId: string) => req<RunRecord>("POST", `/api/bots/${id}/runs/${runId}/cancel`),
@@ -114,11 +192,38 @@ export const api = {
   file: (path: string) => req<{ path: string; content: string }>("GET", `/api/computer/file?path=${encodeURIComponent(path)}`),
   sleepComputer: () => req("POST", "/api/computer/sleep"),
 
+  google: () => req<GoogleStatus>("GET", "/api/connectors/google"),
+  startGoogle: () => req<{ url: string }>("POST", "/api/connectors/google/start"),
+  openrouterKey: () => req<OpenRouterStatus>("GET", "/api/keys/openrouter"),
+  setOpenrouterKey: (key: string) => req("PUT", "/api/keys/openrouter", { key }),
+  exchangeOpenrouter: (code: string, verifier: string) => req("POST", "/api/keys/openrouter/exchange", { code, verifier }),
+  removeOpenrouterKey: () => req("DELETE", "/api/keys/openrouter"),
+
+  projects: () => req<Project[]>("GET", "/api/projects"),
+  createProject: (b: ProjectInput) => req<Project>("POST", "/api/projects", b),
+  updateProject: (id: string, b: ProjectInput) => req<Project>("PATCH", `/api/projects/${id}`, b),
+  deleteProject: (id: string) => req("DELETE", `/api/projects/${id}`),
+  board: (id: string) => req<Board>("GET", `/api/projects/${id}/board`),
+  createTask: (projectId: string, b: { title: string; body?: string; botId?: string }) => req<Task>("POST", `/api/projects/${projectId}/tasks`, b),
+  updateTask: (id: string, b: { title?: string; body?: string; estimateMin?: number; position?: number }) => req<Task>("PATCH", `/api/tasks/${id}`, b),
+  assignTask: (id: string, botId: string, position?: number) => req<Task>("POST", `/api/tasks/${id}/assign`, { botId, position }),
+  unassignTask: (id: string, position?: number) => req<Task>("POST", `/api/tasks/${id}/unassign`, { position }),
+  deleteTask: (id: string) => req("DELETE", `/api/tasks/${id}`),
+
+  supabase: () => req<SupabaseStatus>("GET", "/api/connectors/supabase"),
+  connectSupabase: (token: string) => req<SupabaseStatus>("PUT", "/api/connectors/supabase", { token }),
+  refreshSupabase: () => req<SupabaseStatus>("POST", "/api/connectors/supabase/refresh"),
+
   connectors: () => req<{ telegram: ConnectorInfo; slack: ConnectorInfo }>("GET", "/api/connectors"),
   setupTelegram: (botToken: string) => req<{ username: string; linkUrl: string; code: string }>("PUT", "/api/connectors/telegram", { botToken }),
   telegramLink: () => req<{ linkUrl: string; code: string }>("POST", "/api/connectors/telegram/link"),
   setupSlack: (botToken: string, signingSecret: string) => req<{ team: string }>("PUT", "/api/connectors/slack", { botToken, signingSecret }),
   removeConnector: (kind: string) => req("DELETE", `/api/connectors/${kind}`),
+  /** Sign-in methods: the password plus Google / Apple identities linked to this account. */
+  identities: () => req<SignInMethods>("GET", "/api/auth/identities"),
+  /** Starts connecting a provider; the browser goes to `url`. `move` confirms taking it from another account. */
+  linkProvider: (provider: "google" | "apple", move = false) => req<{ url: string }>("POST", `/api/auth/${provider}/link`, { move }),
+  unlinkProvider: (provider: string, subject: string) => req("DELETE", `/api/auth/identities/${provider}/${encodeURIComponent(subject)}`),
   updateLink: (id: string, b: { proactive?: boolean; activeBotId?: string }) => req("PATCH", `/api/links/${id}`, b),
   deleteLink: (id: string) => req("DELETE", `/api/links/${id}`),
 };

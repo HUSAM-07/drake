@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300">
+  <!-- shipwith hero: an original sailboat. Grey level sets glyph density in scripts/ascii-art.mjs. -->
+  <!-- pennant + mast -->
+  <path d="M243 10 L284 19 L243 28 Z" fill="#ffffff"/>
+  <rect x="236" y="10" width="7" height="206" fill="#ffffff"/>
+  <!-- mainsail (aft) and jib (fore), slightly bellied by the wind -->
+  <path d="M256 34 Q332 112 388 202 L256 202 Z" fill="#e8e8e8"/>
+  <path d="M223 52 Q172 130 118 202 L223 202 Z" fill="#8c8c8c"/>
+  <!-- sail seams -->
+  <path d="M256 92 Q306 130 336 150" stroke="#000" stroke-width="3" fill="none"/>
+  <path d="M256 150 Q324 168 366 178" stroke="#000" stroke-width="3" fill="none"/>
+  <path d="M223 110 Q190 146 164 160" stroke="#000" stroke-width="3" fill="none"/>
+  <!-- hull with portholes -->
+  <path d="M90 214 L398 214 L364 254 Q244 266 126 254 Z" fill="#ffffff"/>
+  <circle cx="180" cy="234" r="6" fill="#000"/>
+  <circle cx="244" cy="236" r="6" fill="#000"/>
+  <circle cx="308" cy="234" r="6" fill="#000"/>
+  <!-- sea -->
+  <path d="M28 270 q32 -14 64 0 t64 0 t64 0 t64 0 t64 0 t64 0 t64 0" stroke="#8a8a8a" stroke-width="7" fill="none" stroke-linecap="round"/>
+  <path d="M60 290 q32 -12 64 0 t64 0 t64 0 t64 0 t64 0 t64 0" stroke="#5a5a5a" stroke-width="6" fill="none" stroke-linecap="round"/>
+</svg>

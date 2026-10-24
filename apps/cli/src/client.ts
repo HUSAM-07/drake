@@ -1,8 +1,8 @@
-// Config + REST/WebSocket client for the Drake app server.
+// Config + REST/WebSocket client for the shipwith app server.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { Approval, BotSummary, Routine, RunRecord, ServerEvent, TranscriptEntry } from "@drake/core";
+import type { Approval, BotSummary, Routine, RunRecord, ServerEvent, TranscriptEntry } from "@shipwith/core";
 
 export interface Config {
   server: string;
@@ -10,17 +10,37 @@ export interface Config {
   email?: string;
 }
 
-const CONFIG_PATH = process.env.DRAKE_CONFIG ?? join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "drake", "config.json");
+// The CLI was called drake-cli before; its env vars and config still work as a fallback.
+const env = (name: string) => process.env[`SHIPWITH_${name}`] ?? process.env[`DRAKE_${name}`];
+const configHome = process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config");
+const CONFIG_PATH = env("CONFIG") ?? join(configHome, "shipwith", "config.json");
+const LEGACY_CONFIG_PATH = join(configHome, "drake", "config.json");
+const LEGACY_SERVER = "https://drake.ihusam.tech";
+
+/** The hosted shipwith. Point elsewhere with `shipwith login --server <url>` or SHIPWITH_URL. */
+export const DEFAULT_SERVER = "https://app.shipwith.si";
+
+function readConfig(path: string): Partial<Config> | null {
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as Partial<Config>;
+  } catch {
+    return null;
+  }
+}
 
 export function loadConfig(): Config {
-  let cfg: Config = { server: "http://127.0.0.1:8787" };
-  try {
-    cfg = { ...cfg, ...JSON.parse(readFileSync(CONFIG_PATH, "utf8")) };
-  } catch {
-    // first run
+  let saved = readConfig(CONFIG_PATH);
+  if (!saved && !env("CONFIG")) {
+    // First run after the rename: carry a drake-cli login over (same server, new address).
+    const legacy = readConfig(LEGACY_CONFIG_PATH);
+    if (legacy) {
+      saved = { ...legacy, server: !legacy.server || legacy.server === LEGACY_SERVER ? DEFAULT_SERVER : legacy.server };
+      saveConfig({ server: DEFAULT_SERVER, ...saved } as Config);
+    }
   }
-  if (process.env.DRAKE_URL) cfg.server = process.env.DRAKE_URL;
-  if (process.env.DRAKE_TOKEN) cfg.token = process.env.DRAKE_TOKEN;
+  const cfg: Config = { server: DEFAULT_SERVER, ...saved };
+  if (env("URL")) cfg.server = env("URL")!;
+  if (env("TOKEN")) cfg.token = env("TOKEN");
   cfg.server = cfg.server.replace(/\/$/, "");
   return cfg;
 }
@@ -32,7 +52,17 @@ export function saveConfig(cfg: Config): void {
 
 export const configPath = CONFIG_PATH;
 
-export class DrakeError extends Error {
+export interface KeyStatus {
+  connected: boolean;
+  sharedKey?: boolean;
+  last4?: string;
+  source?: "oauth" | "paste";
+  valid?: boolean;
+  usage?: number | null;
+  limit?: number | null;
+}
+
+export class ShipwithError extends Error {
   constructor(
     public status: number,
     message: string,
@@ -53,7 +83,7 @@ export class Client {
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     } catch (err) {
-      throw new DrakeError(0, `Can't reach ${this.cfg.server} (${(err as Error).message}). Set the server with: drake login --server <url>`);
+      throw new ShipwithError(0, `Can't reach ${this.cfg.server} (${(err as Error).message}). Set the server with: shipwith login --server <url>`);
     }
     const text = await res.text();
     let json: any = null;
@@ -62,8 +92,8 @@ export class Client {
     } catch {
       json = { error: text };
     }
-    if (res.status === 401 && path !== "/api/auth/login") throw new DrakeError(401, "Not logged in (or the token expired). Run: drake login");
-    if (!res.ok) throw new DrakeError(res.status, json?.detail ?? json?.error ?? `HTTP ${res.status}`);
+    if (res.status === 401 && path !== "/api/auth/login") throw new ShipwithError(401, "Not logged in (or the token expired). Run: shipwith login");
+    if (!res.ok) throw new ShipwithError(res.status, json?.detail ?? json?.error ?? `HTTP ${res.status}`);
     return json as T;
   }
 
@@ -78,16 +108,19 @@ export class Client {
   routines = (botId: string) => this.req<Routine[]>("GET", `/api/bots/${botId}/routines`);
   addRoutine = (botId: string, b: { name: string; cron: string; prompt: string; tz?: string }) => this.req<Routine>("POST", `/api/bots/${botId}/routines`, b);
   deleteRoutine = (botId: string, rid: string) => this.req("DELETE", `/api/bots/${botId}/routines/${rid}`);
-  me = () => this.req<{ id: string; email: string; name: string }>("GET", "/api/me");
+  me = () => this.req<{ id: string; email: string; name: string; openrouter?: { connected: boolean; last4: string | null } }>("GET", "/api/me");
+  keyStatus = () => this.req<KeyStatus>("GET", "/api/keys/openrouter");
+  setKey = (key: string) => this.req<KeyStatus>("PUT", "/api/keys/openrouter", { key });
+  removeKey = () => this.req("DELETE", "/api/keys/openrouter");
   health = () => this.req<{ ok: boolean; engine: string; llm: string }>("GET", "/api/health");
 
   async resolveBot(ref: string | undefined): Promise<BotSummary> {
     const bots = await this.bots();
-    if (bots.length === 0) throw new DrakeError(404, "You have no bots yet. Create one: drake bots create <name>");
+    if (bots.length === 0) throw new ShipwithError(404, "You have no bots yet. Create one: shipwith bots create <name>");
     if (!ref) return bots.find((b) => b.pinned) ?? bots.sort((a, b) => a.createdAt - b.createdAt)[0];
     const r = ref.replace(/^@/, "").toLowerCase();
     const bot = bots.find((b) => b.id === ref || b.handle === r || b.name.toLowerCase() === r);
-    if (!bot) throw new DrakeError(404, `No bot "${ref}". Try: drake bots`);
+    if (!bot) throw new ShipwithError(404, `No bot "${ref}". Try: shipwith bots`);
     return bot;
   }
 

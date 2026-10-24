@@ -2,13 +2,21 @@
 import { describeCron, isValidCron } from "../cron";
 import type { MemoryScope } from "../types";
 import { truncate } from "../util";
-import { searchTools, TOOL_MAP, type ToolRuntime } from "./tools";
+import { GOOGLE_TOOLS, searchTools, TOOL_MAP, type GoogleToolName, type ToolRuntime } from "./tools";
 
 export interface ToolOutcome {
   output: string;
   ok: boolean;
   /** Deferred tools to add to the run (from tool_search). */
   loadTools?: string[];
+  /** Structured result for the UI, saved on the transcript entry. Never shown to the model. */
+  data?: unknown;
+}
+
+/** Per-call context for tools that report live progress or must resume after an engine retry. */
+export interface ToolContext {
+  callId: string;
+  progress(data: unknown): void;
 }
 
 const MAX_OUTPUT = 12_000;
@@ -42,6 +50,7 @@ export async function executeTool(
   args: Record<string, unknown>,
   rt: ToolRuntime,
   loaded: string[],
+  ctx: ToolContext = { callId: "", progress: () => {} },
 ): Promise<ToolOutcome> {
   try {
     switch (name) {
@@ -87,7 +96,7 @@ export async function executeTool(
         const timer = setTimeout(() => ctrl.abort(), 20_000);
         try {
           const res = await rt.fetch(url, {
-            headers: { "user-agent": "DrakeBot/0.1 (+https://drake.dev)", accept: "text/html,application/json,text/plain,*/*" },
+            headers: { "user-agent": "shipwithBot/0.1 (+https://app.shipwith.si)", accept: "text/html,application/json,text/plain,*/*" },
             signal: ctrl.signal,
           });
           const type = res.headers.get("content-type") ?? "";
@@ -135,6 +144,26 @@ export async function executeTool(
         const r = await rt.sendToBot(String(args.handle ?? "").replace(/^@/, ""), String(args.text ?? ""));
         return { ok: r.ok, output: r.detail };
       }
+      case "supabase_query":
+      case "supabase_schema":
+      case "supabase_dry_run":
+      case "supabase_apply_migration": {
+        if (!rt.supabase) return { ok: false, output: "Supabase isn't connected. Ask the user to connect it under Connect Apps." };
+        const r = await rt.supabase(name, args, ctx);
+        return { ok: r.ok, output: truncate(r.output, MAX_OUTPUT), data: r.data };
+      }
+      case "create_task": {
+        if (!rt.createTask) return { ok: false, output: "The Delegate board isn't available here." };
+        const title = String(args.title ?? "").trim();
+        if (!title) return { ok: false, output: "Give the task a title." };
+        const out = await rt.createTask({
+          title,
+          body: String(args.body ?? ""),
+          project: args.project ? String(args.project) : undefined,
+          agent: args.agent ? String(args.agent).replace(/^@/, "") : undefined,
+        });
+        return { ok: true, output: out };
+      }
       case "create_routine": {
         const cron = String(args.cron ?? "");
         if (!isValidCron(cron)) return { ok: false, output: `Invalid cron "${cron}". Use 5 fields: min hour dom month dow.` };
@@ -179,6 +208,10 @@ export async function executeTool(
         return { ok: true, output: truncate(out, MAX_OUTPUT) };
       }
       default:
+        if ((GOOGLE_TOOLS as readonly string[]).includes(name)) {
+          if (!rt.google) return { ok: false, output: "Google isn't set up on this server." };
+          return { ok: true, output: truncate(await rt.google(name as GoogleToolName, args), MAX_OUTPUT) };
+        }
         if (!TOOL_MAP.has(name)) return { ok: false, output: `Unknown tool "${name}".` };
         return { ok: false, output: `Tool "${name}" must be handled by the harness.` };
     }

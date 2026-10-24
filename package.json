@@ -1,19 +1,21 @@
 {
-  "name": "drake",
+  "name": "shipwith",
   "private": true,
   "version": "0.1.0",
-  "description": "Drake — always-on, proactive agents. Web, CLI, Telegram and Slack on one app server.",
+  "description": "shipwith — always-on, proactive agents. Web, CLI, Telegram and Slack on one app server.",
   "type": "module",
   "packageManager": "pnpm@10.28.0",
   "scripts": {
-    "build": "pnpm -r --filter ./packages/** build && pnpm --filter @drake/web build && pnpm --filter @drake/cli build",
+    "build": "pnpm -r --filter ./packages/** build && pnpm --filter @shipwith/web build && pnpm --filter shipwith build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
-    "dev:server": "pnpm --filter @drake/server dev",
-    "dev:web": "pnpm --filter @drake/web dev",
-    "e2e": "node scripts/e2e.mjs"
+    "dev:server": "pnpm --filter @shipwith/server dev",
+    "dev:web": "pnpm --filter @shipwith/web dev",
+    "e2e": "node scripts/e2e.mjs",
+    "deploy": "scripts/deploy.sh"
   },
   "devDependencies": {
+    "pg": "8.16.3",
     "typescript": "5.9.3",
     "vitest": "3.2.7"
   }

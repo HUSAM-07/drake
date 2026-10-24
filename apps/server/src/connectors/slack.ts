@@ -1,6 +1,6 @@
 // Slack connector (Events API + interactivity). Each account pastes its Slack app's bot
 // token and signing secret. Mention the bot in a channel or DM it; approvals arrive as buttons.
-import { id as newId, type Approval, type BotConfig } from "@drake/core";
+import { id as newId, type Approval, type BotConfig } from "@shipwith/core";
 import { hmacSha256Hex, timingSafeEqual } from "../crypto";
 import type { Env } from "../env";
 import { getConnector, linkFor, resolveLinkBot } from "./store";
@@ -58,8 +58,8 @@ export async function slackApproval(env: Env, accountId: string, channel: string
     {
       type: "actions",
       elements: [
-        { type: "button", style: "primary", text: { type: "plain_text", text: "Approve" }, action_id: "drake_approve", value: `${a.botId}|${a.id}` },
-        { type: "button", style: "danger", text: { type: "plain_text", text: "Reject" }, action_id: "drake_reject", value: `${a.botId}|${a.id}` },
+        { type: "button", style: "primary", text: { type: "plain_text", text: "Approve" }, action_id: "shipwith_approve", value: `${a.botId}|${a.id}` },
+        { type: "button", style: "danger", text: { type: "plain_text", text: "Reject" }, action_id: "shipwith_reject", value: `${a.botId}|${a.id}` },
       ],
     },
   ]);
@@ -102,7 +102,7 @@ export async function handleSlackEvent(env: Env, accountId: string, payload: any
   }
 
   const bot = await resolveLinkBot(env, accountId, link);
-  if (!bot) return slackSend(env, accountId, channel, "No Drake bots yet — create one in the web app.", threadTs);
+  if (!bot) return slackSend(env, accountId, channel, "No shipwith bots yet — create one in the web app.", threadTs);
   await env.BOT.get(env.BOT.idFromName(bot.id)).postUserMessage({
     text: text || "(empty mention)",
     surface: "slack",
@@ -114,11 +114,12 @@ export async function handleSlackEvent(env: Env, accountId: string, payload: any
 
 export async function handleSlackInteractive(env: Env, accountId: string, payload: any): Promise<void> {
   const action = payload.actions?.[0];
-  if (!action || !String(action.action_id).startsWith("drake_")) return;
+  // drake_* ids: buttons posted before the rename still work.
+  if (!action || !/^(shipwith|drake)_(approve|reject)$/.test(String(action.action_id))) return;
   const [botId, approvalId] = String(action.value).split("|");
   const owner = await env.DB.prepare(`SELECT account_id FROM bots WHERE id = ?`).bind(botId).first<{ account_id: string }>();
   if (owner?.account_id !== accountId) return;
-  const a = await env.BOT.get(env.BOT.idFromName(botId)).resolveApproval(approvalId, action.action_id === "drake_approve" ? "approve" : "reject");
+  const a = await env.BOT.get(env.BOT.idFromName(botId)).resolveApproval(approvalId, String(action.action_id).endsWith("_approve") ? "approve" : "reject");
   if (payload.response_url) {
     await fetch(payload.response_url, {
       method: "POST",

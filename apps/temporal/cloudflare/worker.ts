@@ -1,10 +1,10 @@
 // Front Worker for the Temporal engine container. A single Durable Object owns the
-// container (Temporal + Drake worker + bridge) and proxies bridge requests to it.
+// container (Temporal + shipwith worker + bridge) and proxies bridge requests to it.
 import { DurableObject } from "cloudflare:workers";
 
 interface Env {
   TEMPORAL: DurableObjectNamespace<TemporalEngine>;
-  DRAKE_URL: string;
+  SHIPWITH_URL: string;
   INTERNAL_SECRET: string;
   BRIDGE_TOKEN?: string;
   TEMPORAL_ADDRESS?: string;
@@ -21,7 +21,7 @@ export class TemporalEngine extends DurableObject<Env> {
       c.start({
         enableInternet: true,
         env: {
-          DRAKE_URL: this.env.DRAKE_URL,
+          SHIPWITH_URL: this.env.SHIPWITH_URL,
           INTERNAL_SECRET: this.env.INTERNAL_SECRET,
           BRIDGE_TOKEN: this.env.BRIDGE_TOKEN ?? this.env.INTERNAL_SECRET,
           TEMPORAL_NAMESPACE: this.env.TEMPORAL_NAMESPACE,

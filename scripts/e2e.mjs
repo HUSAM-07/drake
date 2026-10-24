@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // End-to-end test against a running server (wrangler dev) + scripts/fake-openrouter.mjs.
 //   node scripts/fake-openrouter.mjs &   (test fixture: scripted model + fake Telegram/Slack APIs)
-//   pnpm --filter @drake/server dev &
+//   pnpm --filter @shipwith/server dev &
 //   node scripts/e2e.mjs
 import crypto from "node:crypto";
+import http from "node:http";
 
-const BASE = process.env.DRAKE_URL ?? "http://127.0.0.1:8787";
+const BASE = process.env.SHIPWITH_URL ?? process.env.DRAKE_URL ?? "http://127.0.0.1:8787";
 const FAKE = process.env.FAKE_URL ?? "http://127.0.0.1:8790";
 let token = "";
 let failures = 0;
@@ -74,9 +75,151 @@ async function outbox() {
   return (await fetch(`${FAKE}/outbox`)).json();
 }
 
+// ---------------------------------------------------------------- Google / Apple sign-in
+// Walks the real redirects: start → fake provider (test_* params pick the user) → callback →
+// /login#code=… . Returns what the browser would see.
+async function social(provider, { next, ...opts } = {}) {
+  const q = new URLSearchParams({ from: "/login", tz: "Europe/London", ...(next ? { next } : {}) });
+  const start = await fetch(`${BASE}/api/auth/${provider}/start?${q}`, { redirect: "manual" });
+  return walk(provider, start.headers.get("location"), (start.headers.get("set-cookie") ?? "").split(";")[0], opts);
+}
+
+/** Connecting a provider from Settings: POST …/link with the session, then the same walk. */
+async function linkWith(t, provider, { move = false, ...opts } = {}) {
+  const r = await fetch(`${BASE}/api/auth/${provider}/link`, { method: "POST", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" }, body: JSON.stringify({ move }) });
+  return walk(provider, (await r.json()).url, (r.headers.get("set-cookie") ?? "").split(";")[0], opts);
+}
+
+async function walk(provider, startLocation, cookie, { test = {}, withCookie = true, tamper = false } = {}) {
+  const authUrl = new URL(startLocation);
+  for (const [k, v] of Object.entries(test)) authUrl.searchParams.set(`test_${k}`, v);
+  if (tamper) {
+    const st = authUrl.searchParams.get("state");
+    authUrl.searchParams.set("state", st.slice(0, -1) + (st.endsWith("0") ? "1" : "0"));
+  }
+  const consent = await fetch(authUrl, { redirect: "manual" });
+  const headers = withCookie ? { cookie } : {};
+  let back;
+  if (provider === "google") back = await fetch(consent.headers.get("location"), { redirect: "manual", headers });
+  else {
+    // Apple: a page that form-POSTs to the callback.
+    const html = await consent.text();
+    const unesc = (v) => v.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&amp;/g, "&");
+    const fields = Object.fromEntries([...html.matchAll(/name="(\w+)" value="([^"]*)"/g)].map(([, k, v]) => [k, unesc(v)]));
+    back = await fetch(unesc(html.match(/action="([^"]+)"/)[1]), { method: "POST", redirect: "manual", headers: { ...headers, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields) });
+  }
+  const loc = back.headers.get("location") ?? "";
+  const frag = new URLSearchParams(loc.split("#")[1] ?? "");
+  return { authUrl, cookie, status: back.status, loc, frag, code: frag.get("code"), error: frag.get("error"), next: frag.get("next") };
+}
+
+async function exchange(code) {
+  const r = await fetch(`${BASE}/api/auth/exchange`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) });
+  return { status: r.status, json: await r.json() };
+}
+
+const asUser = async (t, path) => (await fetch(`${BASE}${path}`, { headers: { authorization: `Bearer ${t}` } })).json();
+
+async function socialChecks(passwordUser) {
+  console.log("social sign-in");
+  const prov = (await api("GET", "/api/auth/providers")).json;
+  ok(prov.google === true && prov.apple === true, "providers endpoint offers Google and Apple");
+
+  // Google: new account
+  const stamp = Date.now();
+  const g = await social("google", { test: { email: `New.Google.${stamp}@gmail.test`, sub: `g-new-${stamp}`, name: "Grace Google" }, next: "/app/bots" });
+  const gq = g.authUrl.searchParams;
+  ok(gq.get("scope") === "openid email profile" && gq.get("redirect_uri").endsWith("/api/auth/google/callback") && gq.get("nonce") && g.cookie.startsWith("shipwith_login="), "Google start asks only for openid email profile, with a nonce and a state cookie");
+  ok(g.status === 303 && g.loc.startsWith("/login#code=") && g.next === "/app/bots", "Google callback lands on /login with a one-time code and the same-origin next");
+  ok(!/drk_/.test(g.loc), "the session token never appears in the redirect");
+  const gx = await exchange(g.code);
+  ok(gx.status === 200 && gx.json.token?.startsWith("drk_") && gx.json.created === true, "exchange trades the code for a session (new account)");
+  ok((await exchange(g.code)).status === 401, "a login code works only once");
+  const gme = await asUser(gx.json.token, "/api/me");
+  ok(gme.email === `new.google.${stamp}@gmail.test` && gme.name === "Grace Google" && gme.settings.timezone === "Europe/London", "new Google account has the verified email, name and browser time zone");
+  ok((await asUser(gx.json.token, "/api/bots")).some((b) => b.handle === "primary"), "new Google account gets its Primary bot");
+  ok((await api("POST", "/api/auth/login", { email: gme.email, password: "!" })).status === 401, "a Google-only account has no usable password");
+  const gAgain = await social("google", { test: { email: `renamed.${stamp}@gmail.test`, sub: `g-new-${stamp}` } });
+  const gAgainX = await exchange(gAgain.code);
+  ok(gAgainX.json.created === false && gAgainX.json.account.id === gme.id, "same Google subject with a changed email still finds the account");
+
+  // Google: links to an existing password account by verified email
+  const link = await social("google", { test: { email: passwordUser.email, sub: `g-link-${stamp}` } });
+  const linkX = await exchange(link.code);
+  ok(linkX.json.created === false && linkX.json.account.id === passwordUser.id, "Google sign-in with a password account's email links to that account");
+  ok((await api("POST", "/api/auth/login", { email: passwordUser.email, password: "correct horse battery" })).status === 200, "the linked account's password still works");
+  ok((await social("google", { test: { email: `unverified.${stamp}@gmail.test`, unverified: "1" } })).error === "unverified_email", "an unverified Google email is refused");
+
+  // CSRF and redirects
+  ok((await social("google", { test: { email: `x.${stamp}@gmail.test` }, tamper: true })).error === "expired", "a tampered state is rejected");
+  ok((await social("google", { test: { email: `y.${stamp}@gmail.test` }, withCookie: false })).error === "expired", "a callback without the browser's state cookie is rejected");
+  const evil = await social("google", { test: { email: `z.${stamp}@gmail.test` }, next: "//evil.example/app" });
+  ok(evil.code && evil.next === null, "an off-site next is dropped");
+
+  // Apple: first sign-in carries the name (form_post), later ones don't
+  const asub = `001.apple-${stamp}`;
+  const a1 = await social("apple", { test: { sub: asub, email: `ada.${stamp}@icloud.test`, first: "Ada", last: "Lovelace" } });
+  const aq = a1.authUrl.searchParams;
+  ok(aq.get("response_mode") === "form_post" && aq.get("scope") === "name email" && aq.get("client_id") === "si.shipwith.test" && a1.status === 303 && a1.code, "Apple start uses form_post with name email, and the POST callback hands back a code");
+  ok((await outbox()).some((o) => o.service === "apple" && o.method === "token" && o.body.ok), "Apple accepted the ES256 client_secret");
+  const a1x = await exchange(a1.code);
+  const ame = await asUser(a1x.json.token, "/api/me");
+  ok(a1x.json.created && ame.name === "Ada Lovelace" && ame.email === `ada.${stamp}@icloud.test`, "first Apple sign-in creates the account with the name Apple sends once");
+  const a2x = await exchange((await social("apple", { test: { sub: asub, email: `ada.${stamp}@icloud.test` } })).code);
+  ok(a2x.json.created === false && a2x.json.account.id === ame.id && a2x.json.account.name === "Ada Lovelace", "later Apple sign-ins (no name sent) find the same account");
+
+  // Apple: Hide My Email
+  const rsub = `002.relay-${stamp}`;
+  const r1x = await exchange((await social("apple", { test: { sub: rsub, relay: "1" } })).code);
+  const rme = await asUser(r1x.json.token, "/api/me");
+  ok(r1x.json.created && rme.email.endsWith("@privaterelay.appleid.com"), "a Hide My Email relay address signs up");
+  ok((await exchange((await social("apple", { test: { sub: rsub, relay: "1" } })).code)).json.account?.id === rme.id, "the relay account signs back in by Apple subject");
+
+  // Apple: forged id_token (signed by a key Apple never published)
+  const forged = await social("apple", { test: { sub: `003.forged-${stamp}`, email: `forged.${stamp}@icloud.test`, forge: "1" } });
+  ok(forged.error === "failed" && !forged.code, "a forged Apple id_token is rejected");
+  const after = await exchange((await social("apple", { test: { sub: `003.forged-${stamp}`, email: `forged.${stamp}@icloud.test` } })).code);
+  ok(after.json.created === true, "the forged attempt created no account");
+
+  // Settings: connect providers to the signed-in account
+  console.log("sign-in methods (Settings)");
+  const ids = async (t) => (await fetch(`${BASE}/api/auth/identities`, { headers: { authorization: `Bearer ${t}` } })).json();
+  const pw0 = await ids(token);
+  ok(pw0.password === true && pw0.identities.some((i) => i.provider === "google" && i.subject === `g-link-${stamp}`), "Settings lists the password and the Google identity linked by email");
+  ok((await fetch(`${BASE}/api/auth/apple/link`, { method: "POST" })).status === 401, "connecting a provider needs a session");
+  const l1 = await linkWith(token, "apple", { test: { sub: `004.link-${stamp}`, email: `linked.${stamp}@icloud.test` } });
+  ok(l1.loc.startsWith("/app/settings#") && l1.frag.get("linked") === "1" && l1.frag.get("provider") === "apple" && !l1.code, "connecting Apple from Settings links it and lands back on Settings");
+  ok((await exchange((await social("apple", { test: { sub: `004.link-${stamp}` } })).code)).json.account?.id === passwordUser.id, "the connected Apple ID then signs in to that account");
+  ok((await linkWith(token, "apple", { test: { sub: `005.nocookie-${stamp}` }, withCookie: false })).loc === "/app/settings#error=expired", "a link callback without the browser's cookie is rejected");
+
+  // Hide My Email: the relay account made earlier has that Apple ID as its only way in.
+  const conflict = await linkWith(token, "apple", { test: { sub: rsub, relay: "1" } });
+  ok(conflict.frag.get("error") === "already_linked" && conflict.frag.get("movable") === "1" && conflict.frag.get("other") === rme.email, "an Apple ID that's another account's only way in asks before moving");
+  const moved = await linkWith(token, "apple", { move: true, test: { sub: rsub, relay: "1" } });
+  ok(moved.frag.get("moved") === "1", "confirming moves it to the signed-in account");
+  ok((await exchange((await social("apple", { test: { sub: rsub, relay: "1" } })).code)).json.account?.id === passwordUser.id, "Hide My Email sign-ins now reach the existing account");
+  ok((await fetch(`${BASE}/api/me`, { headers: { authorization: `Bearer ${r1x.json.token}` } })).status === 401, "the account it moved from is signed out");
+
+  // An identity whose account has other ways in never moves.
+  const graceToken = gx.json.token;
+  const taken = await linkWith(graceToken, "google", { move: true, test: { sub: `g-link-${stamp}`, email: passwordUser.email } });
+  ok(taken.frag.get("error") === "already_linked" && taken.frag.get("movable") === "0", "an identity on an account with a password can't be moved, even with confirmation");
+  ok((await ids(token)).identities.some((i) => i.subject === `g-link-${stamp}`), "the password account keeps its Google identity");
+
+  // Disconnecting
+  const graceIds = await ids(graceToken);
+  const only = graceIds.identities[0];
+  const last = await fetch(`${BASE}/api/auth/identities/${only.provider}/${encodeURIComponent(only.subject)}`, { method: "DELETE", headers: { authorization: `Bearer ${graceToken}` } });
+  ok(graceIds.password === false && graceIds.identities.length === 1 && last.status === 409, "an account's last way in can't be disconnected");
+  const un = await api("DELETE", `/api/auth/identities/apple/${encodeURIComponent(`004.link-${stamp}`)}`);
+  ok(un.status === 200 && !(await ids(token)).identities.some((i) => i.subject === `004.link-${stamp}`), "a password account can disconnect Apple");
+  ok((await exchange((await social("apple", { test: { sub: `004.link-${stamp}`, email: `linked.${stamp}@icloud.test` } })).code)).json.created === true, "a disconnected Apple ID no longer opens that account");
+}
+
 async function main() {
-  const email = `e2e-${Date.now()}@drake.test`;
+  const email = `e2e-${Date.now()}@shipwith.test`;
   console.log("auth");
+  ok((await api("GET", "/api/health")).json.name === "shipwith", "health reports the shipwith name");
   const su = await api("POST", "/api/auth/signup", { email, password: "correct horse battery", name: "E2E", timezone: "America/New_York" });
   ok(su.status === 200 && su.json.token, "signup returns a token");
   token = su.json.token;
@@ -84,6 +227,7 @@ async function main() {
   ok(me.json.email === email, "GET /api/me");
   const bad = await api("POST", "/api/auth/login", { email, password: "wrong" });
   ok(bad.status === 401, "wrong password rejected");
+  await socialChecks(me.json);
 
   // realtime
   const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}/api/realtime?token=${token}`);
@@ -96,6 +240,27 @@ async function main() {
   ok(bots.length === 1 && bots[0].handle === "primary", "signup creates the Primary bot");
   const primary = bots[0];
 
+  console.log("openrouter key (bring your own)");
+  ok(me.json.openrouter?.connected === false, "new account has no OpenRouter key");
+  await say(primary.id, "hello before a key");
+  await waitIdle(primary.id, "no-key run");
+  const note = await until(async () => {
+    const { json } = await api("GET", `/api/bots/${primary.id}/messages?limit=20`);
+    return json.find((e) => e.kind === "system_note" && /No OpenRouter key connected/.test(e.text));
+  }, "no-key note");
+  ok(/\/app\/connect/.test(note.text), "without a key the bot replies with a link to connect one");
+  const badKey = await api("PUT", "/api/keys/openrouter", { key: "not-a-real-key" });
+  ok(badKey.status === 400 && badKey.json.error === "invalid_openrouter_key", "a key OpenRouter rejects is refused");
+  const badCode = await api("POST", "/api/keys/openrouter/exchange", { code: "bad-code", verifier: "v".repeat(43) });
+  ok(badCode.status === 400 && badCode.json.error === "openrouter_exchange_failed", "a bad OAuth code is refused");
+  const oauth = await api("POST", "/api/keys/openrouter/exchange", { code: "good-code", verifier: "v".repeat(43) });
+  ok(oauth.status === 200 && oauth.json.source === "oauth" && oauth.json.last4 === "9876", "OAuth code exchange stores the user's key");
+  const st = await api("GET", "/api/keys/openrouter");
+  ok(st.json.connected && st.json.last4 === "9876" && st.json.valid === true && st.json.usage === 0.0123 && !("key" in st.json), "status shows last4 + usage, never the key");
+  ok((await api("DELETE", "/api/keys/openrouter")).status === 200 && (await api("GET", "/api/me")).json.openrouter.connected === false, "disconnect removes the key");
+  const pasted = await api("PUT", "/api/keys/openrouter", { key: "sk-or-v1-e2e-pasted-1234" });
+  ok(pasted.status === 200 && pasted.json.source === "paste" && pasted.json.last4 === "1234", "pasting a valid key connects it");
+
   console.log("chat");
   await say(primary.id, "hello there");
   await waitIdle(primary.id, "hello run");
@@ -104,11 +269,30 @@ async function main() {
   const run1 = await lastRun(primary.id);
   ok(run1.engine === (process.env.EXPECT_ENGINE ?? "workflows") && run1.usage.cost > 0 && run1.usage.cachedTokens > 0, `run executed on ${process.env.EXPECT_ENGINE ?? "workflows"}, usage + cache tracked`);
 
+  console.log("images");
+  // A real 1×1 PNG.
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  const upload = (bytes, type) =>
+    fetch(`${BASE}/api/uploads`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": type, "x-file-name": "pixel.png", "x-image-width": "1", "x-image-height": "1" }, body: bytes });
+  const up = await upload(png, "image/png");
+  const img = await up.json();
+  ok(up.status === 201 && img.id?.startsWith("img_") && /\/f\/img_[a-z0-9]+\/[0-9a-f]{32}$/.test(img.url) && img.width === 1, "image upload returns a signed URL");
+  const fetched = await fetch(img.url);
+  ok(fetched.status === 200 && fetched.headers.get("content-type") === "image/png" && (await fetched.arrayBuffer()).byteLength === png.length, "signed URL serves the image");
+  ok((await fetch(img.url.replace(/[0-9a-f]{32}$/, "0".repeat(32)))).status === 404, "a forged signature is rejected");
+  ok((await upload(Buffer.from("hello"), "text/plain")).status === 415, "non-image uploads are refused");
+  ok((await api("POST", `/api/bots/${primary.id}/messages`, { text: "look", attachments: ["img_notmine"] })).status === 400, "only your own uploads can be attached");
+  await api("POST", `/api/bots/${primary.id}/messages`, { text: "what is in this picture", attachments: [img.id] });
+  await waitIdle(primary.id, "image run");
+  ok((await lastAssistant(primary.id))?.text === `I can see 1 image at ${img.id}.`, "the model receives the image as a vision input");
+  const sent = (await api("GET", `/api/bots/${primary.id}/messages?limit=10`)).json.find((e) => e.kind === "user" && e.attachments?.length);
+  ok(sent?.attachments[0].id === img.id && sent.attachments[0].url === img.url, "the message keeps its attachment for the UI");
+
   console.log("tools + computer");
   await say(primary.id, "please write a file");
   await waitIdle(primary.id, "write run");
   const file = await api("GET", "/api/computer/file?path=/workspace/hello.md");
-  ok(file.json.content === "# Hello from Drake\n", "write_file wrote to the account computer");
+  ok(file.json.content === "# Hello from shipwith\n", "write_file wrote to the account computer");
   await say(primary.id, "run ls");
   await waitIdle(primary.id, "ls run");
   ok((await lastAssistant(primary.id))?.text.startsWith("Done. exit code 0"), "shell ls (rule-approved) ran");
@@ -171,11 +355,12 @@ async function main() {
   const detail = (await api("GET", `/api/bots/${primary.id}`)).json;
   const hookPath = new URL(detail.webhookUrl).pathname;
   await waitIdle(primary.id, "idle before webhook");
-  const noise = await api("POST", hookPath, "build #42 passed, nothing to do", { "x-drake-event-id": "evt-noise" });
+  const noise = await api("POST", hookPath, "build #42 passed, nothing to do", { "x-shipwith-event-id": "evt-noise" });
   ok(noise.status === 202, "webhook accepted");
   const skipped = await waitIdle(primary.id, "gated run");
   ok(skipped.status === "skipped", "no-op webhook skipped by the cheap gate (no full turn)");
-  await api("POST", hookPath, "deploy failed on prod", { "x-drake-event-id": "evt-real" });
+  // The duplicate arrives with the pre-rename header name: both names dedupe the same event.
+  await api("POST", hookPath, "deploy failed on prod", { "x-shipwith-event-id": "evt-real" });
   const dup = await api("POST", hookPath, "deploy failed on prod", { "x-drake-event-id": "evt-real" });
   ok(dup.json.accepted === false, "duplicate webhook deduped");
   const real = await waitIdle(primary.id, "real webhook run");
@@ -183,7 +368,7 @@ async function main() {
 
   console.log("telegram");
   const tgSetup = await api("PUT", "/api/connectors/telegram", { botToken: "123456:TEST" });
-  ok(tgSetup.status === 200 && tgSetup.json.linkUrl.includes("drake_test_bot"), "telegram connector configured");
+  ok(tgSetup.status === 200 && tgSetup.json.linkUrl.includes("shipwith_test_bot"), "telegram connector configured");
   const setWebhook = (await outbox()).reverse().find((o) => o.service === "telegram" && o.method === "setWebhook");
   ok(setWebhook?.body.url.endsWith(`/hooks/telegram/${me.json.id}`), "telegram webhook registered");
   const secret = setWebhook.body.secret_token;
@@ -209,11 +394,68 @@ async function main() {
   const challenge = await (await slackPost({ type: "url_verification", challenge: "xyz" })).json();
   ok(challenge.challenge === "xyz", "slack url_verification");
   ok((await slackPost({ type: "url_verification", challenge: "x" }, "wrong")).status === 401, "bad slack signature rejected");
-  await slackPost({ type: "event_callback", event_id: "Ev1", event: { type: "app_mention", user: "U1", text: "<@UDRAKE> use scout", channel: "C1", ts: "1.1" } });
+  // A button posted before the rename carries action_id "drake_approve"; it must still work.
+  await say(primary.id, "deploy it");
+  const legacyPending = await until(async () => (await api("GET", "/api/approvals")).json.find((a) => a.status === "pending"), "approval for slack button");
+  const formBody = `payload=${encodeURIComponent(JSON.stringify({ type: "block_actions", user: { id: "U1" }, actions: [{ action_id: "drake_approve", value: `${primary.id}|${legacyPending.id}` }] }))}`;
+  const its = Math.floor(Date.now() / 1000);
+  const isig = `v0=${crypto.createHmac("sha256", "shh").update(`v0:${its}:${formBody}`).digest("hex")}`;
+  const ires = await fetch(`${BASE}/hooks/slack/${me.json.id}/interactive`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "x-slack-request-timestamp": String(its), "x-slack-signature": isig }, body: formBody });
+  await waitIdle(primary.id, "slack-approved run");
+  ok(ires.status === 200 && !(await api("GET", "/api/approvals")).json.some((a) => a.id === legacyPending.id) && !(await lastAssistant(primary.id))?.text.includes("Not executed"), "a pre-rename Slack approval button (drake_approve) still approves");
+  await slackPost({ type: "event_callback", event_id: "Ev1", event: { type: "app_mention", user: "U1", text: "<@USHIPWITH> use scout", channel: "C1", ts: "1.1" } });
   await sleep(500);
-  await slackPost({ type: "event_callback", event_id: "Ev2", event: { type: "app_mention", user: "U1", text: "<@UDRAKE> hi from slack", channel: "C1", ts: "1.2" } });
+  await slackPost({ type: "event_callback", event_id: "Ev2", event: { type: "app_mention", user: "U1", text: "<@USHIPWITH> hi from slack", channel: "C1", ts: "1.2" } });
   await until(async () => (await outbox()).some((o) => o.service === "slack" && o.method === "chat.postMessage" && o.body.text?.includes("Echo: hi from slack") && o.body.text.includes("Scout")), "slack reply");
   ok(true, "slack mention answered in thread by the channel's bound bot");
+
+  console.log("google");
+  const g0 = (await api("GET", "/api/connectors/google")).json;
+  ok(g0.available === true && g0.configured === false, "google is available and not yet connected");
+  const startRes = await fetch(`${BASE}/api/connectors/google/start`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
+  const gUrl = new URL((await startRes.json()).url);
+  const gq = gUrl.searchParams;
+  const cookie = (startRes.headers.get("set-cookie") ?? "").split(";")[0];
+  ok(
+    gq.get("client_id") === "test-client.apps.googleusercontent.com" && gq.get("access_type") === "offline" && gq.get("scope").includes("gmail.readonly") && gq.get("redirect_uri").endsWith("/api/google/oauth/callback") && cookie.startsWith("shipwith_google_oauth="),
+    "start returns a consent URL and sets the state cookie",
+  );
+  const state = gq.get("state");
+  const callback = (st, withCookie) => fetch(`${BASE}/api/google/oauth/callback?code=good-google-code&state=${encodeURIComponent(st)}`, { redirect: "manual", headers: withCookie ? { cookie } : {} });
+  ok((await callback(state, false)).headers.get("location")?.endsWith("google=expired"), "callback without the browser's state cookie is rejected (CSRF)");
+  const tampered = state.slice(0, -1) + (state.endsWith("0") ? "1" : "0");
+  ok((await callback(tampered, true)).headers.get("location")?.endsWith("google=expired"), "a tampered state is rejected");
+  const good = await callback(state, true);
+  ok(good.status === 302 && good.headers.get("location") === "/app/connect?google=connected", "callback stores the Google connection");
+  const g1 = (await api("GET", "/api/connectors/google")).json;
+  ok(g1.configured && g1.email === "e2e.user@gmail.test" && g1.gmail && g1.docs && g1.drive, "status shows the Google account and granted services");
+  await say(primary.id, "check my email");
+  await waitIdle(primary.id, "gmail search run");
+  ok(/alice@example\.com/.test((await lastAssistant(primary.id))?.text ?? ""), "bot found Gmail tools with tool_search and searched the inbox");
+  const sys = (await (await fetch(`${FAKE}/last-system`)).json()).system;
+  ok(/# Connected accounts/.test(sys) && /Google \(e2e\.user@gmail\.test\): Gmail/.test(sys) && /gmail_search/.test(sys), "right after connecting, the bot's prompt lists Google and its tools");
+  await say(primary.id, "email bob a hello");
+  await waitIdle(primary.id, "gmail send run");
+  const sentMail = (await outbox()).find((o) => o.service === "google" && o.method === "gmail.send");
+  ok(sentMail && /To: bob@example\.com/.test(sentMail.body.decoded) && /Subject: Hello from shipwith/.test(sentMail.body.decoded), "bot sent a correctly formed email");
+  ok((await api("DELETE", "/api/connectors/google")).status === 200 && (await outbox()).some((o) => o.service === "google" && o.method === "revoke"), "disconnect revokes the token at Google");
+  ok(!(await api("GET", "/api/connectors/google")).json.configured, "disconnect removes the connection");
+  await say(primary.id, "hello after disconnect");
+  await waitIdle(primary.id, "post-disconnect run");
+  ok(!/Google \(/.test((await (await fetch(`${FAKE}/last-system`)).json()).system), "after disconnecting, the prompt no longer lists Google");
+
+  console.log("old hostname");
+  const viaHost = (path, host) =>
+    new Promise((resolve, reject) => {
+      const u = new URL(BASE);
+      http.get({ hostname: u.hostname, port: u.port, path, headers: { host } }, (res) => {
+        res.resume();
+        resolve({ status: res.statusCode, location: res.headers.location ?? "" });
+      }).on("error", reject);
+    });
+  const oldPage = await viaHost("/app/connect?from=old", "drake.ihusam.tech");
+  ok(oldPage.status === 301 && oldPage.location.endsWith("/app/connect?from=old") && !oldPage.location.includes("drake.ihusam.tech"), "drake.ihusam.tech page loads redirect to the new address");
+  ok((await viaHost("/api/health", "drake.ihusam.tech")).status === 200, "drake.ihusam.tech still serves the API (old CLIs, webhooks)");
 
   console.log("cli device login");
   const start = (await api("POST", "/api/auth/cli/start")).json;
@@ -223,6 +465,151 @@ async function main() {
   await api("POST", "/api/auth/cli/approve", { code: start.code });
   const after = (await api("POST", "/api/auth/cli/poll", { code: start.code, pollSecret: start.pollSecret })).json;
   ok(after.status === "approved" && after.token.startsWith("drk_"), "cli receives token after web approval");
+
+  console.log("projects + Delegate board");
+  // A bot created with a free-text section (the old grouping) becomes a project on first load.
+  const legacy = (await api("POST", "/api/bots", { name: "Legacy", section: "Side quests" })).json;
+  let projects = (await api("GET", "/api/projects")).json;
+  const side = projects.find((p) => p.name === "Side quests");
+  ok(side && side.slug === "side-quests", "old sidebar sections become projects");
+  ok((await api("GET", `/api/bots/${legacy.id}`)).json.projectId === side.id, "the section's bots move into its project");
+  const proj = await api("POST", "/api/projects", { name: "Acme Webapp", emoji: "🚀", description: "The customer app" });
+  ok(proj.status === 201 && proj.json.slug === "acme-webapp" && proj.json.autoAssign === false, "create a project");
+  const pid = proj.json.id;
+  ok((await api("POST", "/api/projects", { name: "" })).status === 400, "a project needs a name");
+  const builder = (await api("POST", "/api/bots", { name: "Builder", model: "anthropic/claude-sonnet-4.5", projectId: pid })).json;
+  const helper = (await api("POST", "/api/bots", { name: "Helper", model: "openai/gpt-5.1-mini", projectId: pid })).json;
+  ok(builder.projectId === pid && builder.costPerMin === 0.03 && helper.costPerMin === 0.01, "agents join a project with a model-based $/min");
+  const moved = await api("PATCH", `/api/bots/${legacy.id}`, { projectId: pid });
+  ok(moved.json.projectId === pid, "move an agent to another project");
+  await api("PATCH", `/api/bots/${legacy.id}`, { projectId: side.id });
+  ok((await api("PATCH", `/api/bots/${legacy.id}`, { projectId: "prj_nope" })).status === 400, "unknown project rejected");
+
+  const t1 = await api("POST", `/api/projects/${pid}/tasks`, { title: "Triage GitHub issues SLOW", body: "Label and close duplicates." });
+  ok(t1.status === 200 && t1.json.status === "unassigned" && t1.json.createdBy === "user", "create a task");
+  const est = await until(async () => {
+    const b = (await api("GET", `/api/projects/${pid}/board`)).json;
+    const t = b.tasks.find((x) => x.id === t1.json.id);
+    return t && !t.estimating ? t : null;
+  }, "task estimate");
+  ok(est.estimateMin === 20 && est.services.includes("github"), "a cheap model estimates minutes and services");
+  ok(events.some((e) => e.type === "board.updated" && e.projectId === pid), "board.updated pushed over realtime");
+  const t2 = (await api("POST", `/api/projects/${pid}/tasks`, { title: "Quick Slack recap" })).json;
+  const t3 = (await api("POST", `/api/projects/${pid}/tasks`, { title: "Post the Notion changelog" })).json;
+  const edited = await api("PATCH", `/api/tasks/${t3.id}`, { estimateMin: 45 });
+  ok(edited.json.estimateMin === 45, "edit a task's estimate");
+  ok((await api("POST", `/api/tasks/${t1.json.id}/assign`, { botId: legacy.id })).json.error === "wrong_project", "can't assign to an agent outside the project");
+
+  // Two tasks on one agent: the first runs, the second waits in its queue.
+  const a1 = await api("POST", `/api/tasks/${t1.json.id}/assign`, { botId: builder.id });
+  ok(a1.json.status === "running" && a1.json.botId === builder.id, "assigning to a free agent starts the task");
+  const a2 = await api("POST", `/api/tasks/${t2.id}/assign`, { botId: builder.id });
+  ok(a2.json.status === "queued", "a second task queues behind the running one");
+  ok((await api("POST", `/api/tasks/${t1.json.id}/assign`, { botId: helper.id })).json.error === "task_running", "a running task can't be moved");
+  const doneT1 = await until(async () => {
+    const t = (await api("GET", `/api/projects/${pid}/board`)).json.tasks.find((x) => x.id === t1.json.id);
+    return t?.status === "done" ? t : null;
+  }, "task 1 done", 30000);
+  ok(doneT1.cost > 0 && doneT1.runId && /Finished: Triage GitHub issues/.test(doneT1.summary ?? ""), "finishing the run marks the task done with cost and summary");
+  const msgs = (await api("GET", `/api/bots/${builder.id}/messages?limit=20`)).json;
+  ok(msgs.some((e) => e.wake?.kind === "task"), "the agent's chat shows the task wake");
+  const doneT2 = await until(async () => {
+    const t = (await api("GET", `/api/projects/${pid}/board`)).json.tasks.find((x) => x.id === t2.id);
+    return t?.status === "done" ? t : null;
+  }, "task 2 done", 30000);
+  ok(doneT2.startedAt >= doneT1.finishedAt, "the queued task starts after the first finishes");
+
+  // Unassign + cancel releases the agent.
+  const t4 = (await api("POST", `/api/projects/${pid}/tasks`, { title: "Long SLOW audit" })).json;
+  const t5 = (await api("POST", `/api/projects/${pid}/tasks`, { title: "Follow-up" })).json;
+  await api("POST", `/api/tasks/${t4.id}/assign`, { botId: helper.id });
+  await api("POST", `/api/tasks/${t5.id}/assign`, { botId: helper.id });
+  const back = await api("POST", `/api/tasks/${t5.id}/unassign`, {});
+  ok(back.json.status === "unassigned" && back.json.botId === null, "unassign a queued task");
+  await api("POST", `/api/tasks/${t5.id}/assign`, { botId: helper.id });
+  const running4 = (await api("GET", `/api/projects/${pid}/board`)).json.tasks.find((x) => x.id === t4.id);
+  const helperRun = await until(async () => (await lastRun(helper.id))?.status === "running" && (await lastRun(helper.id)), "helper run");
+  await api("POST", `/api/bots/${helper.id}/runs/${helperRun.id}/cancel`);
+  const after4 = await until(async () => {
+    const b = (await api("GET", `/api/projects/${pid}/board`)).json;
+    const a = b.tasks.find((x) => x.id === t4.id);
+    const c = b.tasks.find((x) => x.id === t5.id);
+    return a?.status === "cancelled" && c?.status !== "queued" ? { a, c } : null;
+  }, "cancel releases agent", 30000);
+  ok(running4.status === "running" && after4.a.status === "cancelled", "cancelling the run cancels the task");
+  ok(["running", "done"].includes(after4.c.status), "a cancelled task frees the agent for its next one");
+
+  // Auto mode hands new tasks to whoever is free first.
+  await until(async () => !(await api("GET", `/api/projects/${pid}/board`)).json.tasks.some((t) => t.status === "running" || t.status === "queued"), "board idle", 30000);
+  const auto = await api("PATCH", `/api/projects/${pid}`, { autoAssign: true });
+  ok(auto.json.autoAssign === true, "turn Auto on");
+  ok((await api("GET", `/api/projects/${pid}/board`)).json.tasks.find((x) => x.id === t3.id).botId, "turning Auto on assigns the waiting task");
+  await until(async () => !(await api("GET", `/api/projects/${pid}/board`)).json.tasks.some((t) => t.status === "running" || t.status === "queued"), "board idle again", 30000);
+  const busy = (await api("POST", `/api/projects/${pid}/tasks`, { title: "SLOW migration review" })).json;
+  ok(busy.status === "running" && busy.botId === builder.id, "Auto assigns a new task immediately");
+  const next = (await api("POST", `/api/projects/${pid}/tasks`, { title: "Quick copy fix" })).json;
+  ok(next.botId === helper.id, "Auto picks the free agent over the busy one");
+  await api("PATCH", `/api/projects/${pid}`, { autoAssign: false });
+
+  // Agents put work on the board themselves.
+  await say(builder.id, "put the launch post on the board");
+  await waitIdle(builder.id, "create_task run");
+  const board = (await api("GET", `/api/projects/${pid}/board`)).json;
+  const fromBot = board.tasks.find((t) => t.title === "Write the launch blog post");
+  ok(fromBot && fromBot.createdBy === "@builder" && fromBot.status === "unassigned", "an agent adds a task with create_task");
+  ok(/Your project: Acme Webapp/.test((await (await fetch(`${FAKE}/last-system`)).json()).system), "an agent's prompt names its project");
+  ok((await api("DELETE", `/api/tasks/${fromBot.id}`)).status === 200, "delete a task");
+  ok(board.agents.length === 2 && board.agents.every((a) => typeof a.costPerMin === "number"), "the board lists the project's agents with $/min");
+
+  console.log("supabase");
+  ok((await fetch(`${FAKE}/supabase/__reset`, { method: "POST" })).ok, "fake Supabase reseeded (Postgres in Podman)");
+  const sbBad = await api("PUT", "/api/connectors/supabase", { token: "not-a-token" });
+  ok(sbBad.status === 400 && sbBad.json.error === "invalid_supabase_token", "a token Supabase rejects is refused");
+  const sb = await api("PUT", "/api/connectors/supabase", { token: "sbp_e2e_fake_token_1234" });
+  ok(sb.status === 200 && sb.json.projects?.[0]?.name === "acme-prod" && !JSON.stringify(sb.json).includes("sbp_e2e"), "connect Supabase; project list stored, token never echoed");
+  const ref = sb.json.projects[0].ref;
+  ok((await api("PATCH", `/api/projects/${pid}`, { supabaseRef: "nope" })).status === 400, "linking an unknown Supabase project is refused");
+  ok((await api("PATCH", `/api/projects/${pid}`, { supabaseRef: ref })).json.supabaseRef === ref, "link a shipwith project to a Supabase project");
+  const progress = [];
+  const onProgress = (m) => {
+    const e = JSON.parse(m.data);
+    if (e.type === "tool.progress") progress.push(e.data);
+  };
+  ws.addEventListener("message", onProgress);
+  await say(builder.id, "Can we run this migration on @Supabase");
+  await waitIdle(builder.id, "migration run", 60000);
+  const mig = (await api("GET", `/api/bots/${builder.id}/messages?limit=60`)).json;
+  const dry = mig.find((e) => e.kind === "tool_result" && e.toolName === "supabase_dry_run");
+  ok(dry?.data?.kind === "supabase-status" && dry.data.ok && dry.data.text === "Dry-ran it on acme-prod", "dry run reports a status line");
+  const applied = mig.find((e) => e.kind === "tool_result" && e.toolName === "supabase_apply_migration");
+  const view = applied?.data;
+  ok(view?.status === "applied" && view.steps.length === 10 && view.steps.every((s) => s.status === "done"), "the migration applied all 10 statements");
+  ok(view && view.tables.map((t) => t.name).join() === "workspaces,users,projects,messages", "tables appear in order of first touch");
+  const ws1 = view?.tables.find((t) => t.name === "workspaces");
+  ok(ws1?.created && ws1.rowCount === 3 && ws1.summary === "New table, a workspace for each organisation", "new table shown with its rows and the agent's summary");
+  const msgT = view?.tables.find((t) => t.name === "messages");
+  const wcol = msgT?.columns.find((c) => c.name === "workspace_id");
+  ok(wcol?.touched && wcol.indexed && wcol.fk?.table === "workspaces" && msgT.rows.length === 5 && msgT.rows.every((r) => r.workspace_id), "messages.workspace_id is new, indexed, a foreign key and filled in");
+  ok(msgT && Object.values(msgT.labels.workspace_id ?? {}).every((l) => ["acme", "globex", "initech"].includes(l)) && Object.keys(msgT.labels.workspace_id ?? {}).length > 0, "foreign keys resolve to the workspace's name");
+  ok(msgT?.summary === "3,000 messages · workspace_id filled in, indexed", "a deterministic summary when the agent gives none");
+  ok(view?.tables.find((t) => t.name === "projects")?.columns.some((c) => c.name === "created_by" && c.touched), "a renamed column is highlighted");
+  ok(progress.length >= 10 && progress.some((p) => p.status === "running" && p.current != null) && progress.at(-1)?.status === "applied", "live progress streamed over realtime");
+  const fin = (await lastAssistant(builder.id))?.text ?? "";
+  ok(/^Done in \*\*[\d.]+s\.\*\*/.test(fin), "the agent reports the time it took");
+  const reapply = mig.find((e) => e.kind === "tool_call" && e.toolCalls?.some((c) => c.function.name === "supabase_apply_migration"));
+  ok(reapply?.visible && /applying it to \*\*acme-prod\*\*/.test(reapply.text), "the lead-in sentence sits above the card");
+  ok(/Supabase \(acme-prod \[/.test((await (await fetch(`${FAKE}/last-system`)).json()).system) && /Supabase project with ref/.test((await (await fetch(`${FAKE}/last-system`)).json()).system), "the prompt lists Supabase and the linked database");
+
+  await say(builder.id, "Can we run this broken migration on @Supabase");
+  await waitIdle(builder.id, "broken migration run", 60000);
+  const broken = (await api("GET", `/api/bots/${builder.id}/messages?limit=20`)).json.filter((e) => e.kind === "tool_result" && e.toolName === "supabase_dry_run").at(-1);
+  ok(broken?.data?.ok === false && /relation "accounts" does not exist/.test(broken.text), "a failing dry run reports the Postgres error");
+  const brokenRun = (await api("GET", `/api/bots/${builder.id}/messages?limit=20`)).json;
+  ok(!brokenRun.slice(brokenRun.findLastIndex((e) => e.kind === "user")).some((e) => e.toolCalls?.some((c) => c.function.name === "supabase_apply_migration")), "after a failed dry run nothing is applied");
+  ws.removeEventListener("message", onProgress);
+
+  ok((await api("DELETE", `/api/projects/${side.id}`)).status === 200, "delete a project");
+  ok((await api("GET", `/api/bots/${legacy.id}`)).json.projectId === null && !(await api("GET", "/api/projects")).json.some((p) => p.id === side.id), "deleting a project keeps its agents");
 
   console.log("summary");
   const list = (await api("GET", "/api/bots")).json;

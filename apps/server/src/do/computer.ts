@@ -5,14 +5,27 @@
 // COMPUTER_SLEEP_AFTER_MINUTES of inactivity (snapshot → destroy) and wakes on the next
 // tool call (start from snapshot), so an idle computer costs ~nothing.
 //
+// /workspace is also backed up to R2 (a tar.gz), because a snapshot only exists when the
+// container went to sleep cleanly. A crash, the platform's inactivity backstop or a deploy
+// that changes the image would otherwise lose the files. Backups run when the computer
+// sleeps and, while it's awake, a couple of minutes after the last command (at least every
+// 10 minutes during long busy stretches). On wake, if there's no usable snapshot or the
+// R2 backup is newer than it, /workspace is restored from R2.
+//
 // Local dev / no container configured: a "virtual" computer whose filesystem lives in
 // this DO's SQLite and whose shell supports a safe built-in command set.
 import { DurableObject } from "cloudflare:workers";
-import type { ExecResult } from "@drake/core";
+import type { ExecResult } from "@shipwith/core";
 import type { Env } from "../env";
 
 const dec = new TextDecoder();
 const MAX_OUT = 64_000;
+/** Compressed size cap for the R2 backup (it's buffered in the Durable Object's memory). */
+const MAX_BACKUP_BYTES = 50 * 1024 * 1024;
+/** Back up this long after the last command... */
+const BACKUP_DEBOUNCE_MS = 2 * 60_000;
+/** ...but no later than this after the first unsaved change. */
+const BACKUP_MAX_DELAY_MS = 10 * 60_000;
 
 function clip(s: string): string {
   return s.length > MAX_OUT ? `${s.slice(0, MAX_OUT)}\n…[truncated ${s.length - MAX_OUT} chars]` : s;
@@ -62,75 +75,179 @@ export class Computer extends DurableObject<Env> {
 
   // ------------------------------------------------------------- lifecycle
 
-  private async wake(): Promise<void> {
+  private get sleepAfterMs(): number {
+    return (Number(this.env.COMPUTER_SLEEP_AFTER_MINUTES) || 15) * 60_000;
+  }
+
+  private num(k: string): number {
+    return Number(this.kvGet(k) ?? 0);
+  }
+
+  private waking: Promise<void> | null = null;
+
+  /** Start the container if needed. Concurrent callers share one wake, so nobody runs before the restore finishes. */
+  private wake(): Promise<void> {
+    this.waking ??= this.startContainer().finally(() => {
+      this.waking = null;
+    });
+    return this.waking;
+  }
+
+  private async startContainer(): Promise<void> {
     const c = this.container;
     if (!c) return;
     if (!c.running) {
       const snap = this.kvGet("snapshot");
+      let fromSnapshot = false;
       try {
-        if (snap) c.start({ enableInternet: true, containerSnapshot: { id: snap } });
-        else c.start({ enableInternet: true });
+        if (snap) {
+          c.start({ enableInternet: true, containerSnapshot: { id: snap } });
+          fromSnapshot = true;
+        } else c.start({ enableInternet: true });
       } catch {
         // Snapshot unusable (expired / image changed): start clean.
         this.kvSet("snapshot", null);
         c.start({ enableInternet: true });
       }
       // Backstop: let the platform stop it if our alarm never fires.
-      const mins = Number(this.env.COMPUTER_SLEEP_AFTER_MINUTES) || 15;
-      await c.setInactivityTimeout((mins + 5) * 60_000).catch(() => {});
+      await c.setInactivityTimeout(this.sleepAfterMs + 5 * 60_000).catch(() => {});
       this.kvSet("woke_at", String(Date.now()));
+      // The snapshot (if any) predates the newest R2 backup, or there's no snapshot: bring /workspace back from R2.
+      if (!fromSnapshot || this.num("backup_at") > this.num("snapshot_at")) {
+        await this.restore().catch((err) => console.error("workspace restore failed", err));
+      }
     }
-    this.touch();
   }
 
-  private touch(): void {
-    this.kvSet("last_active", String(Date.now()));
-    const mins = Number(this.env.COMPUTER_SLEEP_AFTER_MINUTES) || 15;
-    this.ctx.storage.setAlarm(Date.now() + mins * 60_000);
+  /** Records activity (`changed`: the command may have modified files) and schedules the next alarm. */
+  private touch(changed: boolean): void {
+    const now = Date.now();
+    this.kvSet("last_active", String(now));
+    if (changed && !this.kvGet("dirty_since")) this.kvSet("dirty_since", String(now));
+    this.scheduleAlarm();
+  }
+
+  /** One alarm drives both jobs: the debounced backup and going to sleep. */
+  private scheduleAlarm(): void {
+    const last = this.num("last_active");
+    let at = last + this.sleepAfterMs;
+    const dirtySince = this.num("dirty_since");
+    if (dirtySince) at = Math.min(at, last + BACKUP_DEBOUNCE_MS, dirtySince + BACKUP_MAX_DELAY_MS);
+    this.ctx.storage.setAlarm(Math.max(at, Date.now() + 1000));
   }
 
   async alarm(): Promise<void> {
     const c = this.container;
     if (!c || !c.running) return;
-    const mins = Number(this.env.COMPUTER_SLEEP_AFTER_MINUTES) || 15;
-    const last = Number(this.kvGet("last_active") ?? 0);
-    if (Date.now() - last < mins * 60_000 - 1000) {
-      this.ctx.storage.setAlarm(last + mins * 60_000);
+    const now = Date.now();
+    const last = this.num("last_active");
+    if (now - last >= this.sleepAfterMs - 1000) {
+      await this.sleep();
       return;
     }
-    await this.sleep();
+    const dirtySince = this.num("dirty_since");
+    if (dirtySince && (now - last >= BACKUP_DEBOUNCE_MS - 1000 || now - dirtySince >= BACKUP_MAX_DELAY_MS - 1000)) {
+      await this.backup().catch((err) => console.error("workspace backup failed", err));
+    }
+    this.scheduleAlarm();
   }
 
-  /** Snapshot the machine and stop it. The next tool call wakes it from the snapshot. */
+  /** Back up /workspace, snapshot the machine and stop it. The next tool call wakes it. */
   async sleep(): Promise<{ snapshot: string | null }> {
     const c = this.container;
     if (!c || !c.running) return { snapshot: this.kvGet("snapshot") };
+    if (this.kvGet("dirty_since")) await this.backup().catch((err) => console.error("workspace backup failed", err));
     let id: string | null = null;
     try {
-      const snap = await c.snapshotContainer({ name: `drake-${Date.now()}` });
+      const snap = await c.snapshotContainer({ name: `shipwith-${Date.now()}` });
       id = snap.id;
       this.kvSet("snapshot", id);
+      this.kvSet("snapshot_at", String(Date.now()));
     } catch {
-      // Snapshots unavailable: the platform inactivity timeout still stops the container.
+      // Snapshots unavailable: the platform inactivity timeout still stops the container, and R2 has /workspace.
     }
     await c.destroy().catch(() => {});
     this.kvSet("slept_at", String(Date.now()));
     return { snapshot: id };
   }
 
+  // ------------------------------------------------------------- R2 backup of /workspace
+
+  private get backupKey(): string {
+    return `computers/${this.ctx.id.toString()}/workspace.tar.gz`;
+  }
+
+  /** tar.gz /workspace inside the container and store it in R2. Skipped (and logged) past MAX_BACKUP_BYTES. */
+  async backup(): Promise<{ bytes: number } | null> {
+    const c = this.container;
+    if (!c?.running) return null;
+    const startedAt = Date.now();
+    const proc = await c.exec(["bash", "-c", "mkdir -p /workspace && tar -czf - -C / workspace"], { stdout: "pipe", stderr: "ignore" });
+    const reader = proc.stdout!.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_BACKUP_BYTES) {
+        await reader.cancel().catch(() => {});
+        proc.kill();
+        console.warn(`workspace backup skipped: over ${MAX_BACKUP_BYTES} bytes compressed`);
+        this.kvSet("backup_skipped_at", String(startedAt));
+        return null;
+      }
+      chunks.push(value);
+    }
+    // GNU tar exits 1 when a file changed while it was read; the archive is still usable.
+    const code = await proc.exitCode;
+    if (code > 1) throw new Error(`tar exited with ${code}`);
+    const body = new Uint8Array(size);
+    let off = 0;
+    for (const ch of chunks) {
+      body.set(ch, off);
+      off += ch.byteLength;
+    }
+    await this.env.FILES.put(this.backupKey, body, { httpMetadata: { contentType: "application/gzip" }, customMetadata: { at: String(startedAt) } });
+    this.kvSet("backup_at", String(startedAt));
+    // Changes made while tar was running stay dirty and get the next backup.
+    if (this.num("last_active") <= startedAt) this.kvSet("dirty_since", null);
+    return { bytes: size };
+  }
+
+  /** Replace /workspace with the R2 backup, if there is one. */
+  private async restore(): Promise<boolean> {
+    const c = this.container;
+    if (!c) return false;
+    const obj = await this.env.FILES.get(this.backupKey);
+    if (!obj) return false;
+    const proc = await c.exec(["bash", "-c", "rm -rf /workspace && tar -xzf - -C /"], { stdin: obj.body, stdout: "ignore", stderr: "pipe" });
+    const out = await proc.output();
+    if (out.exitCode !== 0) throw new Error(dec.decode(out.stderr).trim() || `tar exited with ${out.exitCode}`);
+    this.kvSet("restored_at", String(Date.now()));
+    return true;
+  }
+
   async status(): Promise<{ provider: string; state: "running" | "sleeping" | "unknown"; detail?: string }> {
     const c = this.container;
     if (!c) return { provider: "virtual", state: "running", detail: "Virtual computer (no container configured): files persist, shell supports built-ins only." };
+    const backupAt = this.num("backup_at");
+    const backup = backupAt ? ` · /workspace backed up ${new Date(backupAt).toISOString()}` : "";
     return {
       provider: "cloudflare-container",
       state: c.running ? "running" : "sleeping",
-      detail: c.running ? `awake since ${new Date(Number(this.kvGet("woke_at") ?? Date.now())).toISOString()}` : "sleeping — wakes on the next tool call",
+      detail: (c.running ? `awake since ${new Date(Number(this.kvGet("woke_at") ?? Date.now())).toISOString()}` : "sleeping — wakes on the next tool call") + backup,
     };
   }
 
   // ------------------------------------------------------------- operations
 
   async exec(command: string, opts: { cwd?: string; timeoutMs?: number } = {}): Promise<ExecResult> {
+    return this.run(command, opts, true);
+  }
+
+  /** `changes`: whether the command may modify files (and so needs a backup). */
+  private async run(command: string, opts: { cwd?: string; timeoutMs?: number }, changes: boolean): Promise<ExecResult> {
     const c = this.container;
     if (!c) return this.virtualExec(command, opts.cwd ?? "/workspace");
     await this.wake();
@@ -145,7 +262,7 @@ export class Computer extends DurableObject<Env> {
       throw err;
     } finally {
       clearTimeout(timer);
-      this.touch();
+      this.touch(changes);
     }
   }
 
@@ -157,7 +274,7 @@ export class Computer extends DurableObject<Env> {
       if (row.is_dir) throw new Error(`${p} is a directory`);
       return row.content;
     }
-    const r = await this.exec(`cat -- ${shQuote(p)}`);
+    const r = await this.run(`cat -- ${shQuote(p)}`, {}, false);
     if (r.exitCode !== 0) throw new Error(r.stderr.trim() || `cannot read ${p}`);
     return r.stdout;
   }
@@ -179,7 +296,7 @@ export class Computer extends DurableObject<Env> {
     const body = new Blob([content]).stream();
     const proc = await this.container!.exec(["bash", "-c", `mkdir -p ${shQuote(dir)} && cat > ${shQuote(p)}`], { stdin: body, stdout: "pipe", stderr: "pipe" });
     const out = await proc.output();
-    this.touch();
+    this.touch(true);
     if (out.exitCode !== 0) throw new Error(dec.decode(out.stderr).trim() || `cannot write ${p}`);
   }
 
@@ -194,7 +311,7 @@ export class Computer extends DurableObject<Env> {
         .filter((r) => !r.path.slice(prefix.length).includes("/"))
         .map((r) => ({ name: r.path.slice(prefix.length), type: r.is_dir ? ("dir" as const) : ("file" as const), size: r.is_dir ? undefined : r.size }));
     }
-    const r = await this.exec(`find ${shQuote(p)} -mindepth 1 -maxdepth 1 -printf '%y\\t%s\\t%f\\n' | sort -k3`);
+    const r = await this.run(`find ${shQuote(p)} -mindepth 1 -maxdepth 1 -printf '%y\\t%s\\t%f\\n' | sort -k3`, {}, false);
     if (r.exitCode !== 0) throw new Error(r.stderr.trim() || `cannot list ${p}`);
     return r.stdout
       .split("\n")
@@ -238,7 +355,7 @@ export class Computer extends DurableObject<Env> {
           res = ok(`${new Date().toUTCString()}\n`);
           break;
         case "whoami":
-          res = ok("drake\n");
+          res = ok("shipwith\n");
           break;
         case "ls": {
           const dir = args.filter((a) => !a.startsWith("-"))[0] ?? cwd;

@@ -1,14 +1,16 @@
-import { ArrowLeft, Check, Copy, File, Folder, Hash, Inbox, KeyRound, MessageCircle, Moon, Plus, RefreshCw, Send, Sparkles, Terminal, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { ArrowLeft, Check, Copy, File, Folder, Hash, Inbox, KeyRound, Mail, MessageCircle, Moon, Plus, RefreshCw, Send, Sparkles, Terminal, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import type { MemoryItem, Skill } from "@drake/core";
+import type { MemoryItem, Skill } from "@shipwith/core";
 import { ApprovalCard, Composer } from "../components/Chat";
-import { Avatar, clock, Empty, Field, Markdown, SlackIcon, Thinking } from "../components/ui";
-import { api, type ConnectorInfo } from "../lib/api";
+import { SupabaseMark } from "../components/MigrationCard";
+import { AppleLogo, Avatar, clock, Empty, Field, GoogleLogo, Markdown, SlackIcon, Thinking } from "../components/ui";
+import { api, type ConnectorInfo, type GoogleStatus, type OpenRouterStatus, type SignInMethods } from "../lib/api";
+import { startOpenRouterConnect, takeOpenRouterVerifier } from "../lib/openrouter";
 import { actions, toast, useStore } from "../lib/store";
 
 /** iOS-style large title header. */
-function PageHeader({ title, sub, icon, actions: right }: { title: string; sub?: string; icon: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ title, sub, icon, actions: right }: { title: string; sub?: string; icon: ReactNode; actions?: ReactNode }) {
   return (
     <header className="shrink-0 px-5 pt-16 pb-2 sm:px-8 md:pt-8">
       <div className="mx-auto flex max-w-[860px] items-end gap-3">
@@ -23,7 +25,7 @@ function PageHeader({ title, sub, icon, actions: right }: { title: string; sub?:
   );
 }
 
-function Page({ children, width = 860 }: { children: ReactNode; width?: number }) {
+export function Page({ children, width = 860 }: { children: ReactNode; width?: number }) {
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="mx-auto w-full px-4 pt-4 pb-12 sm:px-8" style={{ maxWidth: width }}>
@@ -350,6 +352,240 @@ function Links({ info, kind, onChange }: { info: ConnectorInfo; kind: string; on
   );
 }
 
+const money = (n: number) => `$${n.toFixed(n < 1 ? 4 : 2)}`;
+
+/** Bring-your-own OpenRouter key: one-click OAuth, or paste a key. */
+function OpenRouterCard() {
+  const [s, setS] = useState<OpenRouterStatus | null>(null);
+  const [key, setKey] = useState("");
+  const [replacing, setReplacing] = useState(false);
+  const [busy, setBusy] = useState("");
+  const load = async () => {
+    setS(await api.openrouterKey());
+    actions.setMe(await api.me());
+  };
+  useEffect(() => {
+    api.openrouterKey().then(setS);
+  }, []);
+  const run = async (k: string, fn: () => Promise<unknown>) => {
+    setBusy(k);
+    try {
+      await fn();
+      await load();
+    } catch (e) {
+      toast((e as Error).message, "err");
+    } finally {
+      setBusy("");
+    }
+  };
+  const own = !!s?.last4;
+  const sub = own
+    ? `Connected · key …${s.last4}${s.source === "oauth" ? " · via OpenRouter login" : ""}`
+    : s?.sharedKey
+      ? "Running on this server's shared key. Connect your own to use your OpenRouter credits."
+      : "Required. Your bots run on your own OpenRouter key, so you pay model providers directly.";
+  return (
+    <section className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
+      <div className="flex items-center gap-3">
+        <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.45)]"><Sparkles size={20} strokeWidth={2.3} /></span>
+        <div className="flex-1">
+          <h2 className="text-[17px] font-semibold tracking-[-0.02em]">OpenRouter</h2>
+          <p className="text-[12.5px] text-muted">{s ? sub : "Model access for your bots."}</p>
+        </div>
+        {own && s.valid !== false && <span className="chip text-ok"><Check size={12} /> connected</span>}
+      </div>
+      {own && s.valid === false && <p className="text-[13px] text-err">OpenRouter no longer accepts this key. Reconnect to wake your bots.</p>}
+      {own && s.usage != null && (
+        <p className="text-[13px] text-text-2">
+          {money(s.usage)} used{s.limit != null ? ` of a ${money(s.limit)} limit` : ""} · manage at{" "}
+          <a className="underline" href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">openrouter.ai/keys</a>
+        </p>
+      )}
+      {s && (!own || replacing) && (
+        <div className="space-y-3">
+          <button className="btn btn-primary h-10 w-full" disabled={busy === "oauth"} onClick={() => { setBusy("oauth"); startOpenRouterConnect(s.authUrl).catch((e) => { toast((e as Error).message, "err"); setBusy(""); }); }}>
+            {own ? "Reconnect with OpenRouter" : "Connect OpenRouter"}
+          </button>
+          <div className="flex gap-2">
+            <input className="input font-mono text-[12.5px]" type="password" autoComplete="off" placeholder="or paste a key: sk-or-…" value={key} onChange={(e) => setKey(e.target.value)} />
+            <button className="btn btn-outline h-10" disabled={!key.trim() || busy === "paste"} onClick={() => run("paste", async () => { await api.setOpenrouterKey(key.trim()); setKey(""); setReplacing(false); toast("OpenRouter key saved"); })}>Save</button>
+          </div>
+          <p className="text-[12px] text-muted">Keys are encrypted at rest and only used for your bots' model calls.</p>
+        </div>
+      )}
+      {own && !replacing && (
+        <div className="flex gap-2">
+          <button className="btn btn-ghost h-8 text-[12.5px]" onClick={() => setReplacing(true)}>Use a different key</button>
+          <button className="btn btn-ghost h-8 text-[12.5px] text-err" onClick={() => run("del", () => api.removeOpenrouterKey())}>Disconnect</button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+const GOOGLE_RESULT: Record<string, [string, "ok" | "err"]> = {
+  connected: ["Google connected", "ok"],
+  denied: ["Google access wasn't granted", "err"],
+  expired: ["That Google sign-in expired. Try again.", "err"],
+  error: ["Couldn't connect Google. Try again.", "err"],
+};
+
+/** Gmail, Drive and Docs for the bots, through one Google account. */
+function GoogleCard() {
+  const [s, setS] = useState<GoogleStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    api.google().then(setS);
+    const result = GOOGLE_RESULT[params.get("google") ?? ""];
+    if (result) {
+      toast(...result);
+      params.delete("google");
+      setParams(params, { replace: true });
+    }
+  }, []);
+  if (!s?.available) return null;
+  const services = [s.gmail && "Gmail", s.drive && "Drive", s.docs && "Docs"].filter(Boolean).join(" · ");
+  return (
+    <section className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
+      <div className="flex items-center gap-3">
+        <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.45)]"><Mail size={20} strokeWidth={2.3} /></span>
+        <div className="flex-1">
+          <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Google</h2>
+          <p className="text-[12.5px] text-muted">{s.configured ? `${s.email}${services ? ` · ${services}` : ""}` : "Let your bots search and draft email, and read and write Docs."}</p>
+        </div>
+        {s.configured && <span className="chip text-ok"><Check size={12} /> connected</span>}
+      </div>
+      {s.configured ? (
+        <>
+          <p className="text-[12.5px] text-muted">Ask a bot things like "summarise my unread email" or "draft a reply to Alice". Sending email always asks you first.</p>
+          <button className="btn btn-ghost h-8 text-[12.5px] text-err" onClick={async () => { await api.removeConnector("google"); setS(await api.google()); }}>Disconnect Google</button>
+        </>
+      ) : (
+        <>
+          <button className="btn btn-primary h-10 w-full" disabled={busy} onClick={async () => { setBusy(true); try { location.assign((await api.startGoogle()).url); } catch (e) { toast((e as Error).message, "err"); setBusy(false); } }}>
+            Connect Google
+          </button>
+          <p className="text-[12px] text-muted">shipwith only sees Drive files it creates or you open with it. See the <a className="underline" href="/privacy">privacy policy</a>.</p>
+        </>
+      )}
+    </section>
+  );
+}
+
+function SupabaseCard() {
+  const s = useStore((st) => st.supabase);
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      toast((e as Error).message, "err");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
+      <div className="flex items-center gap-3">
+        <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-[var(--bd-card)] shadow-[inset_0_0_0_1px_var(--line)]">
+          <SupabaseMark size={22} />
+        </span>
+        <div className="flex-1">
+          <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Supabase</h2>
+          <p className="text-[12.5px] text-muted">
+            {s?.configured ? `${s.projects?.length ?? 0} project${s.projects?.length === 1 ? "" : "s"}: ${(s.projects ?? []).map((p) => p.name).join(", ")}` : "Let your bots read your databases and run migrations you can watch live."}
+          </p>
+        </div>
+        {s?.configured && (
+          <span className="chip text-ok">
+            <Check size={12} /> connected
+          </span>
+        )}
+      </div>
+      {s?.configured ? (
+        <>
+          <p className="text-[12.5px] text-muted">Type @Supabase in any chat. Agents dry-run every migration first, and applying one asks Auto Review. Link a database to a project in its Settings so its agents use it by default.</p>
+          <div className="flex gap-2">
+            <button className="btn btn-outline h-8 text-[12.5px]" disabled={busy} onClick={() => run(async () => actions.setSupabase(await api.refreshSupabase()))}>
+              <RefreshCw size={13} /> Refresh projects
+            </button>
+            <button className="btn btn-ghost h-8 text-[12.5px] text-err" disabled={busy} onClick={() => run(async () => { await api.removeConnector("supabase"); actions.setSupabase({ configured: false }); })}>
+              Disconnect Supabase
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="flex gap-2">
+            <input className="input font-mono text-[12.5px]" type="password" autoComplete="off" placeholder="sbp_…" value={token} onChange={(e) => setToken(e.target.value)} />
+            <button
+              className="btn btn-primary h-10 shrink-0"
+              disabled={!token.trim() || busy}
+              onClick={() =>
+                run(async () => {
+                  actions.setSupabase(await api.connectSupabase(token.trim()));
+                  setToken("");
+                  toast("Supabase connected", "ok");
+                })
+              }
+            >
+              Connect
+            </button>
+          </div>
+          <p className="text-[12px] text-muted">
+            Create a personal access token at{" "}
+            <a className="underline" href="https://supabase.com/dashboard/account/tokens" target="_blank" rel="noreferrer">
+              supabase.com/dashboard/account/tokens
+            </a>{" "}
+            and paste it here. It's stored encrypted and never shown again.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Where OpenRouter sends the user back after they approve a key. */
+export function OpenRouterCallbackPage() {
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const [error, setError] = useState("");
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return; // the code is single-use; StrictMode would otherwise run this twice
+    started.current = true;
+    const code = params.get("code");
+    const verifier = takeOpenRouterVerifier();
+    if (!code || !verifier) {
+      setError("This sign-in link has expired. Start again from Connect apps.");
+      return;
+    }
+    api
+      .exchangeOpenrouter(code, verifier)
+      .then(async () => {
+        actions.setMe(await api.me());
+        toast("OpenRouter connected");
+        navigate("/app/connect", { replace: true });
+      })
+      .catch((e) => setError((e as Error).message));
+  }, []);
+  return (
+    <div className="flex flex-1 items-center justify-center p-8">
+      {error ? (
+        <Empty icon={<Sparkles size={22} />} title="Couldn't connect OpenRouter">
+          <p className="mb-4 text-[13px] text-muted">{error}</p>
+          <button className="btn btn-primary h-10" onClick={() => navigate("/app/connect", { replace: true })}>Back to Connect apps</button>
+        </Empty>
+      ) : (
+        <Thinking label="Connecting OpenRouter" />
+      )}
+    </div>
+  );
+}
+
 export function ConnectPage() {
   const [info, setInfo] = useState<{ telegram: ConnectorInfo; slack: ConnectorInfo } | null>(null);
   const [tgToken, setTgToken] = useState("");
@@ -373,9 +609,12 @@ export function ConnectPage() {
   };
   return (
     <div className="flex h-full flex-1 flex-col">
-      <PageHeader title="Connect apps" sub="Talk to your bots from where you already are" icon={<KeyRound size={21} strokeWidth={2.2} />} />
+      <PageHeader title="Connect apps" sub="Model access, plus the places you talk to your bots" icon={<KeyRound size={21} strokeWidth={2.2} />} />
       <Page>
         <div className="space-y-5">
+          <OpenRouterCard />
+          <GoogleCard />
+          <SupabaseCard />
           <section className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
             <div className="flex items-center gap-3">
               <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.45)]"><Send size={20} strokeWidth={2.3} /></span>
@@ -390,7 +629,7 @@ export function ConnectPage() {
                 <ol className="list-decimal space-y-1 pl-5 text-[13px] text-text-2">
                   <li>Message <span className="font-mono">@BotFather</span> on Telegram and send <span className="font-mono">/newbot</span>.</li>
                   <li>Paste the token it gives you below.</li>
-                  <li>Open the link Drake gives you to link your chat.</li>
+                  <li>Open the link shipwith gives you to link your chat.</li>
                 </ol>
                 <div className="flex gap-2">
                   <input className="input font-mono text-[12.5px]" placeholder="123456789:AA…" value={tgToken} onChange={(e) => setTgToken(e.target.value)} />
@@ -440,7 +679,7 @@ export function ConnectPage() {
             ) : (
               <>
                 <Links info={info.slack} kind="slack" onChange={load} />
-                <p className="text-[12px] text-muted">In a channel: <span className="font-mono">@drake use &lt;handle&gt;</span> binds a bot to that channel.</p>
+                <p className="text-[12px] text-muted">In a channel: <span className="font-mono">@shipwith use &lt;handle&gt;</span> binds a bot to that channel.</p>
                 <button className="btn btn-ghost h-8 text-[12.5px] text-err" onClick={() => run("sldel", () => api.removeConnector("slack") as Promise<any>)}>Disconnect Slack</button>
               </>
             )}
@@ -451,10 +690,10 @@ export function ConnectPage() {
               <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.3)]"><Terminal size={20} strokeWidth={2.3} /></span>
               <div>
                 <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Terminal</h2>
-                <p className="text-[12.5px] text-muted">The Drake CLI: an interactive TUI plus scriptable commands.</p>
+                <p className="text-[12.5px] text-muted">The shipwith CLI: an interactive TUI plus scriptable commands.</p>
               </div>
             </div>
-            <pre className="rounded-[14px] bg-surface-2 p-3 font-mono text-[12.5px]">{`npm i -g drake-cli\ndrake login --server ${location.origin}\ndrake            # interactive\ndrake send primary "what's on today?"`}</pre>
+            <pre className="rounded-[14px] bg-surface-2 p-3 font-mono text-[12.5px]">{`npm i -g shipwith\nshipwith login${location.origin === "https://app.shipwith.si" ? "" : ` --server ${location.origin}`}\nshipwith         # interactive\nshipwith send primary "what's on today?"`}</pre>
           </section>
         </div>
       </Page>
@@ -463,6 +702,120 @@ export function ConnectPage() {
 }
 
 // ---------------------------------------------------------------- settings
+
+const PROVIDER_NAME = { google: "Google", apple: "Apple" } as const;
+const LINK_ERRORS: Record<string, string> = {
+  denied: "Cancelled.",
+  expired: "That took too long or was started in another browser. Try again.",
+  unverified_email: "Verify your email with that provider first.",
+  no_email: "That provider didn't share an email address.",
+  failed: "Couldn't connect it. Try again.",
+};
+
+/**
+ * Sign-in methods: connect Google / Apple to the account you're signed in to. This is how a
+ * Hide My Email Apple ID (which can't match your email) reaches an existing account.
+ */
+function SignInMethodsCard() {
+  const [data, setData] = useState<SignInMethods | null>(null);
+  const [conflict, setConflict] = useState<{ provider: "google" | "apple"; other: string; movable: boolean } | null>(null);
+  const [busy, setBusy] = useState("");
+  const load = () => api.identities().then(setData, () => {});
+
+  useEffect(() => {
+    load();
+    // Back from the provider: /app/settings#provider=apple&linked=1 (or moved=1, or error=…).
+    const h = new URLSearchParams(location.hash.slice(1));
+    const p = h.get("provider") as "google" | "apple" | null;
+    if (!p && !h.get("error")) return;
+    history.replaceState(null, "", location.pathname + location.search);
+    const name = p ? PROVIDER_NAME[p] : "That sign-in";
+    if (h.get("linked")) toast(`${name} connected`, "ok");
+    else if (h.get("moved")) toast(`${name} moved to this account`, "ok");
+    else if (h.get("error") === "already_linked" && p) setConflict({ provider: p, other: h.get("other") ?? "another account", movable: h.get("movable") === "1" });
+    else toast(LINK_ERRORS[h.get("error") ?? ""] ?? LINK_ERRORS.failed, "err");
+  }, []);
+
+  const connect = async (p: "google" | "apple", move = false) => {
+    setBusy(p);
+    try {
+      location.href = (await api.linkProvider(p, move)).url;
+    } catch (e) {
+      toast((e as Error).message, "err");
+      setBusy("");
+    }
+  };
+  const disconnect = async (p: string, subject: string) => {
+    setBusy(subject);
+    try {
+      await api.unlinkProvider(p, subject);
+      await load();
+    } catch (e) {
+      toast((e as Error).message, "err");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  if (!data) return null;
+  const lastOne = !data.password && data.identities.length <= 1;
+  const offered = (["apple", "google"] as const).filter((p) => data.providers[p]);
+  return (
+    <section className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
+      <div>
+        <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Sign-in methods</h2>
+        <p className="text-[12.5px] text-muted">Every method here opens this account. Connect Apple to use it with Hide My Email.</p>
+      </div>
+      <div className="grouped divide-y divide-[var(--line)] bg-surface-2 shadow-[inset_0_0_0_1px_var(--line)]">
+        <div className="flex items-center gap-3 px-4 py-3 text-[13.5px]">
+          <KeyRound size={17} className="text-muted" />
+          <span className="flex-1">Email and password</span>
+          <span className="text-[12.5px] text-muted">{data.password ? "Set" : "Not set"}</span>
+        </div>
+        {data.identities.map((i) => (
+          <div key={`${i.provider}:${i.subject}`} className="flex items-center gap-3 px-4 py-3 text-[13.5px]">
+            {i.provider === "apple" ? <AppleLogo size={17} className="-mt-[2px]" /> : <GoogleLogo size={16} />}
+            <span className="min-w-0 flex-1 truncate">
+              {PROVIDER_NAME[i.provider]} <span className="text-muted">· {i.email}</span>
+            </span>
+            <button className="btn btn-ghost h-8 text-[12.5px] text-err" disabled={lastOne || busy === i.subject} title={lastOne ? "This is the only way into this account" : undefined} onClick={() => disconnect(i.provider, i.subject)}>
+              Disconnect
+            </button>
+          </div>
+        ))}
+      </div>
+      {conflict && (
+        <div className="rounded-[14px] bg-surface-2 p-4 text-[13px] shadow-[inset_0_0_0_1px_var(--line)]">
+          {conflict.movable ? (
+            <>
+              <p>
+                That {PROVIDER_NAME[conflict.provider]} account already signs in to another shipwith account (<span className="font-medium">{conflict.other}</span>), and it's that account's only way in. Move it here? You won't be able to open the other account afterwards.
+              </p>
+              <div className="mt-3 flex gap-2">
+                <button className="btn btn-primary h-9" disabled={!!busy} onClick={() => connect(conflict.provider, true)}>Move it here</button>
+                <button className="btn btn-ghost h-9" onClick={() => setConflict(null)}>Cancel</button>
+              </div>
+            </>
+          ) : (
+            <p>
+              That {PROVIDER_NAME[conflict.provider]} account is connected to another shipwith account (<span className="font-medium">{conflict.other}</span>). Sign in there and disconnect it first.
+            </p>
+          )}
+        </div>
+      )}
+      {offered.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {offered.map((p) => (
+            <button key={p} className={`btn h-10 ${p === "apple" ? "btn-primary" : "btn-outline"}`} disabled={!!busy} onClick={() => connect(p)}>
+              {p === "apple" ? <AppleLogo size={16} className="-mt-[2px]" /> : <GoogleLogo size={15} />}
+              Connect {PROVIDER_NAME[p]}
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
 
 export function SettingsPage() {
   const me = useStore((s) => s.me);
@@ -479,6 +832,7 @@ export function SettingsPage() {
       <PageHeader title="Settings" sub={me?.email} icon={<KeyRound size={21} strokeWidth={2.2} />} />
       <Page>
         <div className="space-y-5">
+          <SignInMethodsCard />
           <section className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
             <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Notifications</h2>
             <Field label="Timezone"><input className="input" value={tz} onChange={(e) => setTz(e.target.value)} /></Field>
@@ -516,7 +870,7 @@ export function CliApprovePage() {
     <div className="flex h-full flex-1 items-center justify-center p-6">
       <div className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] w-full max-w-sm p-6 text-center">
         <Terminal className="mx-auto text-accent" />
-        <h1 className="mt-3 text-lg font-semibold">Sign in the Drake CLI</h1>
+        <h1 className="mt-3 text-lg font-semibold">Sign in the shipwith CLI</h1>
         {done ? (
           <p className="mt-2 text-sm text-muted">Done. Your terminal is signed in as {me?.email}. You can close this tab.</p>
         ) : (

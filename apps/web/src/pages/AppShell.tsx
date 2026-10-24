@@ -6,11 +6,12 @@ import { BotPanel } from "../components/BotPanel";
 import { ChatView } from "../components/Chat";
 import { CommandPalette, NewBotDialog, NewGroupDialog } from "../components/Dialogs";
 import { Sidebar } from "../components/Sidebar";
+import { NewProjectDialog, ProjectPage } from "./ProjectPage";
 import { Thinking } from "../components/ui";
 import { morphSpring } from "../lib/liquid";
 import { api, getToken, setToken } from "../lib/api";
 import { actions, disconnect, useStore } from "../lib/store";
-import { CliApprovePage, ComputerPage, ConnectPage, GroupPage, InboxPage, SettingsPage, SkillsPage } from "./AppPages";
+import { CliApprovePage, ComputerPage, ConnectPage, GroupPage, InboxPage, OpenRouterCallbackPage, SettingsPage, SkillsPage } from "./AppPages";
 
 function BotRoute({ panelOpen, setPanelOpen }: { panelOpen: boolean; setPanelOpen: (v: boolean) => void }) {
   const { id = "" } = useParams();
@@ -47,7 +48,9 @@ function Home() {
 export function AppShell() {
   const [ready, setReady] = useState(false);
   const [drawer, setDrawer] = useState(false);
-  const [newBot, setNewBot] = useState(false);
+  // false = closed; true = no project; a string = create the bot in that project.
+  const [newBot, setNewBot] = useState<boolean | string>(false);
+  const [newProject, setNewProject] = useState(false);
   const [newGroup, setNewGroup] = useState(false);
   const [palette, setPalette] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -77,8 +80,8 @@ export function AppShell() {
       setToken(null);
       navigate("/login", { replace: true });
     };
-    window.addEventListener("drake:unauthorized", onUnauthorized);
-    return () => window.removeEventListener("drake:unauthorized", onUnauthorized);
+    window.addEventListener("shipwith:unauthorized", onUnauthorized);
+    return () => window.removeEventListener("shipwith:unauthorized", onUnauthorized);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -105,7 +108,7 @@ export function AppShell() {
   return (
     <div className="wallpaper flex h-full overflow-hidden">
       <div className={`fixed inset-y-0 left-0 z-40 w-[312px] p-2.5 transition-transform duration-500 ease-[var(--ease-spring)] md:static md:translate-x-0 md:pr-0 ${drawer ? "translate-x-0" : "-translate-x-[105%]"}`}>
-        <Sidebar onNew={() => setNewBot(true)} onNewGroup={() => setNewGroup(true)} onSearch={() => setPalette(true)} onLogout={logout} onNavigate={() => setDrawer(false)} />
+        <Sidebar onNew={() => setNewBot(true)} onNewGroup={() => setNewGroup(true)} onNewProject={() => setNewProject(true)} onSearch={() => setPalette(true)} onLogout={logout} onNavigate={() => setDrawer(false)} />
       </div>
       {drawer && <div className="fixed inset-0 z-30 bg-black/50 md:hidden" onClick={() => setDrawer(false)} />}
       <button className="btn btn-glass btn-icon fixed top-3 left-3 z-30 h-11 w-11 md:hidden" onClick={() => setDrawer(true)} aria-label="Open sidebar">
@@ -116,16 +119,19 @@ export function AppShell() {
           <Route index element={<Home />} />
           <Route path="bot/:id" element={<BotRoute panelOpen={panelOpen} setPanelOpen={setPanelOpen} />} />
           <Route path="group/:id" element={<GroupPage />} />
+          <Route path="project/:id" element={<ProjectPage onNewAgent={(pid) => setNewBot(pid)} />} />
           <Route path="inbox" element={<InboxPage />} />
           <Route path="computer" element={<ComputerPage />} />
           <Route path="skills" element={<SkillsPage />} />
           <Route path="connect" element={<ConnectPage />} />
+          <Route path="connect/openrouter" element={<OpenRouterCallbackPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="cli" element={<CliApprovePage />} />
           <Route path="*" element={<Navigate to="/app" replace />} />
         </Routes>
       </main>
-      <NewBotDialog open={newBot} onClose={() => setNewBot(false)} />
+      <NewBotDialog open={newBot !== false} projectId={typeof newBot === "string" ? newBot : null} onClose={() => setNewBot(false)} />
+      <NewProjectDialog open={newProject} onClose={() => setNewProject(false)} />
       <NewGroupDialog open={newGroup} onClose={() => setNewGroup(false)} />
       <CommandPalette open={palette} onClose={() => setPalette(false)} onNewBot={() => setNewBot(true)} />
     </div>

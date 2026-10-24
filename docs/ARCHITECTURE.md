@@ -15,7 +15,7 @@ proactive agent product.
 > - **[talk]**: attributed to the lecture by two or more independent summaries
 > - **[speaker]**: stated by the speaker in his own posts about the product
 > - **[docs]**: from the product's public documentation
-> - **[inferred]**: not stated, but needed for the system to work. Drake's own call.
+> - **[inferred]**: not stated, but needed for the system to work. shipwith's own call.
 >
 > Once the network allows it, re-check this file against the video's frames (see
 > `scripts/extract-video.sh`).

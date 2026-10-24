@@ -1,7 +1,8 @@
-// drake — the Drake CLI.
+// shipwith — the shipwith CLI.
+import { spawn } from "node:child_process";
 import { createInterface } from "node:readline/promises";
-import { describeCron, type ServerEvent, type ToolCall } from "@drake/core";
-import { Client, configPath, DrakeError, loadConfig, saveConfig } from "./client";
+import { describeCron, type ServerEvent, type ToolCall } from "@shipwith/core";
+import { Client, configPath, ShipwithError, loadConfig, saveConfig } from "./client";
 
 const c = {
   dim: (s: string) => `\x1b[2m${s}\x1b[22m`,
@@ -12,25 +13,29 @@ const c = {
   yellow: (s: string) => `\x1b[33m${s}\x1b[39m`,
 };
 
-const HELP = `${c.orange(c.bold("drake"))} — always-on agents in your terminal
+const HELP = `${c.orange(c.bold("shipwith"))} — always-on agents in your terminal
 
 ${c.bold("Usage")}
-  drake                                 interactive TUI (bots, chat, approvals)
-  drake chat [bot]                      interactive TUI, opened on a bot
-  drake login [--server URL]            sign in (approve in the browser)
-  drake login --email E --password P    sign in with a password
-  drake logout | whoami | status
-  drake bots                            list bots
-  drake bots create <name> [--role ..]  create a bot
-  drake send <bot> <message…> [--no-wait]   send and wait for the reply
-  drake logs <bot> [--limit N]          recent conversation
-  drake approvals                       pending approvals
-  drake approve <id> | reject <id>
-  drake routines <bot>                  list routines
-  drake routines add <bot> --name N --cron "0 9 * * 1-5" --prompt "…"
-  drake routines rm <bot> <id>
+  shipwith                                 interactive TUI (bots, chat, approvals)
+  shipwith chat [bot]                      interactive TUI, opened on a bot
+  shipwith login [--server URL]            sign in (approve in the browser)
+  shipwith login --email E --password P    sign in with a password
+  shipwith logout | whoami | status
+  shipwith key                             your OpenRouter key status
+  shipwith key set                         save a key (hidden prompt, or pipe it in)
+  shipwith key connect                     connect via OpenRouter in the browser
+  shipwith key rm                          disconnect your key
+  shipwith bots                            list bots
+  shipwith bots create <name> [--role ..]  create a bot
+  shipwith send <bot> <message…> [--no-wait]   send and wait for the reply
+  shipwith logs <bot> [--limit N]          recent conversation
+  shipwith approvals                       pending approvals
+  shipwith approve <id> | reject <id>
+  shipwith routines <bot>                  list routines
+  shipwith routines add <bot> --name N --cron "0 9 * * 1-5" --prompt "…"
+  shipwith routines rm <bot> <id>
 
-${c.bold("Env")}  DRAKE_URL, DRAKE_TOKEN, DRAKE_CONFIG (default ${configPath})`;
+${c.bold("Env")}  SHIPWITH_URL, SHIPWITH_TOKEN, SHIPWITH_CONFIG (default ${configPath})`;
 
 function parse(argv: string[]) {
   const pos: string[] = [];
@@ -80,7 +85,77 @@ async function login(client: Client, flags: Record<string, string | boolean>) {
     }
     if (r.status === "expired") break;
   }
-  throw new DrakeError(408, "Login code expired. Run drake login again.");
+  throw new ShipwithError(408, "Login code expired. Run shipwith login again.");
+}
+
+/** Reads a secret without echoing it: from a pipe when stdin isn't a TTY, else from a masked prompt. */
+async function readSecret(prompt: string): Promise<string> {
+  if (!process.stdin.isTTY) {
+    let data = "";
+    for await (const chunk of process.stdin) data += chunk;
+    return data.trim();
+  }
+  process.stdout.write(prompt);
+  process.stdin.setRawMode(true);
+  process.stdin.resume();
+  process.stdin.setEncoding("utf8");
+  return new Promise((resolve, reject) => {
+    let value = "";
+    const done = (fn: () => void) => {
+      process.stdin.setRawMode(false);
+      process.stdin.pause();
+      process.stdin.off("data", onData);
+      process.stdout.write("\n");
+      fn();
+    };
+    const onData = (s: string) => {
+      for (const ch of s) {
+        if (ch === "\r" || ch === "\n") return done(() => resolve(value.trim()));
+        if (ch === "\u0003") return done(() => reject(new ShipwithError(130, "Cancelled.")));
+        if (ch === "\u007f" || ch === "\b") value = value.slice(0, -1);
+        else value += ch;
+      }
+    };
+    process.stdin.on("data", onData);
+  });
+}
+
+function openBrowser(url: string): void {
+  const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open";
+  spawn(cmd, [url], { stdio: "ignore", detached: true }).on("error", () => {}).unref();
+}
+
+async function keyCommand(client: Client, sub: string | undefined) {
+  switch (sub ?? "status") {
+    case "status": {
+      const s = await client.keyStatus();
+      if (s.last4) {
+        const usage = s.usage != null ? ` · $${s.usage.toFixed(4)} used${s.limit != null ? ` of $${s.limit}` : ""}` : "";
+        console.log(`${s.valid === false ? c.red("✗ rejected by OpenRouter") : c.green("✓ connected")}  key …${s.last4}${s.source === "oauth" ? c.dim(" (OpenRouter login)") : ""}${usage}`);
+      } else if (s.sharedKey) console.log(`${c.green("✓")} using the server's shared key ${c.dim("(shipwith key set to use your own)")}`);
+      else {
+        console.log(`${c.yellow("!")} No OpenRouter key. Your bots can't reply until you add one:`);
+        console.log(`  ${c.bold("shipwith key connect")}   or   ${c.bold("pbpaste | shipwith key set")}`);
+      }
+      return;
+    }
+    case "set": {
+      const key = await readSecret("OpenRouter key (input hidden): ");
+      if (!key) throw new ShipwithError(2, "No key given.");
+      const s = await client.setKey(key);
+      return console.log(`${c.green("✓")} Saved key …${s.last4}`);
+    }
+    case "connect": {
+      const url = `${client.cfg.server}/app/connect`;
+      openBrowser(url);
+      return console.log(`Opening ${c.bold(url)}, then click ${c.bold("Connect OpenRouter")}. Check with ${c.bold("shipwith key")}.`);
+    }
+    case "rm":
+      await client.removeKey();
+      return console.log("OpenRouter key removed.");
+    default:
+      throw new ShipwithError(2, "Usage: shipwith key [status|set|connect|rm]");
+  }
 }
 
 function renderCall(call: ToolCall): string {
@@ -112,7 +187,7 @@ async function sendAndWait(client: Client, botRef: string, text: string, wait: b
     }
     if (e.type === "approval.requested" && e.approval.runId === runId) {
       console.log(c.yellow(`  ⚠ approval needed for ${e.approval.tool}: ${e.approval.reason}`));
-      console.log(c.yellow(`    drake approve ${e.approval.id}   |   drake reject ${e.approval.id}`));
+      console.log(c.yellow(`    shipwith approve ${e.approval.id}   |   shipwith reject ${e.approval.id}`));
     }
     if (e.type === "run.status" && e.run.id === runId && ["completed", "failed", "cancelled", "skipped"].includes(e.run.status)) {
       if (e.run.status !== "completed") console.log(c.dim(`  run ${e.run.status}${e.run.error ? `: ${e.run.error}` : ""}`));
@@ -136,7 +211,7 @@ async function sendAndWait(client: Client, botRef: string, text: string, wait: b
   }
   for (const e of early.splice(0)) handle(e);
   const timeout = setTimeout(() => {
-    console.log(c.dim("  still working — it will keep going in the background. Check later: drake logs " + bot.handle));
+    console.log(c.dim("  still working — it will keep going in the background. Check later: shipwith logs " + bot.handle));
     done();
   }, 10 * 60_000);
   await finished;
@@ -152,17 +227,17 @@ async function main() {
   const [cmd, sub, ...rest] = pos;
 
   if (flags.help || cmd === "help" || flags.h) return console.log(HELP);
-  if (flags.version || cmd === "version") return console.log("drake-cli 0.1.0");
+  if (flags.version || cmd === "version") return console.log("shipwith 0.2.0");
 
   switch (cmd) {
     case undefined:
     case "chat": {
       if (!cfg.token) {
-        console.log(`Not logged in. Run ${c.bold("drake login --server <url>")} first.`);
+        console.log(`Not logged in. Run ${c.bold("shipwith login")} first.`);
         process.exitCode = 1;
         return;
       }
-      if (!process.stdin.isTTY) throw new DrakeError(2, "The interactive UI needs a TTY. Use `drake send <bot> <message>` in scripts.");
+      if (!process.stdin.isTTY) throw new ShipwithError(2, "The interactive UI needs a TTY. Use `shipwith send <bot> <message>` in scripts.");
       const { runTui } = await import("./tui");
       return runTui(client, sub);
     }
@@ -174,8 +249,11 @@ async function main() {
       return console.log("Logged out.");
     case "whoami": {
       const me = await client.me();
-      return console.log(`${me.email} on ${cfg.server}`);
+      const key = me.openrouter ? (me.openrouter.connected ? c.green(" · OpenRouter connected") : c.yellow(" · no OpenRouter key (shipwith key)")) : "";
+      return console.log(`${me.email} on ${cfg.server}${key}`);
     }
+    case "key":
+      return keyCommand(client, sub);
     case "status": {
       const h = await client.health();
       const bots = cfg.token ? await client.bots() : [];
@@ -186,7 +264,7 @@ async function main() {
     case "bots": {
       if (sub === "create") {
         const name = rest.join(" ");
-        if (!name) throw new DrakeError(2, "Usage: drake bots create <name> [--role ...]");
+        if (!name) throw new ShipwithError(2, "Usage: shipwith bots create <name> [--role ...]");
         const b = await client.createBot({ name, role: typeof flags.role === "string" ? flags.role : "" });
         return console.log(`${c.green("✓")} created ${b.emoji} ${b.name} (@${b.handle})`);
       }
@@ -199,7 +277,7 @@ async function main() {
     }
     case "send": {
       const text = rest.join(" ") || (typeof flags.message === "string" ? flags.message : "");
-      if (!sub || !text) throw new DrakeError(2, "Usage: drake send <bot> <message…>");
+      if (!sub || !text) throw new ShipwithError(2, "Usage: shipwith send <bot> <message…>");
       return sendAndWait(client, sub, text, !flags["no-wait"]);
     }
     case "logs": {
@@ -226,9 +304,9 @@ async function main() {
     }
     case "approve":
     case "reject": {
-      if (!sub) throw new DrakeError(2, `Usage: drake ${cmd} <approval-id>`);
+      if (!sub) throw new ShipwithError(2, `Usage: shipwith ${cmd} <approval-id>`);
       const a = (await client.approvals()).find((x) => x.id === sub);
-      if (!a) throw new DrakeError(404, "No pending approval with that id.");
+      if (!a) throw new ShipwithError(404, "No pending approval with that id.");
       const r = await client.decide(a.botId, a.id, cmd === "approve" ? "approve" : "reject");
       return console.log(`${r.status === "approved" ? c.green("✓") : "✗"} ${a.tool} ${r.status}`);
     }
@@ -260,7 +338,7 @@ main().then(
     if (process.argv[2] !== undefined && process.argv[2] !== "chat") process.exit(process.exitCode ?? 0);
   },
   (err) => {
-    console.error(c.red(`✗ ${err instanceof DrakeError ? err.message : (err as Error).stack ?? err}`));
+    console.error(c.red(`✗ ${err instanceof ShipwithError ? err.message : (err as Error).stack ?? err}`));
     process.exit(1);
   },
 );

@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // Generates the landing-page ASCII art from vector art.
 //
-// The hero uses scripts/art/drake-{nah,yeah}.svg (original caricatures). The fallback
-// dragon came from game-icons.net "Spiked dragon head" by Lorc (CC BY 3.0). The art is
-// rasterised in headless Chromium, then each character cell is shaded by coverage (or
-// "depth", a blurred copy of the mask so thick parts read darker) and a light from the
-// top-left, mapped onto a character ramp.
+// The hero uses scripts/art/ship.svg (original art). The art is rasterised in headless
+// Chromium, then each character cell is shaded by coverage (or "depth", a blurred copy of
+// the mask so thick parts read darker) and a light from the top-left, mapped onto a
+// character ramp.
 //
-//   node scripts/ascii-drake.mjs <art.svg | shape.json> [cols] [coverage|depth] > out.txt
+//   node scripts/ascii-art.mjs <art.svg | shape.json> [cols] [coverage|depth] > out.txt
+// Without a Playwright install, point it at any Chromium-based browser:
+//   PLAYWRIGHT_MODULE=<dir>/node_modules/playwright-core CHROMIUM_PATH=<path to Chrome> node scripts/ascii-art.mjs …
 // shape.json = { w, h, d } (viewBox width/height and SVG path data).
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";

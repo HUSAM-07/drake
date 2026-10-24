@@ -8,7 +8,7 @@ import path from "node:path";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? "playwright");
-const BASE = process.env.DRAKE_URL ?? "http://127.0.0.1:8787";
+const BASE = process.env.SHIPWITH_URL ?? process.env.DRAKE_URL ?? "http://127.0.0.1:8787";
 const out = process.argv[2] ?? "docs/screenshots";
 mkdirSync(out, { recursive: true });
 
@@ -26,12 +26,14 @@ async function idle(token, botId) {
 }
 
 // ---- seed a realistic account
-const { token } = await api(null, "POST", "/api/auth/signup", { email: `demo-${Date.now()}@drake.dev`, password: "demo-password-123", name: "Husam", timezone: "Asia/Dubai" });
+const { token } = await api(null, "POST", "/api/auth/signup", { email: `demo-${Date.now()}@shipwith.test`, password: "demo-password-123", name: "Husam", timezone: "Asia/Dubai" });
+// Bots need an OpenRouter key (bring your own); the fixture accepts any sk-or- key.
+await api(token, "PUT", "/api/keys/openrouter", { key: "sk-or-v1-screenshots-demo" });
 const [primary] = await api(token, "GET", "/api/bots");
 const researcher = await api(token, "POST", "/api/bots", { name: "Researcher", emoji: "🦉", role: "Deep research specialist. Investigate questions thoroughly and deliver crisp written briefs." });
 const engineer = await api(token, "POST", "/api/bots", { name: "Engineer", emoji: "🦖", role: "Software engineer with a Linux computer. Ask before deploying." });
 await api(token, "POST", "/api/bots", { name: "Inbox Triage", emoji: "🐝", role: "Watch incoming events. Ignore noise.", section: "Ops" });
-for (const text of ["hello Drake, what can you do?", "please write a file", "remember that I like brevity", "remind me about standup on weekdays"]) {
+for (const text of ["hello shipwith, what can you do?", "please write a file", "remember that I like brevity", "remind me about standup on weekdays"]) {
   await api(token, "POST", `/api/bots/${primary.id}/messages`, { text });
   await idle(token, primary.id);
 }
@@ -55,9 +57,9 @@ const browser = await chromium.launch({
 // `scale` < 2 keeps very tall full-page captures under the GPU's 16k texture limit.
 async function shoot(name, url, { width = 1440, height = 900, full = false, theme = "dark", auth = true, before, scale = 2 } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, colorScheme: theme });
-  if (auth) await ctx.addInitScript((t) => localStorage.setItem("drake.token", t), token);
-  // Drake is black by default; light mode is an explicit choice.
-  await ctx.addInitScript((t) => localStorage.setItem("drake.theme", t), theme);
+  if (auth) await ctx.addInitScript((t) => localStorage.setItem("shipwith.token", t), token);
+  // shipwith is black by default; light mode is an explicit choice.
+  await ctx.addInitScript((t) => localStorage.setItem("shipwith.theme", t), theme);
   const page = await ctx.newPage();
   await page.goto(BASE + url, { waitUntil: "networkidle" });
   await page.waitForTimeout(900);

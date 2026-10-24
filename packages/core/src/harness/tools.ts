@@ -2,6 +2,7 @@
 // `tool_search` and appended to the run's tool list (append-only → prompt cache stays warm).
 import type { ToolSchema } from "../llm/openrouter";
 import type { MemoryItem, MemoryScope, Routine, Skill } from "../types";
+import type { ToolContext } from "./execute";
 
 export interface ExecResult {
   stdout: string;
@@ -34,7 +35,19 @@ export interface ToolRuntime {
   sendToBot(handle: string, text: string): Promise<{ ok: boolean; detail: string }>;
   fetch: typeof fetch;
   browser?: (url: string, actions: BrowserAction[]) => Promise<string>;
+  /** Gmail / Drive / Docs on the account's connected Google account. Returns text for the model. */
+  google?: (tool: GoogleToolName, args: Record<string, unknown>) => Promise<string>;
+  /** Put a task on a project's Delegate board. Returns text for the model. */
+  createTask?: (input: { title: string; body: string; project?: string; agent?: string }) => Promise<string>;
+  /** The account's connected Supabase (Management API). */
+  supabase?: (tool: SupabaseToolName, args: Record<string, unknown>, ctx: ToolContext) => Promise<{ ok: boolean; output: string; data?: unknown }>;
 }
+
+export const SUPABASE_TOOLS = ["supabase_query", "supabase_schema", "supabase_dry_run", "supabase_apply_migration"] as const;
+export type SupabaseToolName = (typeof SUPABASE_TOOLS)[number];
+
+export const GOOGLE_TOOLS = ["gmail_search", "gmail_read", "gmail_draft", "gmail_send", "drive_search", "docs_create", "docs_read", "docs_append"] as const;
+export type GoogleToolName = (typeof GOOGLE_TOOLS)[number];
 
 export type BrowserAction =
   | { type: "click"; selector: string }
@@ -290,6 +303,147 @@ export const TOOLS: ToolDef[] = [
     core: false,
     sensitive: (args) => String(args.method ?? "GET").toUpperCase() !== "GET",
     keywords: ["api", "post", "webhook", "rest"],
+  },
+  // ---- Google (needs the account's Google connection) ----
+  {
+    name: "gmail_search",
+    description: "Search the user's Gmail with Gmail search syntax (e.g. 'is:unread newer_than:2d', 'from:alice invoice'). Returns id, date, sender, subject and snippet per message.",
+    parameters: { type: "object", properties: { query: str("Gmail search query"), max_results: { type: "number", description: "Default 10, max 25" } }, required: ["query"] },
+    core: false,
+    sensitive: false,
+    keywords: ["gmail", "email", "inbox", "mail", "unread", "google"],
+  },
+  {
+    name: "gmail_read",
+    description: "Read one Gmail message in full (headers and plain-text body) by the id from gmail_search.",
+    parameters: { type: "object", properties: { id: str("Message id") }, required: ["id"] },
+    core: false,
+    sensitive: false,
+    keywords: ["gmail", "email", "read", "message", "mail"],
+  },
+  {
+    name: "gmail_draft",
+    description: "Create a Gmail draft for the user to review and send themselves. Prefer this over gmail_send unless the user asked you to send.",
+    parameters: {
+      type: "object",
+      properties: { to: str("Recipient address(es), comma-separated"), subject: str("Subject"), body: str("Plain-text body"), cc: str("Cc address(es)"), thread_id: str("Reply in this thread (from gmail_search)") },
+      required: ["to", "subject", "body"],
+    },
+    core: false,
+    sensitive: false,
+    keywords: ["gmail", "email", "draft", "reply", "compose", "write"],
+  },
+  {
+    name: "gmail_send",
+    description: "Send an email from the user's Gmail. Only when the user clearly wants it sent; otherwise use gmail_draft.",
+    parameters: {
+      type: "object",
+      properties: { to: str("Recipient address(es), comma-separated"), subject: str("Subject"), body: str("Plain-text body"), cc: str("Cc address(es)"), thread_id: str("Reply in this thread (from gmail_search)") },
+      required: ["to", "subject", "body"],
+    },
+    core: false,
+    sensitive: true,
+    keywords: ["gmail", "email", "send", "reply", "mail"],
+  },
+  {
+    name: "drive_search",
+    description: "List Google Drive files shipwith can access (files it created or the user opened with shipwith), optionally filtered by name.",
+    parameters: { type: "object", properties: { name: str("Part of the file name (optional)") } },
+    core: false,
+    sensitive: false,
+    keywords: ["drive", "google drive", "files", "documents", "folder"],
+  },
+  {
+    name: "docs_create",
+    description: "Create a Google Doc in the user's Drive with a title and plain-text content. Returns its link.",
+    parameters: { type: "object", properties: { title: str("Document title"), content: str("Initial text") }, required: ["title"] },
+    core: false,
+    sensitive: false,
+    keywords: ["google docs", "docs", "document", "write", "create", "report", "google"],
+  },
+  {
+    name: "docs_read",
+    description: "Read the text of a Google Doc by id or link.",
+    parameters: { type: "object", properties: { document: str("Document id or https://docs.google.com/... link") }, required: ["document"] },
+    core: false,
+    sensitive: false,
+    keywords: ["google docs", "docs", "document", "read", "google"],
+  },
+  {
+    name: "docs_append",
+    description: "Append text to the end of a Google Doc by id or link.",
+    parameters: { type: "object", properties: { document: str("Document id or link"), text: str("Text to append") }, required: ["document", "text"] },
+    core: false,
+    sensitive: true,
+    keywords: ["google docs", "docs", "document", "append", "edit", "update"],
+  },
+  {
+    name: "supabase_schema",
+    description:
+      "Read a Supabase database's schema: tables with columns, types, keys, foreign keys, indexes and row counts. project is a Supabase project name or ref; it defaults to the one linked to your shipwith project. Pass tables to focus on a few.",
+    parameters: {
+      type: "object",
+      properties: {
+        project: str("Supabase project name or ref (optional)"),
+        tables: { type: "array", items: { type: "string" }, description: "Only these tables (optional)" },
+      },
+    },
+    core: false,
+    sensitive: false,
+    keywords: ["supabase", "database", "postgres", "schema", "tables", "columns", "db", "sql"],
+  },
+  {
+    name: "supabase_query",
+    description: "Run a read-only SQL query on a Supabase database and get rows back (max 200). For writes, use supabase_dry_run then supabase_apply_migration.",
+    parameters: { type: "object", properties: { project: str("Supabase project name or ref (optional)"), sql: str("A SELECT query") }, required: ["sql"] },
+    core: false,
+    sensitive: false,
+    keywords: ["supabase", "database", "postgres", "query", "select", "sql", "rows", "db"],
+  },
+  {
+    name: "supabase_dry_run",
+    description:
+      "Check a migration against a Supabase database without changing it: runs the whole script inside a transaction and rolls it back. Reports success or the exact Postgres error. Always dry-run before supabase_apply_migration.",
+    parameters: { type: "object", properties: { project: str("Supabase project name or ref (optional)"), sql: str("The migration SQL") }, required: ["sql"] },
+    core: false,
+    sensitive: false,
+    keywords: ["supabase", "migration", "dry run", "test", "check", "sql", "database", "postgres", "schema change"],
+  },
+  {
+    name: "supabase_apply_migration",
+    description:
+      "Apply a migration to a Supabase database, statement by statement, while the user watches a live card of each table changing. It dry-runs first and stops at the first error. name is a short snake_case migration name. summaries optionally maps table name to a one-line result shown when that table is done (e.g. {\"users\": \"1,284 users, each in their workspace\"}). Tell the user in one sentence what you're applying before calling it.",
+    parameters: {
+      type: "object",
+      properties: {
+        project: str("Supabase project name or ref (optional)"),
+        name: str("snake_case migration name, e.g. add_workspaces"),
+        sql: str("The migration SQL"),
+        summaries: { type: "object", additionalProperties: { type: "string" }, description: "table → one-line summary (optional)" },
+      },
+      required: ["name", "sql"],
+    },
+    core: false,
+    sensitive: true,
+    keywords: ["supabase", "migration", "apply", "migrate", "alter table", "database", "postgres", "sql", "schema change"],
+  },
+  {
+    name: "create_task",
+    description:
+      "Put a task on a project's Delegate board, where the user (or Auto mode) hands it to an agent who does it end to end. Use it to break bigger work into tasks. Write the title as a short imperative; put details and acceptance criteria in body. project defaults to your own project.",
+    parameters: {
+      type: "object",
+      properties: {
+        title: str("Short imperative title, e.g. 'Draft Q3 investor update'"),
+        body: str("Details, links and what done looks like"),
+        project: str("Project name, if not your own project"),
+        agent: str("Handle of an agent in that project to queue it on directly (optional)"),
+      },
+      required: ["title"],
+    },
+    core: false,
+    sensitive: false,
+    keywords: ["task", "board", "delegate", "kanban", "todo", "queue", "assign", "project", "plan"],
   },
 ];
 

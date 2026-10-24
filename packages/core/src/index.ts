@@ -12,3 +12,5 @@ export * from "./harness/execute";
 export * from "./harness/plan";
 export * from "./harness/harness";
 export * from "./harness/inline";
+export * from "./models";
+export * from "./sql";

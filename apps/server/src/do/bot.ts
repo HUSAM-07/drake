@@ -7,6 +7,7 @@ import {
   OpenRouter,
   WAKE_PRIORITY,
   approvalEventName,
+  fallbackCostPerMin,
   id as newId,
   nextCronRun,
   rankMemories,
@@ -14,6 +15,7 @@ import {
   safeJsonParse,
   selectBatch,
   type Approval,
+  type Attachment,
   type BotConfig,
   type BotStatus,
   type BotSummary,
@@ -34,11 +36,15 @@ import {
   type TranscriptEntry,
   type WakeEvent,
   type WakeKind,
-} from "@drake/core";
+} from "@shipwith/core";
 import { deliverProactive, deliverReply, notifyApproval } from "../connectors/delivery";
+import { googleAvailable, googleTool } from "../connectors/google";
+import { noKeyMessage, resolveOpenRouterKey } from "../connectors/openrouter";
 import { makeEngine } from "../engine";
 import type { Env } from "../env";
 import { browse } from "../browser";
+import { findProject, getProject, listProjects } from "../board";
+import { applyMigration, queryFor, resolveSupabase, SupabaseError, supabaseDryRun, supabaseQuery, supabaseSchema, type SupabaseProject } from "../connectors/supabase";
 
 export interface WakeInput {
   kind: WakeKind;
@@ -69,6 +75,8 @@ type TranscriptRow = {
   visible: number;
   wake: string | null;
   created_at: number;
+  attachments: string | null;
+  data: string | null;
 };
 
 type InboxRow = {
@@ -87,11 +95,39 @@ type InboxRow = {
   run_id: string | null;
 };
 
+/** One prompt line per connected account, so the bot knows what it can reach and which tools to load. */
+function describeConnections(env: Env, rows: { kind: string; public: string }[]): string[] {
+  const lines: string[] = [];
+  for (const r of rows) {
+    const pub = safeJsonParse<Record<string, unknown>>(r.public, {});
+    if (r.kind === "google" && googleAvailable(env)) {
+      const services = [pub.gmail && "Gmail", pub.drive && "Drive (files shipwith created or the user opened with it)", pub.docs && "Docs"].filter(Boolean).join(", ");
+      lines.push(`Google (${pub.email ?? "connected"}): ${services}. Tools: gmail_search, gmail_read, gmail_draft, gmail_send, drive_search, docs_create, docs_read, docs_append. Load them with tool_search, e.g. "gmail".`);
+    } else if (r.kind === "telegram") lines.push(`Telegram (@${pub.username ?? "bot"}): the user can talk to you there; send_to_user also reaches linked chats.`);
+    else if (r.kind === "slack") lines.push(`Slack (${pub.team ?? "workspace"}): the user can talk to you there; send_to_user also reaches linked channels.`);
+    else if (r.kind === "supabase") {
+      const projects = (pub.projects as SupabaseProject[] | undefined) ?? [];
+      lines.push(
+        `Supabase (${projects.map((p) => `${p.name} [${p.ref}]`).join(", ") || "no projects"}): Postgres databases. "@Supabase" in a message means this. Tools: supabase_schema, supabase_query, supabase_dry_run, supabase_apply_migration. Load them with tool_search, e.g. "supabase migration". For a schema change: read the schema, dry-run, then apply (the user watches it live).`,
+      );
+    }
+  }
+  return lines;
+}
+
 export class BotAgent extends DurableObject<Env> {
   private sql: SqlStorage;
   private pending: Promise<unknown>[] = [];
   private waiters = new Map<string, (v: { decision: "approved" | "rejected" }) => void>();
-  private accountCache: { skills: { name: string; description: string }[]; team: { handle: string; name: string; role: string }[]; at: number } | null = null;
+  private accountCache: {
+    skills: { name: string; description: string }[];
+    team: { handle: string; name: string; role: string }[];
+    connections: string[];
+    project: { name: string; description: string } | null;
+    at: number;
+  } | null = null;
+  /** The account's OpenRouter key, cached briefly. A missing key is never cached, so connecting one takes effect on the next step. */
+  private llmKey: { key: string; at: number } | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -106,7 +142,7 @@ export class BotAgent extends DurableObject<Env> {
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
         id TEXT NOT NULL UNIQUE, run_id TEXT, thread TEXT NOT NULL, kind TEXT NOT NULL, role TEXT NOT NULL,
         text TEXT NOT NULL, author TEXT, surface TEXT, tool_calls TEXT, tool_call_id TEXT, tool_name TEXT,
-        visible INTEGER NOT NULL, wake TEXT, created_at INTEGER NOT NULL
+        visible INTEGER NOT NULL, wake TEXT, created_at INTEGER NOT NULL, attachments TEXT, data TEXT
       );
       CREATE INDEX IF NOT EXISTS transcript_thread ON transcript(thread, seq);
       CREATE INDEX IF NOT EXISTS transcript_run ON transcript(run_id);
@@ -123,6 +159,10 @@ export class BotAgent extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS routines (id TEXT PRIMARY KEY, data TEXT NOT NULL, enabled INTEGER NOT NULL, next_run_at INTEGER);
       CREATE TABLE IF NOT EXISTS compaction (thread TEXT PRIMARY KEY, summary TEXT NOT NULL, cutoff_seq INTEGER NOT NULL, cutoff_id TEXT NOT NULL);
     `);
+    // Bots created before attachments existed: add the column in place.
+    const cols = this.sql.exec<{ name: string }>(`PRAGMA table_info(transcript)`).toArray();
+    if (!cols.some((c) => c.name === "attachments")) this.sql.exec(`ALTER TABLE transcript ADD COLUMN attachments TEXT`);
+    if (!cols.some((c) => c.name === "data")) this.sql.exec(`ALTER TABLE transcript ADD COLUMN data TEXT`);
   }
 
   // ================================================================ kv / config
@@ -170,7 +210,7 @@ export class BotAgent extends DurableObject<Env> {
     return last?.status === "failed" ? "error" : "idle";
   }
 
-  async summary(): Promise<Pick<BotSummary, "status" | "unread" | "attention" | "lastMessage">> {
+  async summary(): Promise<Pick<BotSummary, "status" | "unread" | "attention" | "lastMessage" | "costPerMin">> {
     const last = this.sql
       .exec<TranscriptRow>(`SELECT * FROM transcript WHERE thread = 'dm' AND visible = 1 ORDER BY seq DESC LIMIT 1`)
       .toArray()[0];
@@ -185,6 +225,7 @@ export class BotAgent extends DurableObject<Env> {
       unread: this.kvGet("unread", 0),
       attention,
       lastMessage: last ? { text: lastText.slice(0, 200), at: last.created_at } : null,
+      costPerMin: this.costPerMin() ?? fallbackCostPerMin(this.config().model ?? this.env.DEFAULT_MODEL),
     };
   }
 
@@ -211,6 +252,8 @@ export class BotAgent extends DurableObject<Env> {
       toolName: r.tool_name,
       visible: !!r.visible,
       wake: r.wake ? JSON.parse(r.wake) : null,
+      attachments: r.attachments ? JSON.parse(r.attachments) : null,
+      ...(r.data ? { data: JSON.parse(r.data) } : {}),
       createdAt: r.created_at,
     };
   }
@@ -219,8 +262,8 @@ export class BotAgent extends DurableObject<Env> {
     const entryId = newId("ent");
     const createdAt = e.createdAt ?? Date.now();
     this.sql.exec(
-      `INSERT INTO transcript (id, run_id, thread, kind, role, text, author, surface, tool_calls, tool_call_id, tool_name, visible, wake, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO transcript (id, run_id, thread, kind, role, text, author, surface, tool_calls, tool_call_id, tool_name, visible, wake, created_at, attachments, data)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       entryId,
       e.runId ?? null,
       e.thread,
@@ -235,6 +278,8 @@ export class BotAgent extends DurableObject<Env> {
       e.visible ? 1 : 0,
       e.wake ? JSON.stringify(e.wake) : null,
       createdAt,
+      e.attachments?.length ? JSON.stringify(e.attachments) : null,
+      e.data === undefined ? null : JSON.stringify(e.data),
     );
     const entry: TranscriptEntry = { ...e, id: entryId, botId: this.config().id, createdAt };
     if (entry.visible && entry.role === "assistant") {
@@ -261,7 +306,7 @@ export class BotAgent extends DurableObject<Env> {
 
   // ================================================================ inbox / router
 
-  async postUserMessage(input: { text: string; surface: Surface; author?: string; replyTo?: ReplyTarget | null; thread?: string; dedupeKey?: string }) {
+  async postUserMessage(input: { text: string; attachments?: Attachment[]; surface: Surface; author?: string; replyTo?: ReplyTarget | null; thread?: string; dedupeKey?: string }) {
     const thread = input.thread ?? "dm";
     const entry = this.appendEntry({
       runId: null,
@@ -273,11 +318,13 @@ export class BotAgent extends DurableObject<Env> {
       surface: input.surface,
       visible: true,
       wake: { kind: "user_message", surface: input.surface, at: Date.now(), author: input.author },
+      attachments: input.attachments?.length ? input.attachments : null,
     });
     this.emitNow({ type: "message", botId: this.config().id, entry });
     const r = await this.wake({
       kind: "user_message",
-      text: input.text,
+      // The inbox text feeds the router and coalescing; mention images so an image-only message isn't empty.
+      text: input.text || `(sent ${input.attachments?.length ?? 0} image${input.attachments?.length === 1 ? "" : "s"})`,
       surface: input.surface,
       author: input.author,
       thread,
@@ -346,6 +393,8 @@ export class BotAgent extends DurableObject<Env> {
 
   /** Start a run for the next batch of pending events if nothing is running. */
   private async kick(): Promise<string | null> {
+    // Resolve the key before the check-and-claim below, which must stay free of awaits.
+    const apiKey = await this.openRouterKey();
     if (this.activeRun()) return null;
     const pending = this.sql.exec<InboxRow>(`SELECT * FROM inbox WHERE status = 'pending' ORDER BY received_at`).toArray().map((r) => this.rowToEvent(r));
     const batch = selectBatch(pending);
@@ -373,6 +422,12 @@ export class BotAgent extends DurableObject<Env> {
     for (const e of batch) this.sql.exec(`UPDATE inbox SET status = 'running', run_id = ? WHERE id = ?`, run.id, e.id);
     this.emitNow({ type: "run.status", botId: run.botId, run });
     this.emitNow({ type: "bot.updated", bot: { id: run.botId, status: "working" } });
+    if (!apiKey) {
+      // No model access: a durable run could only fail (after the engine's retries), so finish
+      // straight away through the harness, which posts the note and delivers it to the reply surface.
+      this.ctx.waitUntil(this.step(run.id, "finish-error", { kind: "finish", status: "failed", error: noKeyMessage(this.env) }).catch((err) => console.error("no-key finish failed", err)));
+      return run.id;
+    }
     try {
       if (engine.name === "inline") this.ctx.waitUntil(this.runInline(run.id));
       else await engine.start({ runId: run.id, botId: run.botId, accountId: this.config().accountId });
@@ -450,6 +505,7 @@ export class BotAgent extends DurableObject<Env> {
     this.saveRunSync(run);
     this.sql.exec(`UPDATE inbox SET status = 'consumed' WHERE run_id = ?`, runId);
     this.emitNow({ type: "run.status", botId: run.botId, run });
+    this.track(this.reportTasks(run));
     this.scheduleAlarm(Date.now() + 100);
     return run;
   }
@@ -462,7 +518,7 @@ export class BotAgent extends DurableObject<Env> {
     if (memo) return JSON.parse(memo.output) as StepOutput;
     await this.loadAccountContext();
     const run = this.getRunSync(runId);
-    const harness = this.harness(run);
+    const harness = this.harness(run, await this.openRouterKey());
     let out: StepOutput;
     try {
       out = await harness.step(runId, input);
@@ -471,6 +527,7 @@ export class BotAgent extends DurableObject<Env> {
     }
     this.sql.exec(`INSERT OR REPLACE INTO run_steps (run_id, name, output) VALUES (?, ?, ?)`, runId, name, JSON.stringify(out));
     if (input.kind === "finish") {
+      this.track(this.reportTasks(this.getRunSync(runId)));
       this.emitNow({ type: "bot.updated", bot: { id: run.botId, ...(await this.summary()) } });
       this.scheduleAlarm(Date.now() + 50); // start the next batch, if any
       await this.flush();
@@ -478,10 +535,17 @@ export class BotAgent extends DurableObject<Env> {
     return out;
   }
 
-  private harness(run: RunRecord): Harness {
-    if (!this.env.OPENROUTER_API_KEY) {
-      // Fail loudly and honestly instead of faking a response.
-      const err = new Error("OPENROUTER_API_KEY is not configured on the server.");
+  private async openRouterKey(): Promise<string | null> {
+    if (this.llmKey && Date.now() - this.llmKey.at < 30_000) return this.llmKey.key;
+    const key = await resolveOpenRouterKey(this.env, this.config().accountId);
+    this.llmKey = key ? { key, at: Date.now() } : null;
+    return key;
+  }
+
+  private harness(run: RunRecord, apiKey: string | null): Harness {
+    if (!apiKey) {
+      // Fail loudly and honestly instead of faking a response. The harness posts this to the chat and the reply surface.
+      const err = new Error(noKeyMessage(this.env));
       return new Harness({
         llm: { chat: async () => Promise.reject(err) },
         models: this.models(),
@@ -491,7 +555,7 @@ export class BotAgent extends DurableObject<Env> {
       });
     }
     return new Harness({
-      llm: new OpenRouter({ apiKey: this.env.OPENROUTER_API_KEY, baseUrl: this.env.OPENROUTER_BASE_URL, appUrl: this.env.PUBLIC_URL, appName: "Drake" }),
+      llm: new OpenRouter({ apiKey, baseUrl: this.env.OPENROUTER_BASE_URL, appUrl: this.env.PUBLIC_URL, appName: "shipwith" }),
       models: this.models(),
       store: this.store(),
       runtime: this.runtime(run),
@@ -503,14 +567,35 @@ export class BotAgent extends DurableObject<Env> {
     return { main: this.env.DEFAULT_MODEL, fast: this.env.FAST_MODEL, review: this.env.REVIEW_MODEL };
   }
 
+  /** Called when the account's connections change, so the next turn sees them immediately. */
+  async refreshAccountContext(): Promise<void> {
+    this.accountCache = null;
+  }
+
   private async loadAccountContext(): Promise<void> {
     if (this.accountCache && Date.now() - this.accountCache.at < 30_000) return;
     const cfg = this.config();
-    const [skills, team] = await Promise.all([
+    const [skills, team, connectors, project] = await Promise.all([
       this.env.DB.prepare(`SELECT name, description FROM skills WHERE account_id = ? ORDER BY name`).bind(cfg.accountId).all<{ name: string; description: string }>(),
       this.env.DB.prepare(`SELECT handle, name, role FROM bots WHERE account_id = ? AND id != ? ORDER BY created_at`).bind(cfg.accountId, cfg.id).all<{ handle: string; name: string; role: string }>(),
+      this.env.DB.prepare(`SELECT kind, public FROM connectors WHERE account_id = ? AND kind IN ('google', 'telegram', 'slack', 'supabase') ORDER BY kind`).bind(cfg.accountId).all<{ kind: string; public: string }>(),
+      this.env.DB.prepare(`SELECT p.name, p.description, p.supabase_ref FROM projects p JOIN bots b ON b.project_id = p.id WHERE b.id = ? AND p.archived_at IS NULL`)
+        .bind(cfg.id)
+        .first<{ name: string; description: string; supabase_ref: string | null }>(),
     ]);
-    this.accountCache = { skills: skills.results ?? [], team: team.results ?? [], at: Date.now() };
+    this.accountCache = {
+      skills: skills.results ?? [],
+      team: team.results ?? [],
+      connections: describeConnections(this.env, connectors.results ?? []),
+      project: project
+        ? {
+            name: project.name,
+            // The linked database rides along with the description so the prompt names it.
+            description: [project.description, project.supabase_ref ? `Its database is the Supabase project with ref ${project.supabase_ref}; supabase_* tools use it by default.` : ""].filter(Boolean).join("\n"),
+          }
+        : null,
+      at: Date.now(),
+    };
   }
 
   private store(): HarnessStore {
@@ -556,6 +641,8 @@ export class BotAgent extends DurableObject<Env> {
       coreMemory: () => self.memoriesSync("core"),
       skillsIndex: () => self.accountCache?.skills ?? [],
       team: () => self.accountCache?.team ?? [],
+      connections: () => self.accountCache?.connections ?? [],
+      project: () => self.accountCache?.project ?? null,
       runEvents: (runId) =>
         self.sql
           .exec<InboxRow>(`SELECT * FROM inbox WHERE run_id = ? ORDER BY received_at`, runId)
@@ -611,6 +698,46 @@ export class BotAgent extends DurableObject<Env> {
         return rankMemories([...local, ...sharedItems], query, limit);
       },
       memoryWrite: (scope, content, tags) => self.addMemory(scope, content, tags),
+      google: googleAvailable(self.env) ? (tool, args) => googleTool(self.env, cfg.accountId, tool, args) : undefined,
+      async createTask(i) {
+        const me = await self.env.DB.prepare(`SELECT project_id FROM bots WHERE id = ?`).bind(cfg.id).first<{ project_id: string | null }>();
+        const project = i.project ? await findProject(self.env, cfg.accountId, i.project) : me?.project_id ? await getProject(self.env, cfg.accountId, me.project_id) : null;
+        if (!project) {
+          const all = await listProjects(self.env, cfg.accountId);
+          if (!all.length) return "There are no projects yet. Ask the user to create one first (sidebar → New project).";
+          return `${i.project ? `No project called "${i.project}".` : "You aren't in a project, so pass one."} Projects: ${all.map((p) => p.name).join(", ")}.`;
+        }
+        let botId: string | undefined;
+        if (i.agent) {
+          const a = await self.env.DB.prepare(`SELECT id FROM bots WHERE account_id = ? AND handle = ? AND project_id = ?`).bind(cfg.accountId, i.agent, project.id).first<{ id: string }>();
+          if (!a) return `There's no agent @${i.agent} in ${project.name}.`;
+          botId = a.id;
+        }
+        const t = await self.hub().createTask({ accountId: cfg.accountId, projectId: project.id, title: i.title, body: i.body, createdBy: `@${cfg.handle}`, botId });
+        const where = botId ? `queued it on @${i.agent}` : project.auto_assign ? "Auto mode will hand it to the first free agent" : "it's waiting in Unassigned";
+        return `Added "${t.title}" to the ${project.name} board; ${where}. Task id ${t.id}.`;
+      },
+      async supabase(tool, args, ctx) {
+        const found = await resolveSupabase(self.env, cfg.accountId, cfg.id, args.project ? String(args.project) : undefined);
+        if ("error" in found) return { ok: false, output: found.error };
+        const q = queryFor(self.env, found.token, found.project.ref);
+        try {
+          if (tool === "supabase_schema") return await supabaseSchema(q, found.project, Array.isArray(args.tables) ? args.tables.map(String) : undefined);
+          if (tool === "supabase_query") return await supabaseQuery(q, found.project, String(args.sql ?? ""));
+          if (tool === "supabase_dry_run") return await supabaseDryRun(q, found.project, String(args.sql ?? ""));
+          const key = `mig:${ctx.callId}`;
+          return await applyMigration(
+            { q, ctx, load: () => self.kvGet(key, null), save: (s) => self.kvSet(key, s) },
+            found.project,
+            String(args.name ?? "migration").replace(/[^\w-]+/g, "_").slice(0, 60),
+            String(args.sql ?? ""),
+            (args.summaries && typeof args.summaries === "object" ? args.summaries : {}) as Record<string, string>,
+          );
+        } catch (err) {
+          if (err instanceof SupabaseError) return { ok: false, output: `Supabase: ${err.message}` };
+          throw err;
+        }
+      },
       createRoutine: (i) => self.addRoutine(i),
       listRoutines: () => self.routines(),
       deleteRoutine: (rid) => self.deleteRoutine(rid),
@@ -858,6 +985,36 @@ export class BotAgent extends DurableObject<Env> {
     await this.kick().catch((e) => console.error("kick", e));
     this.scheduleAlarm();
     await this.flush();
+  }
+
+  // ================================================================ Delegate board
+
+  /** Tell the hub how the board tasks this run handled ended, so the agent can start its next one. */
+  private async reportTasks(run: RunRecord): Promise<void> {
+    const tasks = this.sql.exec<InboxRow>(`SELECT * FROM inbox WHERE run_id = ? AND kind = 'task'`, run.id).toArray();
+    if (!tasks.length) return;
+    const status = run.status === "completed" ? "done" : run.status === "cancelled" ? "cancelled" : "failed";
+    const last = this.sql
+      .exec<TranscriptRow>(`SELECT * FROM transcript WHERE run_id = ? AND kind = 'assistant' AND visible = 1 AND text != '' ORDER BY seq DESC LIMIT 1`, run.id)
+      .toArray()[0];
+    const summary = status === "failed" ? (run.error ?? "The run failed.") : (last?.text ?? null);
+    for (const t of tasks) {
+      const taskId = safeJsonParse<{ taskId?: string }>(t.meta ?? "{}", {}).taskId;
+      if (taskId) await this.hub().taskFinished(this.config().accountId, taskId, { status, cost: run.usage.cost / tasks.length, runId: run.id, summary });
+    }
+  }
+
+  /** Measured $/min of run time over the last 20 finished runs; null until there's enough history. */
+  private costPerMin(): number | null {
+    const runs = this.sql
+      .exec<{ data: string }>(`SELECT data FROM runs WHERE status IN ('completed','failed') ORDER BY started_at DESC LIMIT 20`)
+      .toArray()
+      .map((r) => JSON.parse(r.data) as RunRecord)
+      .filter((r) => r.endedAt && r.usage.cost > 0);
+    const minutes = runs.reduce((m, r) => m + (r.endedAt! - r.startedAt) / 60_000, 0);
+    const cost = runs.reduce((c, r) => c + r.usage.cost, 0);
+    // A few seconds of history makes a wild rate; wait for at least three runs and two minutes.
+    return runs.length >= 3 && minutes >= 2 ? Math.round((cost / minutes) * 1000) / 1000 : null;
   }
 
   // ================================================================ realtime

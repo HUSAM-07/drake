@@ -1,4 +1,4 @@
--- Drake D1 schema: global, relational data. Per-bot state lives in BotAgent Durable Objects.
+-- shipwith D1 schema: global, relational data. Per-bot state lives in BotAgent Durable Objects.
 
 CREATE TABLE IF NOT EXISTS accounts (
   id TEXT PRIMARY KEY,

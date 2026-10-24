@@ -1,4 +1,4 @@
-// Shared domain types for Drake. Runtime-agnostic: used by the Cloudflare server,
+// Shared domain types for shipwith. Runtime-agnostic: used by the Cloudflare server,
 // the Temporal worker, the web app and the CLI.
 
 export type Surface = "web" | "cli" | "telegram" | "slack" | "api" | "system";
@@ -9,7 +9,9 @@ export type WakeKind =
   | "bot_message"
   | "webhook"
   | "routine"
-  | "heartbeat";
+  | "heartbeat"
+  /** A task from a project's Delegate board. */
+  | "task";
 
 export interface WakeEvent {
   id: string;
@@ -62,10 +64,20 @@ export interface ToolCall {
   function: { name: string; arguments: string };
 }
 
-export interface ContentPart {
-  type: "text";
-  text: string;
-  cache_control?: { type: "ephemeral" };
+export type ContentPart =
+  | { type: "text"; text: string; cache_control?: { type: "ephemeral" } }
+  | { type: "image_url"; image_url: { url: string }; cache_control?: { type: "ephemeral" } };
+
+/** A file a person attached to a message. `url` is a signed link the model provider and the bot's computer can fetch. */
+export interface Attachment {
+  id: string;
+  kind: "image";
+  name: string;
+  mime: string;
+  size: number;
+  url: string;
+  width?: number;
+  height?: number;
 }
 
 /** OpenAI-compatible chat message as sent to OpenRouter. */
@@ -104,6 +116,10 @@ export interface TranscriptEntry {
   visible: boolean;
   /** For user entries: wake metadata used to build the <wake> envelope. */
   wake?: { kind: WakeKind; surface: Surface; at: number; author?: string } | null;
+  /** Images (and later other files) attached to a user message. */
+  attachments?: Attachment[] | null;
+  /** Structured result a tool returned for the UI (e.g. a migration card's final state). */
+  data?: unknown;
   createdAt: number;
 }
 
@@ -215,4 +231,45 @@ export function addUsage(a: Usage, b: Partial<Usage>): Usage {
     cachedTokens: a.cachedTokens + (b.cachedTokens ?? 0),
     cost: a.cost + (b.cost ?? 0),
   };
+}
+
+// ---------------------------------------------------------------- projects + Delegate board
+
+export interface Project {
+  id: string;
+  name: string;
+  slug: string;
+  emoji: string;
+  color: string;
+  description: string;
+  defaultModel: string | null;
+  autoAssign: boolean;
+  supabaseRef: string | null;
+  position: number;
+  createdAt: number;
+}
+
+export type TaskStatus = "unassigned" | "queued" | "running" | "done" | "failed" | "cancelled";
+
+/** A unit of delegated work on a project's board. */
+export interface Task {
+  id: string;
+  projectId: string;
+  title: string;
+  body: string;
+  /** Services the task touches (github, slack, notion, …), for the card's icons. */
+  services: string[];
+  estimateMin: number;
+  /** True while the cheap model is still estimating. */
+  estimating: boolean;
+  status: TaskStatus;
+  botId: string | null;
+  position: number;
+  runId: string | null;
+  cost: number | null;
+  summary: string | null;
+  createdBy: string;
+  createdAt: number;
+  startedAt: number | null;
+  finishedAt: number | null;
 }

@@ -3,7 +3,7 @@ import { motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { getToken } from "../lib/api";
-import { DRAKE_MEME, DrakePosting } from "../components/AsciiDrake";
+import { ShipHero } from "../components/AsciiArt";
 import { useTheme } from "../components/Sidebar";
 import { Avatar, GithubIcon, LiquidButton, Logo, SlackIcon } from "../components/ui";
 
@@ -39,7 +39,7 @@ function Eyebrow({ children, className = "" }: { children: ReactNode; className?
 
 function InstallPill() {
   const [copied, setCopied] = useState(false);
-  const cmd = "npm i -g drake-cli";
+  const cmd = "npm i -g shipwith";
   return (
     <motion.button
       whileTap={{ scale: 0.96 }}
@@ -83,8 +83,8 @@ function ProductShot() {
     <div className="glass overflow-hidden rounded-[var(--radius-2xl)] p-2 text-left">
       <div className="relative grid grid-cols-[220px_1fr] gap-2 max-sm:grid-cols-1">
         <div className="glass space-y-0.5 rounded-[26px] p-2.5 max-sm:hidden">
-          <div className="relative mb-2 flex items-center gap-2 px-1 pt-1 text-[14px] font-semibold tracking-tight"><Logo size={22} /> Drake</div>
-          {row("🐉", "Primary", "Briefing sent", "", true)}
+          <div className="relative mb-2 flex items-center gap-2 px-1 pt-1 text-[14px] font-semibold tracking-tight"><Logo size={22} /> shipwith</div>
+          {row("⛵", "Primary", "Briefing sent", "", true)}
           {row("🦉", "Researcher", "Using web_fetch…", "working")}
           {row("🦖", "Engineer", "Waiting for you", "waiting")}
           {row("🐝", "Inbox Triage", "Nothing urgent", "")}
@@ -92,7 +92,7 @@ function ProductShot() {
         <div className="relative flex min-h-[400px] flex-col rounded-[26px] bg-bg/60">
           <div className="flex items-center gap-2 p-3">
             <span className="glass flex items-center gap-2 rounded-full py-1 pr-3 pl-1">
-              <Avatar emoji="🐉" size={24} />
+              <Avatar emoji="⛵" size={24} />
               <span className="relative text-[12.5px] font-medium">Primary</span>
             </span>
           </div>
@@ -104,7 +104,7 @@ function ProductShot() {
               </span>
             </div>
             <div className="flex gap-2.5">
-              <Avatar emoji="🐉" size={24} />
+              <Avatar emoji="⛵" size={24} />
               <div className="min-w-0">
                 <div className="mb-1 flex items-center gap-1.5 text-[11px]"><b className="font-medium">Primary</b><span className="rounded-full px-1.5 font-mono text-[9.5px] tracking-wide text-muted uppercase shadow-[inset_0_0_0_1px_var(--line-2)]">Sent to you</span></div>
                 <div className="bubble-them px-3 py-2 text-[12.5px] leading-snug">Good morning. Your 10:00 moved to 10:30, last night's deploy is green, and the Q3 doc has 4 comments waiting on you.</div>
@@ -194,7 +194,7 @@ export function Landing() {
         <nav className="mx-auto flex h-16 max-w-[1200px] items-center gap-6 px-5 sm:px-6">
           <Link to="/" className="flex items-center gap-2.5">
             <Logo size={26} />
-            <span className="text-[17px] font-semibold tracking-[-0.04em]">Drake</span>
+            <span className="text-[17px] font-semibold tracking-[-0.04em]">shipwith</span>
             <span className="hidden rounded-full px-2 py-0.5 font-mono text-[11px] text-muted shadow-[inset_0_0_0_1px_var(--line-2)] sm:inline">26</span>
           </Link>
           <div className="hidden items-center gap-1 text-[14px] text-muted md:flex">
@@ -204,7 +204,7 @@ export function Landing() {
           </div>
           <div className="ml-auto flex items-center gap-2">
             {authed ? (
-              <LiquidButton to="/app" className="btn-primary h-9 px-4">Open Drake</LiquidButton>
+              <LiquidButton to="/app" className="btn-primary h-9 px-4">Open shipwith</LiquidButton>
             ) : (
               <>
                 <Link to="/login" className="btn btn-secondary h-9 px-4 max-sm:hidden">Log In</Link>
@@ -228,7 +228,7 @@ export function Landing() {
                     <span className="absolute inset-0 animate-ping rounded-full bg-[var(--text)] opacity-50" />
                     <span className="relative h-2 w-2 rounded-full bg-[var(--text)]" />
                   </span>
-                  drake --status <span className="text-text">always on</span>
+                  shipwith --status <span className="text-text">always on</span>
                 </span>
               </motion.div>
               <motion.h1
@@ -237,7 +237,7 @@ export function Landing() {
                 transition={{ ...spring, delay: 0.05 }}
                 className="mt-8 text-[50px] leading-[0.96] font-semibold tracking-[-0.06em] sm:text-[70px] xl:text-[80px]"
               >
-                Meet Drake,
+                Meet shipwith,
                 <br />
                 the <span className="font-pixel text-[0.8em] font-normal tracking-[-0.02em]">always&#8209;on</span>
                 <br />
@@ -251,20 +251,20 @@ export function Landing() {
               </motion.p>
               <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.2 }} className="mt-10 flex flex-wrap items-center gap-3">
                 <LiquidButton to={cta} shimmer className="btn-primary h-12 px-6 text-[15px]">
-                  Wake Drake up <ArrowRight size={17} strokeWidth={2.2} />
+                  Start shipping <ArrowRight size={17} strokeWidth={2.2} />
                 </LiquidButton>
                 <InstallPill />
               </motion.div>
             </div>
 
             <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ ...spring, delay: 0.1 }} className="relative flex min-w-0 flex-col justify-center gap-4 px-6 pb-14 sm:px-12 lg:py-20 lg:pl-10">
-              <DrakePosting nah={DRAKE_MEME.nah} yeah={DRAKE_MEME.yeah} />
+              <ShipHero />
               <div className="flex min-w-0 items-center gap-2 overflow-hidden font-mono text-[12px] whitespace-nowrap text-muted sm:text-[13px]">
-                <span className="text-text">drake@cloud</span>
+                <span className="text-text">shipwith@cloud</span>
                 <span className="hidden sm:inline">~ %</span>
                 <span className="text-text-2">uptime</span>
                 <span>→</span>
-                <span className="min-w-0 truncate">24/7 · 0 naps · started from the bottom</span>
+                <span className="min-w-0 truncate">24/7 · 0 naps · ships while you sleep</span>
                 <span className="cursor-blink inline-block h-[1.1em] w-[0.55em] shrink-0 bg-[var(--text)]" />
               </div>
             </motion.div>
@@ -381,7 +381,7 @@ export function Landing() {
             </Cell>
             <Cell eyebrow="Teams" icon={<Users size={15} />} title="Teams of bots" body="Named bots with jobs. They message each other, share skills, and work together in group rooms.">
               <div className="flex -space-x-2.5">
-                {["🐉", "🦉", "🦖", "🐝", "🦊"].map((e) => (
+                {["⛵", "🦉", "🦖", "🐝", "🦊"].map((e) => (
                   <span key={e} className="rounded-full ring-4 ring-[var(--bg)]"><Avatar emoji={e} size={44} /></span>
                 ))}
               </div>
@@ -397,7 +397,7 @@ export function Landing() {
           <div className="cells grid-cols-1 border-t border-line sm:grid-cols-2 lg:grid-cols-4">
             {[
               { icon: <Globe size={20} />, name: "Web", body: "The full app: bots, groups, approvals, memory, routines, and the computer's files." },
-              { icon: <Terminal size={20} />, name: "Terminal", body: "drake: an interactive TUI, plus scriptable send, approve and routine commands." },
+              { icon: <Terminal size={20} />, name: "Terminal", body: "shipwith: an interactive TUI, plus scriptable send, approve and routine commands." },
               { icon: <Send size={19} />, name: "Telegram", body: "Your own Telegram bot. Switch bots with /use, and approve actions with buttons." },
               { icon: <SlackIcon size={19} />, name: "Slack", body: "Team bots in channels and DMs. Bind a bot to a channel, approve in the thread." },
             ].map((s, i) => (
@@ -420,7 +420,7 @@ export function Landing() {
                   "One Durable Object per bot holds its transcript, inbox, runs, memory and routines",
                   "Runs execute on Cloudflare Workflows or Temporal",
                   "Per-account computer on Cloudflare Containers, snapshotted to sleep",
-                  "Inference through OpenRouter: pick any model per bot",
+                  "Bring your own OpenRouter key: pick any model per bot, pay providers directly",
                   "D1 for accounts, skills and connectors · R2 for files",
                 ].map((t) => (
                   <li key={t} className="flex gap-3 border-t border-line py-3.5 text-[15px] text-text-2 first:border-t-0">
@@ -505,13 +505,13 @@ export function Landing() {
         <footer className="relative">
           <div className="grid gap-10 px-6 py-14 sm:grid-cols-2 sm:px-12 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
             <div>
-              <div className="flex items-center gap-2.5"><Logo size={24} /><span className="text-[16px] font-semibold tracking-[-0.04em]">Drake</span></div>
+              <div className="flex items-center gap-2.5"><Logo size={24} /><span className="text-[16px] font-semibold tracking-[-0.04em]">shipwith</span></div>
               <p className="mt-4 max-w-[30ch] text-[14px] text-muted">The always-on agent. It works while you don't.</p>
             </div>
             {[
               ["Product", [["#schedule", "Schedule"], ["#how", "How it works"], ["#features", "Features"], ["#architecture", "Architecture"]]],
               ["Surfaces", [["/app", "Web app"], ["#surfaces", "Terminal"], ["#surfaces", "Telegram"], ["#surfaces", "Slack"]]],
-              ["Resources", [["https://github.com/husam-07/drake", "Source"], ["/login", "Log in"], ["/signup", "Sign up"]]],
+              ["Resources", [["https://github.com/husam-07/drake", "Source"], ["/login", "Log in"], ["/signup", "Sign up"], ["/privacy", "Privacy"], ["/terms", "Terms"]]],
             ].map(([head, links]) => (
               <div key={head as string}>
                 <Eyebrow>{head as string}</Eyebrow>
@@ -533,8 +533,7 @@ export function Landing() {
             <span className="inline-flex items-center gap-2 text-text-2">
               <span className="h-2 w-2 rounded-full bg-[var(--text)] shadow-[0_0_8px_var(--text)]" /> All bots always on
             </span>
-            <span>© 2026 Drake</span>
-            <span className="text-[12px] text-faint">ASCII hero is an affectionate caricature; Drake (the agent) isn't affiliated with Drake (the artist).</span>
+            <span>© 2026 shipwith</span>
             <button onClick={toggleTheme} className="btn btn-secondary btn-icon ml-auto h-8 w-8" aria-label="Toggle appearance" title="Toggle appearance">
               {dark ? <Sun size={14} /> : <Moon size={14} />}
             </button>

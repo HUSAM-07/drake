@@ -1,7 +1,7 @@
 import { Copy, Pin, Play, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { describeCron, isValidCron, type BotSummary, type MemoryItem, type Routine, type RunRecord } from "@drake/core";
+import { describeCron, isValidCron, type BotSummary, type MemoryItem, type Routine, type RunRecord } from "@shipwith/core";
 import { api } from "../lib/api";
 import { actions, toast, useStore } from "../lib/store";
 import { Avatar, Field, Segmented, timeAgo, Toggle } from "./ui";
@@ -34,19 +34,20 @@ export function BotPanel({ bot, onClose }: { bot: BotSummary; onClose: () => voi
 }
 
 function About({ bot }: { bot: BotSummary }) {
-  const [form, setForm] = useState({ name: bot.name, emoji: bot.emoji, role: bot.role, model: bot.model ?? "", timezone: bot.timezone, section: bot.section ?? "", heartbeat: bot.heartbeatMinutes ? String(bot.heartbeatMinutes) : "" });
+  const projects = useStore((s) => s.projects);
+  const [form, setForm] = useState({ name: bot.name, emoji: bot.emoji, role: bot.role, model: bot.model ?? "", timezone: bot.timezone, projectId: bot.projectId ?? "", heartbeat: bot.heartbeatMinutes ? String(bot.heartbeatMinutes) : "" });
   const [webhook, setWebhook] = useState("");
   const [saving, setSaving] = useState(false);
   const navigate = useNavigate();
   useEffect(() => {
-    setForm({ name: bot.name, emoji: bot.emoji, role: bot.role, model: bot.model ?? "", timezone: bot.timezone, section: bot.section ?? "", heartbeat: bot.heartbeatMinutes ? String(bot.heartbeatMinutes) : "" });
+    setForm({ name: bot.name, emoji: bot.emoji, role: bot.role, model: bot.model ?? "", timezone: bot.timezone, projectId: bot.projectId ?? "", heartbeat: bot.heartbeatMinutes ? String(bot.heartbeatMinutes) : "" });
     api.bot(bot.id).then((b) => setWebhook(b.webhookUrl)).catch(() => {});
   }, [bot.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async () => {
     setSaving(true);
     try {
-      const b = await api.updateBot(bot.id, { name: form.name, emoji: form.emoji, role: form.role, model: form.model || null, timezone: form.timezone, section: form.section || null, heartbeatMinutes: form.heartbeat ? Number(form.heartbeat) : null } as any);
+      const b = await api.updateBot(bot.id, { name: form.name, emoji: form.emoji, role: form.role, model: form.model || null, timezone: form.timezone, projectId: form.projectId || null, heartbeatMinutes: form.heartbeat ? Number(form.heartbeat) : null } as any);
       actions.upsertBot(b);
       toast("Saved", "ok");
     } catch (err) {
@@ -80,8 +81,15 @@ function About({ bot }: { bot: BotSummary }) {
         <Field label="Timezone">
           <input className="input" value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })} />
         </Field>
-        <Field label="Sidebar section">
-          <input className="input" placeholder="e.g. Work" value={form.section} onChange={(e) => setForm({ ...form, section: e.target.value })} />
+        <Field label="Project">
+          <select className="input" value={form.projectId} onChange={(e) => setForm({ ...form, projectId: e.target.value })}>
+            <option value="">None</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.emoji} {p.name}
+              </option>
+            ))}
+          </select>
         </Field>
       </div>
       <Field label="Model (OpenRouter id)" hint="Leave empty for the server default.">

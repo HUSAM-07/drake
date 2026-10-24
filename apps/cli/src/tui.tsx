@@ -3,12 +3,12 @@ import { Box, render, Text, useApp, useInput, useStdout } from "ink";
 import Spinner from "ink-spinner";
 import TextInput from "ink-text-input";
 import { useEffect, useMemo, useState } from "react";
-import type { Approval, BotSummary, ServerEvent, ToolCall, TranscriptEntry } from "@drake/core";
+import type { Approval, BotSummary, ServerEvent, ToolCall, TranscriptEntry } from "@shipwith/core";
 import type { Client } from "./client";
 
 type Line = { key: string; node: React.ReactNode; text: string };
 
-const ORANGE = "#ff9500"; // Apple systemOrange (Drake brand)
+const ORANGE = "#ff9500"; // Apple systemOrange (brand accent)
 
 function args(c: ToolCall): Record<string, any> {
   try {
@@ -255,7 +255,7 @@ function App({ client, initialBot }: { client: Client; initialBot?: string }) {
     <Box flexDirection="column" width={size.cols} height={size.rows}>
       <Box justifyContent="space-between" paddingX={1}>
         <Text>
-          <Text color={ORANGE} bold>◆ drake</Text> <Text dimColor>{client.cfg.server.replace(/^https?:\/\//, "")}</Text>
+          <Text color={ORANGE} bold>◆ shipwith</Text> <Text dimColor>{client.cfg.server.replace(/^https?:\/\//, "")}</Text>
         </Text>
         <Text color={connected ? "green" : "gray"}>{connected ? "● live" : "○ connecting"}</Text>
       </Box>

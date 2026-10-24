@@ -4,14 +4,65 @@
 // API spend. It is never used in production; point OPENROUTER_BASE_URL at
 // https://openrouter.ai/api/v1 for real inference.
 //
-// It also fakes the Telegram Bot API and Slack Web API (under /telegram and /slack) and
-// records every outbound connector call so the e2e test can assert on deliveries.
+// It also fakes the Telegram Bot API and Slack Web API (under /telegram and /slack), Google
+// (connector APIs and OpenID Connect sign-in, under /google) and Sign in with Apple (under
+// /apple), and records every outbound connector call so the e2e test can assert on deliveries.
+import crypto from "node:crypto";
 import http from "node:http";
+import { handleSupabase } from "./fake-supabase.mjs";
+
+// The migration from the database-migration design video, against fake-supabase.mjs's seed data.
+export const VIDEO_MIGRATION = `create table workspaces (id uuid primary key default gen_random_uuid(), name text not null unique, created_at timestamptz not null default now());
+insert into workspaces (name) select distinct org from users order by org;
+alter table users add column workspace_id uuid references workspaces(id);
+update users set workspace_id = w.id from workspaces w where w.name = users.org;
+alter table projects rename column owner to created_by;
+alter table projects add column workspace_id uuid references workspaces(id);
+update projects set workspace_id = u.workspace_id from users u where u.id = projects.created_by;
+alter table messages add column workspace_id uuid references workspaces(id);
+update messages set workspace_id = p.workspace_id from projects p where p.id = messages.project_id;
+create index concurrently messages_workspace_id_idx on messages (workspace_id);`;
+const BROKEN_MIGRATION = "alter table users add column plan text; update accounts set plan = 'free';";
 
 const port = Number(process.env.PORT ?? 8790);
 const outbox = [];
+/** System prompt of the latest main-model call (not the gate/review/summary helpers), for prompt assertions. */
+let lastBotSystem = "";
 
-const text = (m) => (typeof m?.content === "string" ? m.content : Array.isArray(m?.content) ? m.content.map((p) => p.text).join("") : "");
+// ---------------------------------------------------------------- fake OpenID Connect providers
+// One RSA key signs every id_token (published at /google/certs and /apple/auth/keys); a second,
+// unpublished key with the same kid signs forged ones. The authorize endpoints take test_* query
+// params to pick the user, since there's no consent screen to click through.
+const idKey = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+const forgeKey = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+const jwks = { keys: [{ ...idKey.publicKey.export({ format: "jwk" }), kid: "fake-key-1", alg: "RS256", use: "sig" }] };
+const b64j = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+function signJwt(claims, key = idKey.privateKey) {
+  const head = `${b64j({ alg: "RS256", kid: "fake-key-1", typ: "JWT" })}.${b64j(claims)}`;
+  return `${head}.${crypto.sign("sha256", Buffer.from(head), key).toString("base64url")}`;
+}
+/** code -> what the token endpoint should put in the id_token */
+const oidcCodes = new Map();
+const appleSeen = new Set();
+const APPLE_TEAM = "TESTTEAM01";
+const APPLE_KEY = "TESTKEY001";
+
+/** Apple's client_secret: an ES256 JWT from the team's .p8 key. Signature checked when the fixture knows the key. */
+function checkAppleSecret(secret, clientId) {
+  const [h, p, sig] = (secret ?? "").split(".");
+  if (!h || !p || !sig) return "malformed client_secret";
+  const head = JSON.parse(Buffer.from(h, "base64url"));
+  const c = JSON.parse(Buffer.from(p, "base64url"));
+  if (head.alg !== "ES256" || head.kid !== APPLE_KEY) return `bad header ${JSON.stringify(head)}`;
+  if (c.iss !== APPLE_TEAM || c.sub !== clientId || c.aud !== "https://appleid.apple.com" || !(c.exp > Date.now() / 1000)) return `bad claims ${JSON.stringify(c)}`;
+  if (process.env.APPLE_PRIVATE_KEY) {
+    const pub = crypto.createPublicKey(crypto.createPrivateKey(process.env.APPLE_PRIVATE_KEY.replace(/\\n/g, "\n")));
+    if (!crypto.verify("sha256", Buffer.from(`${h}.${p}`), { key: pub, dsaEncoding: "ieee-p1363" }, Buffer.from(sig, "base64url"))) return "bad signature";
+  }
+  return null;
+}
+
+const text = (m) => (typeof m?.content === "string" ? m.content : Array.isArray(m?.content) ? m.content.map((p) => p.text ?? "").join("") : "");
 let n = 0;
 const call = (name, args) => ({ id: `call_${++n}`, type: "function", function: { name, arguments: JSON.stringify(args) } });
 
@@ -27,27 +78,71 @@ function reply(body) {
   if (sys.startsWith("You are Auto Review")) return { content: JSON.stringify(/publish|deploy|rm /i.test(u) ? { verdict: "ask", reason: "externally visible action" } : { verdict: "allow", reason: "in scope" }) };
   if (sys.startsWith("Summarise the earlier part")) return { content: "- Goals: test\n- Work done: lots" };
   if (sys.includes("You are a sub-agent")) return { content: "Sub-agent findings: 3 relevant items." };
+  if (sys.startsWith("You estimate tasks")) {
+    // Plain-word matches, plus a few phrases the demo board uses.
+    const lower = u.toLowerCase();
+    const hints = { checkout: ["github"], churn: ["slack", "notion"], "pricing page": ["figma"], crm: ["hubspot"], "release notes": ["notion", "github"], stripe: ["stripe", "github"] };
+    const services = [...new Set([...["github", "slack", "notion"].filter((s) => lower.includes(s)), ...Object.entries(hints).flatMap(([k, v]) => (lower.includes(k) ? v : []))])];
+    return { content: JSON.stringify({ minutes: /quick/i.test(u) ? 5 : 20, services }) };
+  }
 
   if (last?.role === "tool") {
     const r = text(last);
     if (has("create_routine") && /remind me/i.test(u) && !msgs.some((m) => m.tool_calls?.some((c) => c.function.name === "create_routine"))) {
       return { tool_calls: [call("create_routine", { name: "standup", cron: "0 9 * * 1-5", prompt: "Remind the human about standup" })] };
     }
+    const called = (name) => msgs.some((m) => m.tool_calls?.some((c) => c.function.name === name));
+    // Only calls made since the latest user message (this request), not earlier turns in the history.
+    const sinceUser = msgs.slice(msgs.lastIndexOf(lastUser) + 1);
+    const calledNow = (name) => sinceUser.some((m) => m.tool_calls?.some((c) => c.function.name === name));
+    if (has("gmail_search") && /check my email/i.test(u) && !called("gmail_search")) return { tool_calls: [call("gmail_search", { query: "is:unread" })] };
+    if (has("gmail_send") && /email bob/i.test(u) && !called("gmail_send")) {
+      return { tool_calls: [call("gmail_send", { to: "bob@example.com", subject: "Hello from shipwith", body: "Hi Bob, this was sent by shipwith." })] };
+    }
+    if (/broken migration on @Supabase/i.test(u)) {
+      if (has("supabase_dry_run") && !calledNow("supabase_dry_run")) return { tool_calls: [call("supabase_dry_run", { sql: BROKEN_MIGRATION })] };
+    } else if (/migration on @Supabase/i.test(u)) {
+      if (has("supabase_schema") && !calledNow("supabase_schema")) return { tool_calls: [call("supabase_schema", {})] };
+      if (has("supabase_dry_run") && !calledNow("supabase_dry_run")) return { tool_calls: [call("supabase_dry_run", { sql: VIDEO_MIGRATION })] };
+      if (has("supabase_apply_migration") && !calledNow("supabase_apply_migration") && /succeeded/.test(r)) {
+        return {
+          content: "It's safe to run, so I'm applying it to **acme-prod** now. It moves everything into workspaces, one table at a time:",
+          tool_calls: [call("supabase_apply_migration", { name: "add_workspaces", sql: VIDEO_MIGRATION, summaries: { workspaces: "New table, a workspace for each organisation" } })],
+        };
+      }
+      const took = r.match(/in ([\d.]+)s/);
+      if (took) return { content: `Done in **${took[1]}s.** Every user, project and message now belongs to a workspace.` };
+    }
+    if (has("create_task") && /on the board/i.test(u) && !called("create_task")) {
+      return { tool_calls: [call("create_task", { title: "Write the launch blog post", body: "800 words, link the changelog." })] };
+    }
     if (has("send_to_bot") && /ask @(\w+)/i.test(u) && !msgs.some((m) => m.tool_calls?.some((c) => c.function.name === "send_to_bot"))) {
       return { tool_calls: [call("send_to_bot", { handle: u.match(/ask @(\w+)/i)[1], text: "Can you look into this?" })] };
     }
     return { content: `Done. ${r.split("\n")[0].slice(0, 120)}` };
   }
+  if (/<wake kind="task"/.test(u)) {
+    const title = (u.match(/Task: (.+)/) ?? [])[1] ?? "the task";
+    // "SLOW" holds the reply 3s (queue tests); "SLOW:<seconds>" holds it longer (demo boards).
+    const hold = u.match(/SLOW(?::(\d+))?/);
+    return { content: `Finished: ${title}`, delay: hold ? (hold[1] ? Number(hold[1]) * 1000 : 3000) : 0 };
+  }
+  if (/@Supabase/i.test(u)) return { tool_calls: [call("tool_search", { query: "supabase migration schema" })] };
+  if (/on the board/i.test(u)) return { tool_calls: [call("tool_search", { query: "put a task on the delegate board" })] };
   if (/<wake kind="routine"/.test(u)) return { content: "", tool_calls: [call("send_to_user", { text: "Standup in 5 minutes — here's your agenda." })] };
   if (/<wake kind="bot_message"/.test(u)) return { content: "Acknowledged the teammate." };
   if (/<wake kind="webhook"/.test(u)) return { tool_calls: [call("send_to_user", { text: "Heads up: the deploy failed.", urgency: "urgent" })] };
+  if (/check my email/i.test(u)) return { tool_calls: [call("tool_search", { query: "gmail inbox email" })] };
+  if (/email bob/i.test(u)) return { tool_calls: [call("tool_search", { query: "send email gmail" })] };
   if (/run ls/i.test(u)) return { tool_calls: [call("shell", { command: "ls /workspace" })] };
-  if (/write a file/i.test(u)) return { tool_calls: [call("write_file", { path: "hello.md", content: "# Hello from Drake\n" })] };
+  if (/write a file/i.test(u)) return { tool_calls: [call("write_file", { path: "hello.md", content: "# Hello from shipwith\n" })] };
   if (/deploy/i.test(u)) return { tool_calls: [call("shell", { command: "npm publish" })] };
   if (/remind me/i.test(u)) return { tool_calls: [call("tool_search", { query: "schedule a recurring routine" })] };
   if (/ask @\w+/i.test(u)) return { tool_calls: [call("tool_search", { query: "message another bot" })] };
   if (/remember/i.test(u)) return { tool_calls: [call("memory_write", { scope: "core", content: "The human prefers short answers." })] };
   if (/research/i.test(u)) return { tool_calls: [call("tool_search", { query: "delegate to a sub-agent" })] };
+  const images = Array.isArray(lastUser?.content) ? lastUser.content.filter((p) => p.type === "image_url") : [];
+  if (images.length) return { content: `I can see ${images.length} image${images.length > 1 ? "s" : ""} at ${images.map((p) => new URL(p.image_url.url).pathname.split("/")[2]).join(", ")}.` };
   const plain = u.replace(/<\/?wake[^>]*>/g, "").trim();
   return { content: `Echo: ${plain.split("\n").pop()}` };
 }
@@ -62,22 +157,135 @@ const server = http.createServer(async (req, res) => {
   };
 
   if (url.pathname === "/outbox") return json(200, outbox);
+  if (url.pathname.startsWith("/supabase/")) return handleSupabase(req, url, raw, json);
+  if (url.pathname === "/last-system") return json(200, { system: lastBotSystem });
   if (url.pathname.startsWith("/telegram/")) {
     const method = url.pathname.split("/").pop();
     const body = raw ? JSON.parse(raw) : {};
     outbox.push({ service: "telegram", method, body });
-    if (method === "getMe") return json(200, { ok: true, result: { username: "drake_test_bot", first_name: "Drake" } });
+    if (method === "getMe") return json(200, { ok: true, result: { username: "shipwith_test_bot", first_name: "shipwith" } });
     return json(200, { ok: true, result: { message_id: outbox.length } });
   }
   if (url.pathname.startsWith("/slack/")) {
     const method = url.pathname.split("/").pop();
     outbox.push({ service: "slack", method, body: raw ? JSON.parse(raw) : {} });
-    if (method === "auth.test") return json(200, { ok: true, team_id: "T1", user_id: "UDRAKE", team: "Acme", user: "drake" });
+    if (method === "auth.test") return json(200, { ok: true, team_id: "T1", user_id: "USHIPWITH", team: "Acme", user: "shipwith" });
     return json(200, { ok: true, ts: String(Date.now() / 1000) });
+  }
+  // Fake Google: OAuth token endpoint, userinfo, Gmail, Drive and Docs (GOOGLE_TEST_BASE=<this>/google).
+  if (url.pathname.startsWith("/google/")) {
+    const path = url.pathname.slice("/google".length);
+    const authed = (req.headers.authorization ?? "").startsWith("Bearer ya29.fake");
+    const form = Object.fromEntries(new URLSearchParams(raw));
+    const record = (method, body) => outbox.push({ service: "google", method, body });
+    if (path === "/certs") return json(200, jwks);
+    if (path === "/auth") {
+      // Sign-in consent: pretend the user picked test_email (default google.user@gmail.test).
+      const q = url.searchParams;
+      const code = `g-${crypto.randomUUID()}`;
+      const email = q.get("test_email") ?? "google.user@gmail.test";
+      oidcCodes.set(code, { aud: q.get("client_id"), redirect: q.get("redirect_uri"), nonce: q.get("nonce"), sub: q.get("test_sub") ?? `g-${email}`, email, email_verified: q.get("test_unverified") !== "1", name: q.get("test_name") ?? "Google User" });
+      record("auth", { scope: q.get("scope"), redirect_uri: q.get("redirect_uri") });
+      res.writeHead(302, { location: `${q.get("redirect_uri")}?${new URLSearchParams({ code, state: q.get("state") ?? "" })}` });
+      return res.end();
+    }
+    if (path === "/token") {
+      if (form.client_secret !== "test-client-secret") return json(401, { error: "invalid_client" });
+      const login = oidcCodes.get(form.code);
+      if (form.grant_type === "authorization_code" && login) {
+        oidcCodes.delete(form.code);
+        if (form.redirect_uri !== login.redirect || form.client_id !== login.aud) return json(400, { error: "redirect_uri_mismatch" });
+        const { redirect: _r, ...claims } = login;
+        const now = Math.floor(Date.now() / 1000);
+        return json(200, { access_token: "ya29.fake-login", expires_in: 3600, scope: "openid email profile", token_type: "Bearer", id_token: signJwt({ iss: "https://accounts.google.com", iat: now, exp: now + 3600, ...claims }) });
+      }
+      if (form.grant_type === "authorization_code" && form.code === "good-google-code") {
+        return json(200, { access_token: "ya29.fake-1", refresh_token: "1//fake-refresh", expires_in: 3600, scope: "openid https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/documents" });
+      }
+      if (form.grant_type === "refresh_token" && form.refresh_token === "1//fake-refresh") return json(200, { access_token: "ya29.fake-2", expires_in: 3600 });
+      return json(400, { error: "invalid_grant" });
+    }
+    if (path === "/revoke") {
+      record("revoke", url.searchParams.get("token"));
+      return json(200, {});
+    }
+    if (!authed) return json(401, { error: { message: "missing token" } });
+    const b64 = (t) => Buffer.from(t).toString("base64url");
+    const headers = [{ name: "From", value: "Alice <alice@example.com>" }, { name: "Subject", value: "October invoice" }, { name: "Date", value: "Thu, 15 Oct 2026 09:00:00 +0000" }, { name: "To", value: "e2e.user@gmail.test" }];
+    if (path === "/userinfo") return json(200, { email: "e2e.user@gmail.test" });
+    if (path === "/gmail/v1/users/me/messages" && req.method === "GET") return json(200, { messages: [{ id: "m1", threadId: "t1" }] });
+    if (path === "/gmail/v1/users/me/messages/m1") {
+      return json(200, { id: "m1", threadId: "t1", snippet: "The invoice for October is attached.", payload: { headers, mimeType: "multipart/alternative", parts: [{ mimeType: "text/plain", body: { data: b64("Hi, the invoice for October is attached.") } }] } });
+    }
+    if (path === "/gmail/v1/users/me/messages/send") {
+      const body = JSON.parse(raw);
+      record("gmail.send", { ...body, decoded: Buffer.from(body.raw, "base64url").toString("utf8") });
+      return json(200, { id: "sent1", threadId: body.threadId ?? "t2" });
+    }
+    if (path === "/gmail/v1/users/me/drafts") return json(200, { id: "draft1" });
+    if (path === "/drive/v3/files") return json(200, { files: [{ id: "doc1", name: "Plan", mimeType: "application/vnd.google-apps.document", modifiedTime: "2026-10-16T10:00:00Z", webViewLink: "https://docs.google.com/document/d/doc1/edit" }] });
+    if (path === "/docs/v1/documents" && req.method === "POST") return json(200, { documentId: "doc1" });
+    if (path.startsWith("/docs/v1/documents/doc1:batchUpdate")) {
+      record("docs.batchUpdate", JSON.parse(raw));
+      return json(200, {});
+    }
+    if (path === "/docs/v1/documents/doc1") return json(200, { title: "Plan", body: { content: [{ paragraph: { elements: [{ textRun: { content: "Ship shipwith.\n" } }] } }] } });
+    return json(404, { error: { message: `fake google: no route ${req.method} ${path}` } });
+  }
+  // Fake Sign in with Apple (APPLE_TEST_BASE=<this>/apple).
+  if (url.pathname.startsWith("/apple/")) {
+    const path = url.pathname.slice("/apple".length);
+    if (path === "/auth/keys") return json(200, jwks);
+    if (path === "/auth/authorize") {
+      // Apple answers with a page that form-POSTs code, state and (first time only) user to redirect_uri.
+      const q = url.searchParams;
+      if (q.get("response_mode") !== "form_post" || q.get("scope") !== "name email") return json(400, { error: "invalid_request" });
+      const sub = q.get("test_sub") ?? "001234.apple-user";
+      const relay = q.get("test_relay") === "1";
+      const email = q.get("test_email") ?? (relay ? `${sub.replace(/\W/g, "")}@privaterelay.appleid.com` : "apple.user@icloud.test");
+      const code = `a-${crypto.randomUUID()}`;
+      oidcCodes.set(code, { aud: q.get("client_id"), redirect: q.get("redirect_uri"), nonce: q.get("nonce"), sub, email, email_verified: "true", is_private_email: relay ? "true" : "false", forge: q.get("test_forge") === "1" });
+      const fields = { code, state: q.get("state") ?? "" };
+      if (!appleSeen.has(sub)) fields.user = JSON.stringify({ name: { firstName: q.get("test_first") ?? "Ada", lastName: q.get("test_last") ?? "Apple" }, email });
+      appleSeen.add(sub);
+      const esc = (v) => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+      res.writeHead(200, { "content-type": "text/html" });
+      return res.end(`<!doctype html><form method="post" action="${esc(q.get("redirect_uri"))}">${Object.entries(fields).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join("")}<button>Continue as ${esc(email)}</button></form><script>document.forms[0].submit()</script>`);
+    }
+    if (path === "/auth/token") {
+      const form = Object.fromEntries(new URLSearchParams(raw));
+      const bad = checkAppleSecret(form.client_secret, form.client_id);
+      outbox.push({ service: "apple", method: "token", body: { ok: !bad, why: bad } });
+      if (bad) return json(400, { error: "invalid_client", detail: bad });
+      const login = oidcCodes.get(form.code);
+      if (!login || form.grant_type !== "authorization_code") return json(400, { error: "invalid_grant" });
+      oidcCodes.delete(form.code);
+      if (form.redirect_uri !== login.redirect || form.client_id !== login.aud) return json(400, { error: "invalid_grant" });
+      const { redirect: _r, forge, ...claims } = login;
+      const now = Math.floor(Date.now() / 1000);
+      const idToken = signJwt({ iss: "https://appleid.apple.com", iat: now, exp: now + 600, auth_time: now, nonce_supported: true, ...claims }, forge ? forgeKey.privateKey : idKey.privateKey);
+      return json(200, { access_token: "apple-access", token_type: "Bearer", expires_in: 3600, refresh_token: "apple-refresh", id_token: idToken });
+    }
+    return json(404, { error: `fake apple: no route ${req.method} ${path}` });
+  }
+  // Bring-your-own-key: key introspection and the OAuth PKCE code exchange.
+  if (url.pathname.endsWith("/key")) {
+    return (req.headers.authorization ?? "").startsWith("Bearer sk-or-")
+      ? json(200, { data: { label: "sk-or-v1-fak...e2e", limit: null, usage: 0.0123 } })
+      : json(401, { error: { message: "Invalid API key" } });
+  }
+  if (url.pathname.endsWith("/auth/keys")) {
+    const b = raw ? JSON.parse(raw) : {};
+    return b.code === "good-code" && b.code_verifier && b.code_challenge_method === "S256"
+      ? json(200, { key: "sk-or-v1-fake-oauth-key-9876" })
+      : json(403, { error: { message: "Invalid code or code_verifier" } });
   }
   if (url.pathname.endsWith("/chat/completions")) {
     const body = JSON.parse(raw);
+    const sys0 = text(body.messages?.[0]);
+    if (/running on shipwith/.test(sys0)) lastBotSystem = sys0;
     const r = reply(body);
+    if (r.delay) await new Promise((done) => setTimeout(done, r.delay));
     return json(200, {
       id: `gen-${Date.now()}`,
       model: body.model,

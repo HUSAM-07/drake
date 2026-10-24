@@ -1,12 +1,15 @@
-# Drake
+# shipwith
 
-**Always-on, proactive AI teammates.** Every Drake bot has its own computer, its own
+**Always-on, proactive AI teammates.** Every shipwith bot has its own computer, its own
 memory and its own schedule. Give one a job, close your laptop, and hear back only when
 it matters: on the web, in your terminal, on Telegram, or in Slack.
 
-![Drake web app](docs/screenshots/app-chat.png)
+![shipwith web app](docs/screenshots/app-chat.png)
 
-Drake follows the architecture from Lee Robinson's Stanford CS146S lecture
+Live at **https://app.shipwith.si**. (Formerly *Drake*: drake.ihusam.tech redirects there, and the
+old address keeps serving the API, webhooks and file links.)
+
+shipwith follows the architecture from Lee Robinson's Stanford CS146S lecture
 [*How always-on agents work*](https://youtu.be/L1OBRtfPS34), which is about Grok Bot. It
 runs on **Cloudflare**, uses **OpenRouter** for inference, and executes each run durably
 on **Cloudflare Workflows** or **Temporal**.
@@ -28,7 +31,7 @@ on **Cloudflare Workflows** or **Temporal**.
 | `apps/server` | **Central app server**, a Cloudflare Worker: Hono API, `BotAgent` DO (one per bot), `AccountHub` DO (realtime and groups), `Computer` DO (one container per account), `AgentRunWorkflow`, D1, R2, and the Telegram and Slack connectors |
 | `apps/temporal` | Temporal engine: worker, HTTP bridge and Dockerfile, plus a Cloudflare Containers host (`apps/temporal/cloudflare`) |
 | `apps/web` | React 19 + Vite + Tailwind 4 + React Aria + Motion: a Vercel Ship-style landing page and the Grok Bot-style app in monochrome Liquid Glass |
-| `apps/cli` | `drake-cli`: Ink TUI and scriptable commands |
+| `apps/cli` | `shipwith` on npm: Ink TUI and scriptable commands |
 
 ## How a turn works
 
@@ -57,14 +60,20 @@ web · cli · telegram · slack ──► app server ──► BotAgent DO ─�
 
 ```bash
 pnpm install
-cp apps/server/.dev.vars.example apps/server/.dev.vars   # add OPENROUTER_API_KEY
-pnpm --filter @drake/server db:migrate:local
-pnpm --filter @drake/web build                           # builds the SPA into apps/server/public
-pnpm --filter @drake/server dev                          # http://localhost:8787
+cp apps/server/.dev.vars.example apps/server/.dev.vars   # optional shared key; see below
+pnpm --filter @shipwith/server db:migrate:local
+pnpm --filter @shipwith/web build                           # builds the SPA into apps/server/public
+pnpm --filter @shipwith/server dev                          # http://localhost:8787
 ```
 
 Open http://localhost:8787 and sign up. Your first bot, **Primary**, is already there.
-For live UI development, run `pnpm --filter @drake/web dev` (port 5173; it proxies
+
+shipwith is bring-your-own-key: each account connects its own OpenRouter key under
+*Connect apps*, either through OpenRouter's one-click login or by pasting a key. Bots on
+accounts without a key reply with a link to connect one. The server's
+`OPENROUTER_API_KEY` is only a fallback for accounts whose email is listed in
+`SHARED_KEY_EMAILS`.
+For live UI development, run `pnpm --filter @shipwith/web dev` (port 5173; it proxies
 `/api` to 8787).
 
 In local dev the computer is *virtual*: files persist in a Durable Object, and the shell
@@ -74,20 +83,20 @@ full Linux box.
 ### CLI
 
 ```bash
-pnpm --filter drake-cli build
+pnpm --filter shipwith build
 node apps/cli/dist/index.js login --server http://localhost:8787   # approve in the browser
 node apps/cli/dist/index.js                                        # interactive TUI
 node apps/cli/dist/index.js send primary "what's on today?"
 node apps/cli/dist/index.js approvals | approve <id> | routines primary
 ```
 
-Once published: `npm i -g drake-cli`, then `drake`.
+From npm: `npm i -g shipwith`, then `shipwith login` (it defaults to https://app.shipwith.si) and `shipwith key connect`. A login from the old `drake-cli` carries over.
 
 ### Temporal engine
 
 ```bash
 temporal server start-dev                                          # or Temporal Cloud
-cd apps/temporal && pnpm build && DRAKE_URL=http://127.0.0.1:8787 INTERNAL_SECRET=… BRIDGE_TOKEN=… node dist/main.js
+cd apps/temporal && pnpm build && SHIPWITH_URL=http://127.0.0.1:8787 INTERNAL_SECRET=… BRIDGE_TOKEN=… node dist/main.js
 # app server: RUN_ENGINE=temporal TEMPORAL_BRIDGE_URL=http://127.0.0.1:8080
 ```
 
@@ -99,13 +108,19 @@ worker and the bridge in a Cloudflare Container. For production durability, poin
 
 ```bash
 cd apps/server
-npx wrangler d1 create drake                  # put the id in wrangler.jsonc
+npx wrangler d1 create drake                  # put the id in wrangler.jsonc (resource names kept from the Drake days)
 npx wrangler r2 bucket create drake-files
 npx wrangler secret put OPENROUTER_API_KEY
 npx wrangler secret put INTERNAL_SECRET
 npx wrangler secret put ENCRYPTION_KEY
-pnpm db:migrate && pnpm --filter @drake/web build && npx wrangler deploy
+pnpm db:migrate
+cd ../.. && pnpm run deploy                    # scripts/deploy.sh: builds the web app, then wrangler deploy
 ```
+
+`scripts/deploy.sh` builds the `Computer` container image with Docker when its daemon is
+running. Otherwise it starts Podman and builds through `scripts/podman-docker.sh`, a
+`docker` shim that drops wrangler's buildx-only flags and reports the digest the
+registry actually received (Podman recompresses layers on push).
 
 Set `PUBLIC_URL` to your deployed URL; Telegram and Slack webhooks are registered
 against it. Models are configurable with `DEFAULT_MODEL`, `FAST_MODEL` and
@@ -113,22 +128,22 @@ against it. Models are configurable with `DEFAULT_MODEL`, `FAST_MODEL` and
 
 ## Connectors
 
-- **Telegram:** open *Connect apps* and paste a BotFather token. Drake registers the
+- **Telegram:** open *Connect apps* and paste a BotFather token. shipwith registers the
   webhook (secret-token verified) and gives you a one-time link that binds your chat.
   Commands are `/bots`, `/use <handle>` and `/routines`, and approvals arrive as inline
   buttons.
 - **Slack:** paste the bot token and signing secret, then add the shown Events and
   Interactivity URLs to your Slack app. Requests are verified with HMAC. Mention the bot
-  or DM it, and `@drake use <handle>` binds a bot to a channel.
+  or DM it, and `@shipwith use <handle>` binds a bot to a channel.
 
 ## Tests
 
 ```bash
-pnpm --filter @drake/core test        # unit tests: plan, harness, router, review, context, cron
+pnpm --filter @shipwith/core test        # unit tests: plan, harness, router, review, context, cron
 node scripts/fake-openrouter.mjs &    # TEST FIXTURE: scripted model + fake Telegram/Slack APIs
-pnpm --filter @drake/server dev &     # with .dev.vars pointing OPENROUTER_BASE_URL etc. at the fixture
+pnpm --filter @shipwith/server dev &     # with .dev.vars pointing OPENROUTER_BASE_URL etc. at the fixture
 node scripts/e2e.mjs                  # 37 end-to-end checks against the real Workers runtime
-DRAKE_URL=… EXPECT_ENGINE=temporal node scripts/e2e.mjs   # the same suite on the Temporal engine
+SHIPWITH_URL=… EXPECT_ENGINE=temporal node scripts/e2e.mjs   # the same suite on the Temporal engine
 node scripts/screenshots.mjs          # Playwright screenshots → docs/screenshots
 ```
 

@@ -14,6 +14,10 @@ export interface PromptInputs {
   coreMemory: MemoryItem[];
   skills: { name: string; description: string }[];
   team: { handle: string; name: string; role: string }[];
+  /** One line per connected account (e.g. Google), so the bot knows which tools it can load. */
+  connections?: string[];
+  /** The project this bot works in, if any (it owns a Delegate board of tasks). */
+  project?: { name: string; description: string } | null;
   subagent?: boolean;
 }
 
@@ -21,9 +25,10 @@ const OPERATING_RULES = `# How you operate
 - You are an always-on agent. You have your own persistent Linux computer (shared with your teammate bots on this account), memory that survives across conversations, and tools.
 - You are woken by events: a message from your human, a scheduled routine, a webhook, or a message from another bot. Each wake is shown in a <wake> tag with its kind, surface and the local time.
 - Direct conversation (kind=user_message): answer directly. Your final message is delivered as the reply. Be concise and lead with the result.
+- Board task (kind=task): a task handed to you on your project's Delegate board. Do it end to end without asking, then finish with a short summary of what you did; that summary goes on the task card.
 - Background work (routine / webhook / bot_message / heartbeat): nobody is watching. Do the work quietly. Only call send_to_user when there is something the human would genuinely want: a finished result, a decision only they can make, or something time-sensitive. Never send "nothing to report" messages. Your plain text in background work is NOT delivered.
 - Sensitive actions are checked by Auto Review and may need the human's approval. If an action is rejected, adapt; do not retry the same thing.
-- Use tool_search to find capabilities that are not loaded yet (routines/scheduling, sub-agents, browser, messaging other bots, skills, HTTP APIs).
+- Use tool_search to find capabilities that are not loaded yet (routines/scheduling, sub-agents, browser, messaging other bots, skills, HTTP APIs, and the user's connected accounts such as Gmail, Drive and Docs). Never tell the user you lack access to something before searching for a tool.
 - Memory: when you learn a durable preference, standing instruction or important fact, save it with memory_write (core for small profile facts, long for notes, shared for things every bot should know). Do not save transient details.
 - After completing a multi-step task the human is likely to want again, offer to save it as a skill (save_skill).
 - Prefer doing over asking. Ask only when a wrong guess would be costly.
@@ -36,7 +41,7 @@ Work autonomously with your tools, then reply with a concise final report: what 
 export function buildSystemPrompt(p: PromptInputs): string {
   const parts: string[] = [];
   parts.push(
-    `You are ${p.bot.name} (@${p.bot.handle}), an AI teammate running on Drake.`,
+    `You are ${p.bot.name} (@${p.bot.handle}), an AI teammate running on shipwith.`,
     "",
     `# Your role\n${p.bot.role.trim() || "A helpful, proactive generalist assistant."}`,
     "",
@@ -48,6 +53,17 @@ export function buildSystemPrompt(p: PromptInputs): string {
       "# Your teammates (message them with send_to_bot)",
       ...p.team.map((t) => `- @${t.handle} — ${t.name}: ${t.role.split("\n")[0].slice(0, 140)}`),
     );
+  }
+  if (!p.subagent && p.project) {
+    parts.push(
+      "",
+      `# Your project: ${p.project.name}`,
+      ...(p.project.description.trim() ? [p.project.description.trim()] : []),
+      "It has a Delegate board where tasks are queued on its agents. To break work into board tasks, load create_task with tool_search.",
+    );
+  }
+  if (!p.subagent && p.connections?.length) {
+    parts.push("", "# Connected accounts (load their tools with tool_search)", ...p.connections.map((c) => `- ${c}`));
   }
   if (p.coreMemory.length > 0) {
     // Stable ordering by creation keeps the prefix identical between turns.
@@ -80,6 +96,21 @@ export function wakeEnvelope(entry: TranscriptEntry, tz: string): string {
   return `<wake ${attrs.join(" ")}>\n${entry.text}\n</wake>`;
 }
 
+/** Rough token cost of one image for budgeting and compaction (providers bill ~1–1.6k for a typical photo). */
+export const IMAGE_TOKENS = 1200;
+
+/**
+ * A user message with images becomes text + image parts. The text lists each image with its
+ * download link, so the bot can also fetch it onto its computer to process it with tools.
+ */
+function userContent(e: TranscriptEntry, tz: string): ChatMessage["content"] {
+  const images = (e.attachments ?? []).filter((a) => a.kind === "image");
+  if (images.length === 0) return wakeEnvelope(e, tz);
+  const list = images.map((a) => `- ${a.name} (${a.mime}${a.width && a.height ? `, ${a.width}×${a.height}` : ""}): ${a.url}`).join("\n");
+  const text = `${e.text}\n\n<attachments>\n${list}\n</attachments>`.trim();
+  return [{ type: "text", text: wakeEnvelope({ ...e, text }, tz) }, ...images.map((a) => ({ type: "image_url" as const, image_url: { url: a.url } }))];
+}
+
 /**
  * Convert a transcript slice into model messages, repairing invariants the API
  * requires (every tool_call has exactly one tool result, results follow their call).
@@ -92,7 +123,7 @@ export function transcriptToMessages(entries: TranscriptEntry[], tz: string): Ch
   for (const e of entries) {
     switch (e.kind) {
       case "user":
-        out.push({ role: "user", content: wakeEnvelope(e, tz) });
+        out.push({ role: "user", content: userContent(e, tz) });
         break;
       case "summary":
         out.push({ role: "user", content: `<conversation_summary>\n${e.text}\n</conversation_summary>` });
@@ -142,7 +173,7 @@ export function buildContext(system: string, history: TranscriptEntry[], tz: str
 }
 
 export function entryTokens(e: TranscriptEntry): number {
-  return estimateTokens(e.text) + estimateTokens(e.toolCalls ? JSON.stringify(e.toolCalls) : "") + 8;
+  return estimateTokens(e.text) + estimateTokens(e.toolCalls ? JSON.stringify(e.toolCalls) : "") + (e.attachments?.length ?? 0) * IMAGE_TOKENS + 8;
 }
 
 /**

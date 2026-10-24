@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import {
   BOT_COLORS,
   BOT_EMOJIS,
@@ -11,25 +12,39 @@ import {
   type BotConfig,
   type BotSummary,
   type StepInput,
-} from "@drake/core";
+} from "@shipwith/core";
 import {
+  accountForIdentity,
   accountForToken,
   approveCliLogin,
   bearer,
   createAccount,
+  createLoginCode,
   issueToken,
+  linkIdentity,
+  linkIdentityTo,
+  listIdentities,
   login,
   pollCliLogin,
+  redeemLoginCode,
   requireAuth,
   revokeToken,
+  signInMethods,
   startCliLogin,
+  unlinkIdentity,
   type AppEnv,
 } from "./auth";
 import { randomToken, timingSafeEqual } from "./crypto";
+import { completeAppleLogin, completeGoogleLogin, LOGIN_COOKIE, LoginError, loginProviders, readLoginState, startLogin, type Provider } from "./social";
 import { handleSlackEvent, handleSlackInteractive, setupSlack, verifySlack, type SlackConfig } from "./connectors/slack";
+import { completeGoogleAuth, disconnectGoogle, googleAvailable, startGoogleAuth, STATE_COOKIE, verifyGoogleState } from "./connectors/google";
+import { checkOpenRouterKey, exchangeOpenRouterCode, getOpenRouterKey, saveOpenRouterKey, sharedKeyAllowed } from "./connectors/openrouter";
 import { firstSeen, getConnector, putConnector } from "./connectors/store";
+import { saveSupabase, SupabaseError, type SupabaseProject } from "./connectors/supabase";
+import { boardTasks, getProject, listProjects, migrateSections, toProject, uniqueSlug, type ProjectRow } from "./board";
+import { IMAGE_TYPES, loadAttachments, MAX_UPLOAD_BYTES, storeImage, verifyFileSig } from "./files";
 import { createLinkCode, handleTelegramUpdate, setupTelegram, type TelegramConfig } from "./connectors/telegram";
-import type { AccountSettings, BotRow, Env } from "./env";
+import type { AccountRow, AccountSettings, BotRow, Env } from "./env";
 
 export const app = new Hono<AppEnv>();
 
@@ -63,11 +78,17 @@ async function summarise(env: Env, r: BotRow): Promise<BotSummary> {
   const s = await botStub(env, r.id)
     .summary()
     .catch(() => ({ status: "idle" as const, unread: 0, attention: 0, lastMessage: null }));
-  return { ...rowToConfig(r), ...s, section: r.section, pinned: !!r.pinned, hidden: !!r.hidden };
+  return { ...rowToConfig(r), ...s, section: r.section, projectId: r.project_id ?? null, pinned: !!r.pinned, hidden: !!r.hidden };
 }
 
 async function ownBot(c: Context<AppEnv>): Promise<BotRow | null> {
   return c.env.DB.prepare(`SELECT * FROM bots WHERE id = ? AND account_id = ?`).bind(c.req.param("id"), c.get("account").id).first<BotRow>();
+}
+
+/** Drop every bot's cached account context (skills, teammates, connections) so changes apply on the next turn. */
+async function refreshBots(env: Env, accountId: string): Promise<void> {
+  const rows = await env.DB.prepare(`SELECT id FROM bots WHERE account_id = ?`).bind(accountId).all<{ id: string }>();
+  await Promise.all((rows.results ?? []).map((r) => botStub(env, r.id).refreshAccountContext().catch(() => {})));
 }
 
 const notFound = (c: Context) => c.json({ error: "not_found" }, 404);
@@ -88,7 +109,7 @@ export const PRIMARY_ROLE = `You are the user's primary assistant: a proactive g
 - Keep track of what the user cares about and follow up on open loops.
 - When a task would benefit from a specialist, suggest creating a dedicated bot for it.`;
 
-export async function createBot(env: Env, accountId: string, input: Partial<{ name: string; handle: string; role: string; emoji: string; color: string; model: string; timezone: string; heartbeatMinutes: number | null; section: string }>): Promise<BotRow> {
+export async function createBot(env: Env, accountId: string, input: Partial<{ name: string; handle: string; role: string; emoji: string; color: string; model: string; timezone: string; heartbeatMinutes: number | null; section: string; projectId: string | null }>): Promise<BotRow> {
   const name = (input.name ?? "").trim() || "New Bot";
   let handle = slugify(input.handle || name);
   for (let i = 2; ; i++) {
@@ -107,6 +128,7 @@ export async function createBot(env: Env, accountId: string, input: Partial<{ na
     color: input.color || pick(BOT_COLORS, accountId + handle),
     timezone: input.timezone || "UTC",
     section: input.section ?? null,
+    project_id: input.projectId ?? null,
     pinned: 0,
     hidden: 0,
     heartbeat_minutes: input.heartbeatMinutes ?? null,
@@ -114,10 +136,10 @@ export async function createBot(env: Env, accountId: string, input: Partial<{ na
     created_at: Date.now(),
   };
   await env.DB.prepare(
-    `INSERT INTO bots (id, account_id, name, handle, role, model, emoji, color, timezone, section, pinned, hidden, heartbeat_minutes, webhook_secret, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`,
+    `INSERT INTO bots (id, account_id, name, handle, role, model, emoji, color, timezone, section, project_id, pinned, hidden, heartbeat_minutes, webhook_secret, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`,
   )
-    .bind(row.id, accountId, row.name, row.handle, row.role, row.model, row.emoji, row.color, row.timezone, row.section, row.heartbeat_minutes, row.webhook_secret, row.created_at)
+    .bind(row.id, accountId, row.name, row.handle, row.role, row.model, row.emoji, row.color, row.timezone, row.section, row.project_id, row.heartbeat_minutes, row.webhook_secret, row.created_at)
     .run();
   await botStub(env, row.id).init(rowToConfig(row));
   return row;
@@ -125,7 +147,51 @@ export async function createBot(env: Env, accountId: string, input: Partial<{ na
 
 // =================================================================== public
 
-app.get("/api/health", (c) => c.json({ ok: true, name: "drake", engine: c.env.RUN_ENGINE, llm: c.env.OPENROUTER_API_KEY ? "openrouter" : "not-configured", at: Date.now() }));
+app.get("/api/health", (c) => c.json({ ok: true, name: "shipwith", engine: c.env.RUN_ENGINE, llm: "byok", at: Date.now() }));
+
+// Signed file links (see files.ts): fetched by <img> tags, the model provider and the bots' computers.
+app.get("/f/:id/:sig", async (c) => {
+  const { id, sig } = c.req.param();
+  if (!/^img_[a-z0-9]+$/.test(id) || !(await verifyFileSig(c.env, id, sig))) return c.text("not found", 404);
+  const obj = await c.env.FILES.get(`uploads/${id}`);
+  if (!obj) return c.text("not found", 404);
+  return new Response(obj.body, {
+    headers: {
+      "content-type": obj.httpMetadata?.contentType ?? "application/octet-stream",
+      "cache-control": "private, max-age=31536000, immutable",
+      "x-content-type-options": "nosniff",
+    },
+  });
+});
+
+// Google sends the browser back here after consent. No bearer token on a redirect, so the
+// signed state + nonce cookie identify (and protect) the account the flow belongs to.
+app.get("/api/google/oauth/callback", async (c) => {
+  const done = (status: string) => {
+    deleteCookie(c, STATE_COOKIE, { path: "/api/google" });
+    return c.redirect(`/app/connect?google=${status}`, 302);
+  };
+  const { code, state, error } = c.req.query();
+  if (error) return done(error === "access_denied" ? "denied" : "error");
+  const accountId = state ? await verifyGoogleState(c.env, state, getCookie(c, STATE_COOKIE)) : null;
+  if (!accountId || !code) return done("expired");
+  try {
+    await completeGoogleAuth(c.env, accountId, code);
+    await refreshBots(c.env, accountId);
+    return done("connected");
+  } catch (err) {
+    console.error("google oauth failed", err);
+    return done("error");
+  }
+});
+
+/** A new account with its Primary bot, for password signup and first-time Google / Apple sign-in. */
+async function setUpAccount(env: Env, a: { email: string; password: string | null; name: string; timezone?: string | null }): Promise<AccountRow> {
+  const acct = await createAccount(env, a.email, a.password, a.name);
+  if (a.timezone) await env.DB.prepare(`UPDATE accounts SET settings = ? WHERE id = ?`).bind(JSON.stringify({ timezone: a.timezone }), acct.id).run();
+  await createBot(env, acct.id, { name: "Primary", handle: "primary", role: PRIMARY_ROLE, emoji: "⛵", color: "#f97316", timezone: a.timezone || "UTC" });
+  return acct;
+}
 
 app.post("/api/auth/signup", async (c) => {
   const b = await body<{ email: string; password: string; name: string; timezone: string }>(c);
@@ -133,9 +199,7 @@ app.post("/api/auth/signup", async (c) => {
   if (!b.password || b.password.length < 8) return c.json({ error: "password_too_short", detail: "Use at least 8 characters." }, 400);
   const exists = await c.env.DB.prepare(`SELECT 1 FROM accounts WHERE email = ?`).bind(b.email.toLowerCase().trim()).first();
   if (exists) return c.json({ error: "email_taken" }, 409);
-  const acct = await createAccount(c.env, b.email, b.password, b.name ?? "");
-  if (b.timezone) await c.env.DB.prepare(`UPDATE accounts SET settings = ? WHERE id = ?`).bind(JSON.stringify({ timezone: b.timezone }), acct.id).run();
-  await createBot(c.env, acct.id, { name: "Primary", handle: "primary", role: PRIMARY_ROLE, emoji: "🐉", color: "#f97316", timezone: b.timezone || "UTC" });
+  const acct = await setUpAccount(c.env, { email: b.email, password: b.password, name: b.name ?? "", timezone: b.timezone });
   const token = await issueToken(c.env, acct.id, "web", "web");
   return c.json({ token, account: { id: acct.id, email: acct.email, name: acct.name } });
 });
@@ -146,6 +210,88 @@ app.post("/api/auth/login", async (c) => {
   if (!acct) return c.json({ error: "invalid_credentials" }, 401);
   const token = await issueToken(c.env, acct.id, b.kind === "cli" ? "cli" : "web", b.kind ?? "web");
   return c.json({ token, account: { id: acct.id, email: acct.email, name: acct.name } });
+});
+
+// ---------------------------------------------------------------- Google / Apple sign-in
+//
+// start → provider → callback → /login#code=… → the SPA redeems the one-time code for a session
+// token (POST /api/auth/exchange). The long-lived token never appears in a URL.
+
+app.get("/api/auth/providers", (c) => c.json(loginProviders(c.env)));
+
+const isProvider = (p: string): p is Provider => p === "google" || p === "apple";
+const loginCookieOpts = (env: Env, provider: Provider) => {
+  const secure = env.PUBLIC_URL.startsWith("https://");
+  // Apple returns with a cross-site form POST, which only carries SameSite=None cookies.
+  return { path: "/api/auth", httpOnly: true, secure, sameSite: (provider === "apple" && secure ? "None" : "Lax") as "None" | "Lax" };
+};
+
+app.get("/api/auth/:provider/start", async (c) => {
+  const provider = c.req.param("provider");
+  if (!isProvider(provider)) return notFound(c);
+  const from = c.req.query("from") === "/signup" ? "/signup" : "/login";
+  if (!loginProviders(c.env)[provider]) return c.redirect(`${from}#error=unavailable`, 302);
+  const { url, cookieNonce } = await startLogin(c.env, provider, { next: c.req.query("next"), from, tz: c.req.query("tz") });
+  setCookie(c, LOGIN_COOKIE, cookieNonce, { ...loginCookieOpts(c.env, provider), maxAge: 600 });
+  return c.redirect(url, 302);
+});
+
+async function finishLogin(c: Context<AppEnv>, provider: Provider, input: { code?: string; state?: string; error?: string; user?: string }) {
+  const st = await readLoginState(c.env, provider, input.state, getCookie(c, LOGIN_COOKIE));
+  deleteCookie(c, LOGIN_COOKIE, loginCookieOpts(c.env, provider));
+  // 303 so Apple's POST becomes a GET of the page.
+  const back = (from: string, error: string) => c.redirect(`${from}#error=${error}`, 303);
+  const errorPage = st.ok ? (st.state.link ? "/app/settings" : st.state.from) : st.from;
+  if (input.error) return back(errorPage, /denied|cancel/.test(input.error) ? "denied" : "failed");
+  if (!st.ok || !input.code) return back(errorPage, "expired");
+  const link = st.state.link;
+  if (link) {
+    // Connecting from Settings: the browser already has a session, so no login code.
+    const settings = (q: Record<string, string>) => c.redirect(`/app/settings#${new URLSearchParams({ provider, ...q })}`, 303);
+    try {
+      const profile = provider === "google" ? await completeGoogleLogin(c.env, input.code, st.state.oidcNonce) : await completeAppleLogin(c.env, input.code, st.state.oidcNonce, input.user);
+      const r = await linkIdentityTo(c.env, link.accountId, profile, link.move);
+      if (typeof r === "string") return settings({ [r]: "1" });
+      return settings({ error: r.error, movable: r.movable ? "1" : "0", other: r.otherEmail });
+    } catch (err) {
+      console.error(`${provider} link failed`, err);
+      return settings({ error: err instanceof LoginError ? err.code : "failed" });
+    }
+  }
+  try {
+    const profile = provider === "google" ? await completeGoogleLogin(c.env, input.code, st.state.oidcNonce) : await completeAppleLogin(c.env, input.code, st.state.oidcNonce, input.user);
+    let acct = await accountForIdentity(c.env, profile);
+    const created = !acct;
+    if (!acct) {
+      acct = await setUpAccount(c.env, { email: profile.email, password: null, name: profile.name, timezone: st.state.tz });
+      await linkIdentity(c.env, acct.id, profile);
+    } else if (!acct.name && profile.name) {
+      await c.env.DB.prepare(`UPDATE accounts SET name = ? WHERE id = ?`).bind(profile.name, acct.id).run();
+    }
+    const code = await createLoginCode(c.env, acct.id, created);
+    return c.redirect(`/login#${new URLSearchParams({ code, ...(st.state.next ? { next: st.state.next } : {}) })}`, 303);
+  } catch (err) {
+    console.error(`${provider} sign-in failed`, err);
+    return back(st.state.from, err instanceof LoginError ? err.code : "failed");
+  }
+}
+
+app.get("/api/auth/google/callback", (c) => finishLogin(c, "google", c.req.query()));
+
+app.post("/api/auth/apple/callback", async (c) => {
+  const f = await c.req.parseBody();
+  const str = (k: string) => (typeof f[k] === "string" ? (f[k] as string) : undefined);
+  return finishLogin(c, "apple", { code: str("code"), state: str("state"), error: str("error"), user: str("user") });
+});
+
+app.post("/api/auth/exchange", async (c) => {
+  const b = await body<{ code: string }>(c);
+  const r = b.code ? await redeemLoginCode(c.env, b.code) : null;
+  if (!r) return c.json({ error: "invalid_code", detail: "That sign-in link expired. Try again." }, 401);
+  const acct = await c.env.DB.prepare(`SELECT id, email, name FROM accounts WHERE id = ?`).bind(r.accountId).first<{ id: string; email: string; name: string }>();
+  if (!acct) return c.json({ error: "invalid_code" }, 401);
+  const token = await issueToken(c.env, acct.id, "web", "web");
+  return c.json({ token, account: acct, created: r.created });
 });
 
 app.post("/api/auth/cli/start", async (c) => {
@@ -164,8 +310,8 @@ app.get("/api/realtime", async (c) => {
   const acct = await accountForToken(c.env, bearer(c));
   if (!acct) return c.text("unauthorized", 401);
   const req = new Request(c.req.raw);
-  req.headers.set("x-drake-account", acct.id);
-  req.headers.set("x-drake-client", c.req.query("client") ?? "web");
+  req.headers.set("x-shipwith-account", acct.id);
+  req.headers.set("x-shipwith-client", c.req.query("client") ?? "web");
   return hubStub(c.env, acct.id).fetch(req);
 });
 
@@ -176,12 +322,38 @@ api.use("*", requireAuth);
 
 api.get("/me", async (c) => {
   const a = c.get("account");
-  return c.json({ id: a.id, email: a.email, name: a.name, settings: JSON.parse(a.settings || "{}") });
+  const key = await getOpenRouterKey(c.env, a.id);
+  const openrouter = { connected: !!key || sharedKeyAllowed(c.env, a.email), last4: key?.public.last4 ?? null };
+  return c.json({ id: a.id, email: a.email, name: a.name, settings: JSON.parse(a.settings || "{}"), openrouter });
 });
 
 api.post("/auth/logout", async (c) => {
   const t = bearer(c);
   if (t) await revokeToken(c.env, t);
+  return c.json({ ok: true });
+});
+
+// Sign-in methods (Settings): the password, plus Google / Apple identities linked to this account.
+api.get("/auth/identities", async (c) => {
+  const a = c.get("account");
+  const [ids, m] = await Promise.all([listIdentities(c.env, a.id), signInMethods(c.env, a.id)]);
+  return c.json({ password: m.password, providers: loginProviders(c.env), identities: ids.map((i) => ({ provider: i.provider, subject: i.subject, email: i.email, createdAt: i.created_at })) });
+});
+
+api.post("/auth/:provider/link", async (c) => {
+  const provider = c.req.param("provider");
+  if (!isProvider(provider)) return notFound(c);
+  if (!loginProviders(c.env)[provider]) return c.json({ error: "unavailable" }, 400);
+  const b = await body<{ move: boolean }>(c);
+  const { url, cookieNonce } = await startLogin(c.env, provider, { link: { accountId: c.get("account").id, move: b.move === true } });
+  setCookie(c, LOGIN_COOKIE, cookieNonce, { ...loginCookieOpts(c.env, provider), maxAge: 600 });
+  return c.json({ url });
+});
+
+api.delete("/auth/identities/:provider/:subject", async (c) => {
+  const r = await unlinkIdentity(c.env, c.get("account").id, c.req.param("provider"), c.req.param("subject"));
+  if (r === "not_found") return notFound(c);
+  if (r === "last_sign_in_method") return c.json({ error: r, detail: "This is the only way to sign in to this account. Connect another first." }, 409);
   return c.json({ ok: true });
 });
 
@@ -204,6 +376,175 @@ api.patch("/settings", async (c) => {
   return c.json(next);
 });
 
+// ---------------------------------------------------------------- OpenRouter key (bring your own)
+
+api.get("/keys/openrouter", async (c) => {
+  const a = c.get("account");
+  const key = await getOpenRouterKey(c.env, a.id);
+  const sharedKey = sharedKeyAllowed(c.env, a.email);
+  const authUrl = c.env.OPENROUTER_AUTH_URL ?? "https://openrouter.ai/auth";
+  if (!key) return c.json({ connected: sharedKey, sharedKey, authUrl });
+  const info = await checkOpenRouterKey(c.env, key.key).catch(() => null);
+  return c.json({ connected: true, sharedKey, authUrl, ...key.public, valid: !!info, usage: info?.usage ?? null, limit: info?.limit ?? null });
+});
+
+api.put("/keys/openrouter", async (c) => {
+  const key = (await body<{ key: string }>(c)).key?.trim();
+  if (!key) return c.json({ error: "missing_key" }, 400);
+  const info = await checkOpenRouterKey(c.env, key);
+  if (!info) return c.json({ error: "invalid_openrouter_key", detail: "OpenRouter didn't accept that key." }, 400);
+  return c.json({ connected: true, ...(await saveOpenRouterKey(c.env, c.get("account").id, key, "paste", info.label)) });
+});
+
+api.post("/keys/openrouter/exchange", async (c) => {
+  const b = await body<{ code: string; verifier: string }>(c);
+  if (!b.code || !b.verifier) return c.json({ error: "bad_request" }, 400);
+  let key: string;
+  try {
+    key = await exchangeOpenRouterCode(c.env, b.code, b.verifier);
+  } catch (err) {
+    return c.json({ error: "openrouter_exchange_failed", detail: (err as Error).message }, 400);
+  }
+  const info = await checkOpenRouterKey(c.env, key).catch(() => null);
+  return c.json({ connected: true, ...(await saveOpenRouterKey(c.env, c.get("account").id, key, "oauth", info?.label ?? null)) });
+});
+
+api.delete("/keys/openrouter", async (c) => {
+  await c.env.DB.prepare(`DELETE FROM connectors WHERE account_id = ? AND kind = 'openrouter'`).bind(c.get("account").id).run();
+  return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- projects + Delegate board
+//
+// Reads go straight to D1; every change to tasks goes through the account's hub, which owns
+// the board state machine (see do/hub.ts).
+
+/** Run a hub board call; its "[code] detail" refusals become 4xx JSON errors. */
+async function boardCall(c: Context, fn: () => Promise<unknown>): Promise<Response> {
+  try {
+    return send((await fn()) ?? { ok: true });
+  } catch (err) {
+    const m = /^\[(\w+)\] (.*)$/s.exec((err as Error).message);
+    if (!m) throw err;
+    return send({ error: m[1], detail: m[2] }, m[1] === "not_found" ? 404 : 409);
+  }
+}
+
+const ownProject = (c: Context<AppEnv>) => getProject(c.env, c.get("account").id, c.req.param("id") ?? "");
+
+api.get("/projects", async (c) => {
+  const a = c.get("account");
+  await migrateSections(c.env, a.id);
+  return c.json((await listProjects(c.env, a.id)).map(toProject));
+});
+
+api.post("/projects", async (c) => {
+  const a = c.get("account");
+  const b = await body<{ name: string; emoji: string; color: string; description: string; defaultModel: string | null }>(c);
+  const name = b.name?.trim().slice(0, 80);
+  if (!name) return c.json({ error: "name_required" }, 400);
+  const last = await c.env.DB.prepare(`SELECT MAX(position) AS p FROM projects WHERE account_id = ?`).bind(a.id).first<{ p: number | null }>();
+  const row: ProjectRow = {
+    id: newId("prj"),
+    account_id: a.id,
+    name,
+    slug: await uniqueSlug(c.env, a.id, name),
+    emoji: b.emoji || "📁",
+    color: b.color || pick(BOT_COLORS, a.id + name),
+    description: (b.description ?? "").trim().slice(0, 500),
+    default_model: b.defaultModel || null,
+    auto_assign: 0,
+    supabase_ref: null,
+    position: (last?.p ?? 0) + 1,
+    created_at: Date.now(),
+    archived_at: null,
+  };
+  await c.env.DB.prepare(
+    `INSERT INTO projects (id, account_id, name, slug, emoji, color, description, default_model, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(row.id, a.id, row.name, row.slug, row.emoji, row.color, row.description, row.default_model, row.position, row.created_at)
+    .run();
+  return c.json(toProject(row), 201);
+});
+
+api.patch("/projects/:id", async (c) => {
+  const p = await ownProject(c);
+  if (!p) return notFound(c);
+  const b = await body<{ name: string; emoji: string; color: string; description: string; defaultModel: string | null; autoAssign: boolean; position: number; supabaseRef: string | null }>(c);
+  const name = b.name?.trim().slice(0, 80) || p.name;
+  if (b.supabaseRef) {
+    const sb = await getConnector(c.env, p.account_id, "supabase").catch(() => null);
+    if (!((sb?.public.projects as SupabaseProject[] | undefined) ?? []).some((x) => x.ref === b.supabaseRef)) return c.json({ error: "unknown_supabase_project" }, 400);
+  }
+  await c.env.DB.prepare(`UPDATE projects SET name = ?, slug = ?, emoji = ?, color = ?, description = ?, default_model = ?, position = ?, supabase_ref = ? WHERE id = ?`)
+    .bind(
+      name,
+      name === p.name ? p.slug : await uniqueSlug(c.env, p.account_id, name),
+      b.emoji || p.emoji,
+      b.color || p.color,
+      b.description === undefined ? p.description : b.description.trim().slice(0, 500),
+      b.defaultModel === undefined ? p.default_model : b.defaultModel || null,
+      b.position ?? p.position,
+      b.supabaseRef === undefined ? p.supabase_ref : b.supabaseRef || null,
+      p.id,
+    )
+    .run();
+  if (b.supabaseRef !== undefined || b.description !== undefined || b.name) await refreshBots(c.env, p.account_id);
+  const hub = hubStub(c.env, p.account_id);
+  if (b.autoAssign !== undefined) await hub.setAutoAssign(p.account_id, p.id, b.autoAssign);
+  else await hub.publish({ type: "board.updated", projectId: p.id });
+  return c.json(toProject((await getProject(c.env, p.account_id, p.id))!));
+});
+
+api.delete("/projects/:id", async (c) => {
+  const p = await ownProject(c);
+  if (!p) return notFound(c);
+  const bots = await c.env.DB.prepare(`SELECT * FROM bots WHERE project_id = ?`).bind(p.id).all<BotRow>();
+  await hubStub(c.env, p.account_id).deleteProject(p.account_id, p.id);
+  for (const r of bots.results ?? []) await hubStub(c.env, p.account_id).publish({ type: "bot.updated", bot: await summarise(c.env, { ...r, project_id: null }) });
+  return c.json({ ok: true });
+});
+
+/** The Delegate board: the project, its agents (with $/min) and its tasks. */
+api.get("/projects/:id/board", async (c) => {
+  const p = await ownProject(c);
+  if (!p) return notFound(c);
+  const bots = await c.env.DB.prepare(`SELECT * FROM bots WHERE project_id = ? AND hidden = 0 ORDER BY created_at`).bind(p.id).all<BotRow>();
+  const [agents, tasks] = await Promise.all([Promise.all((bots.results ?? []).map((r) => summarise(c.env, r))), boardTasks(c.env, p.id)]);
+  return send({ project: toProject(p), agents, tasks, now: Date.now() });
+});
+
+api.post("/projects/:id/tasks", async (c) => {
+  const p = await ownProject(c);
+  if (!p) return notFound(c);
+  const b = await body<{ title: string; body: string; botId: string }>(c);
+  return boardCall(c, () => hubStub(c.env, p.account_id).createTask({ accountId: p.account_id, projectId: p.id, title: b.title ?? "", body: b.body, botId: b.botId }));
+});
+
+api.patch("/tasks/:id", async (c) => {
+  const b = await body<{ title: string; body: string; estimateMin: number; position: number }>(c);
+  const a = c.get("account");
+  return boardCall(c, () => hubStub(c.env, a.id).updateTask(a.id, c.req.param("id"), b));
+});
+
+api.post("/tasks/:id/assign", async (c) => {
+  const b = await body<{ botId: string; position: number }>(c);
+  if (!b.botId) return c.json({ error: "bot_required" }, 400);
+  const a = c.get("account");
+  return boardCall(c, () => hubStub(c.env, a.id).assign(a.id, c.req.param("id")!, b.botId!, b.position));
+});
+
+api.post("/tasks/:id/unassign", async (c) => {
+  const b = await body<{ position: number }>(c);
+  const a = c.get("account");
+  return boardCall(c, () => hubStub(c.env, a.id).unassign(a.id, c.req.param("id")!, b.position));
+});
+
+api.delete("/tasks/:id", async (c) => {
+  const a = c.get("account");
+  return boardCall(c, () => hubStub(c.env, a.id).deleteTask(a.id, c.req.param("id")!));
+});
+
 // ---------------------------------------------------------------- bots
 
 api.get("/bots", async (c) => {
@@ -212,10 +553,14 @@ api.get("/bots", async (c) => {
 });
 
 api.post("/bots", async (c) => {
-  const b = await body<{ name: string; handle: string; role: string; emoji: string; color: string; model: string; timezone: string; heartbeatMinutes: number | null; section: string }>(c);
+  const b = await body<{ name: string; handle: string; role: string; emoji: string; color: string; model: string; timezone: string; heartbeatMinutes: number | null; section: string; projectId: string | null }>(c);
   if (!b.name?.trim()) return c.json({ error: "name_required" }, 400);
   const settings = JSON.parse(c.get("account").settings || "{}") as AccountSettings;
-  const row = await createBot(c.env, c.get("account").id, { ...b, timezone: b.timezone || settings.timezone });
+  const project = b.projectId ? await getProject(c.env, c.get("account").id, b.projectId) : null;
+  if (b.projectId && !project) return c.json({ error: "project_not_found" }, 400);
+  // New agents in a project start on the project's default model.
+  const row = await createBot(c.env, c.get("account").id, { ...b, model: b.model || project?.default_model || undefined, timezone: b.timezone || settings.timezone });
+  if (project) await hubStub(c.env, row.account_id).publish({ type: "board.updated", projectId: project.id });
   const s = await summarise(c.env, row);
   await hubStub(c.env, row.account_id).publish({ type: "bot.updated", bot: s });
   return c.json(s, 201);
@@ -229,7 +574,8 @@ api.get("/bots/:id", async (c) => {
 api.patch("/bots/:id", async (c) => {
   const r = await ownBot(c);
   if (!r) return notFound(c);
-  const b = await body<{ name: string; role: string; emoji: string; color: string; model: string | null; timezone: string; heartbeatMinutes: number | null; section: string | null; pinned: boolean; hidden: boolean }>(c);
+  const b = await body<{ name: string; role: string; emoji: string; color: string; model: string | null; timezone: string; heartbeatMinutes: number | null; section: string | null; projectId: string | null; pinned: boolean; hidden: boolean }>(c);
+  if (b.projectId && !(await getProject(c.env, r.account_id, b.projectId))) return c.json({ error: "project_not_found" }, 400);
   const next: BotRow = {
     ...r,
     name: b.name?.trim() || r.name,
@@ -240,21 +586,29 @@ api.patch("/bots/:id", async (c) => {
     timezone: b.timezone || r.timezone,
     heartbeat_minutes: b.heartbeatMinutes === undefined ? r.heartbeat_minutes : b.heartbeatMinutes,
     section: b.section === undefined ? r.section : b.section,
+    project_id: b.projectId === undefined ? r.project_id : b.projectId || null,
     pinned: b.pinned === undefined ? r.pinned : b.pinned ? 1 : 0,
     hidden: b.hidden === undefined ? r.hidden : b.hidden ? 1 : 0,
   };
-  await c.env.DB.prepare(`UPDATE bots SET name=?, role=?, emoji=?, color=?, model=?, timezone=?, heartbeat_minutes=?, section=?, pinned=?, hidden=? WHERE id = ?`)
-    .bind(next.name, next.role, next.emoji, next.color, next.model, next.timezone, next.heartbeat_minutes, next.section, next.pinned, next.hidden, r.id)
+  await c.env.DB.prepare(`UPDATE bots SET name=?, role=?, emoji=?, color=?, model=?, timezone=?, heartbeat_minutes=?, section=?, project_id=?, pinned=?, hidden=? WHERE id = ?`)
+    .bind(next.name, next.role, next.emoji, next.color, next.model, next.timezone, next.heartbeat_minutes, next.section, next.project_id, next.pinned, next.hidden, r.id)
     .run();
   await botStub(c.env, r.id).configure(rowToConfig(next));
+  const hub = hubStub(c.env, r.account_id);
+  if (next.project_id !== r.project_id) {
+    await botStub(c.env, r.id).refreshAccountContext();
+    if (r.project_id) await hub.agentLeft(r.account_id, r.id, r.project_id);
+    if (next.project_id) await hub.publish({ type: "board.updated", projectId: next.project_id });
+  }
   const s = await summarise(c.env, next);
-  await hubStub(c.env, r.account_id).publish({ type: "bot.updated", bot: s });
+  await hub.publish({ type: "bot.updated", bot: s });
   return c.json(s);
 });
 
 api.delete("/bots/:id", async (c) => {
   const r = await ownBot(c);
   if (!r) return notFound(c);
+  if (r.project_id) await hubStub(c.env, r.account_id).agentLeft(r.account_id, r.id, r.project_id);
   await botStub(c.env, r.id).destroy();
   await c.env.DB.prepare(`DELETE FROM bots WHERE id = ?`).bind(r.id).run();
   await hubStub(c.env, r.account_id).publish({ type: "bot.deleted", botId: r.id });
@@ -278,17 +632,33 @@ api.get("/bots/:id/messages", async (c) => {
 api.post("/bots/:id/messages", async (c) => {
   const r = await ownBot(c);
   if (!r) return notFound(c);
-  const b = await body<{ text: string; surface: "web" | "cli" | "api"; clientId: string }>(c);
-  if (!b.text?.trim()) return c.json({ error: "text_required" }, 400);
+  const b = await body<{ text: string; surface: "web" | "cli" | "api"; clientId: string; attachments: string[] }>(c);
+  const attachments = await loadAttachments(c.env, c.get("account").id, b.attachments);
+  if (!attachments) return c.json({ error: "invalid_attachments", detail: "Attach up to 8 images you uploaded." }, 400);
+  if (!b.text?.trim() && attachments.length === 0) return c.json({ error: "text_required" }, 400);
   const surface = b.surface === "cli" || b.surface === "api" ? b.surface : "web";
   const res = await botStub(c.env, r.id).postUserMessage({
-    text: b.text.trim(),
+    text: b.text?.trim() ?? "",
+    attachments,
     surface,
     author: c.get("account").email,
     replyTo: { kind: surface === "cli" ? "cli" : "web" },
     dedupeKey: b.clientId ? `client:${b.clientId}` : undefined,
   });
   return c.json(res, 202);
+});
+
+// Raw image body; name and pixel size ride in headers (the web app measures them while resizing).
+api.post("/uploads", async (c) => {
+  const mime = (c.req.header("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  if (!IMAGE_TYPES.has(mime)) return c.json({ error: "unsupported_type", detail: "Upload a PNG, JPEG, WebP or GIF image." }, 415);
+  if (Number(c.req.header("content-length") ?? 0) > MAX_UPLOAD_BYTES) return c.json({ error: "too_large", detail: "Images can be up to 10 MB." }, 413);
+  const bytes = await c.req.arrayBuffer();
+  if (bytes.byteLength === 0) return c.json({ error: "empty_upload" }, 400);
+  if (bytes.byteLength > MAX_UPLOAD_BYTES) return c.json({ error: "too_large", detail: "Images can be up to 10 MB." }, 413);
+  const dim = (h: string) => Math.max(0, Math.min(100_000, Number(c.req.header(h)) || 0)) || undefined;
+  const name = decodeURIComponent(c.req.header("x-file-name") ?? "").replace(/[^\w.\- ]+/g, "_").slice(0, 120) || "image";
+  return c.json(await storeImage(c.env, c.get("account").id, bytes, { mime, name, width: dim("x-image-width"), height: dim("x-image-height") }), 201);
 });
 
 api.post("/bots/:id/read", async (c) => {
@@ -471,6 +841,27 @@ api.post("/computer/sleep", async (c) => c.json(await computer(c).sleep()));
 
 // ---------------------------------------------------------------- connectors
 
+// ---------------------------------------------------------------- Google (Gmail, Drive, Docs)
+
+api.get("/connectors/google", async (c) => {
+  if (!googleAvailable(c.env)) return c.json({ available: false, configured: false });
+  const row = await getConnector(c.env, c.get("account").id, "google").catch(() => null);
+  return c.json({ available: true, configured: !!row, ...(row?.public ?? {}) });
+});
+
+api.post("/connectors/google/start", async (c) => {
+  if (!googleAvailable(c.env)) return c.json({ error: "google_not_configured", detail: "This server has no Google OAuth client." }, 400);
+  const { url, nonce } = await startGoogleAuth(c.env, c.get("account").id);
+  setCookie(c, STATE_COOKIE, nonce, { path: "/api/google", httpOnly: true, secure: c.env.PUBLIC_URL.startsWith("https://"), sameSite: "Lax", maxAge: 600 });
+  return c.json({ url });
+});
+
+api.delete("/connectors/google", async (c) => {
+  await disconnectGoogle(c.env, c.get("account").id);
+  await refreshBots(c.env, c.get("account").id);
+  return c.json({ ok: true });
+});
+
 api.get("/connectors", async (c) => {
   const a = c.get("account");
   const rows = await c.env.DB.prepare(`SELECT kind, public, created_at FROM connectors WHERE account_id = ?`).bind(a.id).all<{ kind: string; public: string; created_at: number }>();
@@ -528,7 +919,40 @@ api.delete("/connectors/:kind", async (c) => {
     c.env.DB.prepare(`DELETE FROM connectors WHERE account_id = ? AND kind = ?`).bind(a.id, c.req.param("kind")),
     c.env.DB.prepare(`DELETE FROM links WHERE account_id = ? AND kind = ?`).bind(a.id, c.req.param("kind")),
   ]);
+  await refreshBots(c.env, a.id);
   return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- Supabase (personal access token)
+
+api.get("/connectors/supabase", async (c) => {
+  const row = await getConnector(c.env, c.get("account").id, "supabase").catch(() => null);
+  return c.json({ configured: !!row, ...(row?.public ?? {}) });
+});
+
+api.put("/connectors/supabase", async (c) => {
+  const token = (await body<{ token: string }>(c)).token?.trim();
+  if (!token) return c.json({ error: "missing_token" }, 400);
+  try {
+    const out = await saveSupabase(c.env, c.get("account").id, token);
+    await refreshBots(c.env, c.get("account").id);
+    return c.json({ configured: true, ...out, last4: token.slice(-4) });
+  } catch (err) {
+    if (err instanceof SupabaseError) return c.json({ error: "invalid_supabase_token", detail: err.message }, 400);
+    throw err;
+  }
+});
+
+/** Re-read the project list (after creating a project in Supabase). */
+api.post("/connectors/supabase/refresh", async (c) => {
+  const row = await getConnector<{ token: string }>(c.env, c.get("account").id, "supabase");
+  if (!row) return notFound(c);
+  try {
+    return c.json({ configured: true, ...(await saveSupabase(c.env, c.get("account").id, row.config.token)) });
+  } catch (err) {
+    if (err instanceof SupabaseError) return c.json({ error: "supabase_error", detail: err.message }, 400);
+    throw err;
+  }
 });
 
 api.patch("/links/:lid", async (c) => {
@@ -558,13 +982,13 @@ app.post("/hooks/wake/:botId/:secret", async (c) => {
   const r = await c.env.DB.prepare(`SELECT * FROM bots WHERE id = ?`).bind(c.req.param("botId")).first<BotRow>();
   if (!r || !timingSafeEqual(r.webhook_secret, c.req.param("secret"))) return c.json({ error: "not_found" }, 404);
   const raw = await c.req.text();
-  const source = c.req.header("x-drake-source") ?? c.req.header("user-agent")?.split("/")[0] ?? "webhook";
+  const source = c.req.header("x-shipwith-source") ?? c.req.header("x-drake-source") ?? c.req.header("user-agent")?.split("/")[0] ?? "webhook";
   const res = await botStub(c.env, r.id).wake({
     kind: "webhook",
     text: `Webhook from ${source}:\n${raw.slice(0, 8000)}`,
     surface: "api",
     author: source,
-    dedupeKey: c.req.header("x-drake-event-id") ? `wh:${c.req.header("x-drake-event-id")}` : undefined,
+    dedupeKey: (c.req.header("x-shipwith-event-id") ?? c.req.header("x-drake-event-id")) ? `wh:${c.req.header("x-shipwith-event-id") ?? c.req.header("x-drake-event-id")}` : undefined,
   });
   return c.json({ accepted: !res.duplicate, runId: res.runId }, 202);
 });
@@ -607,7 +1031,8 @@ app.post("/hooks/slack/:accountId/interactive", async (c) => {
 
 app.post("/internal/step", async (c) => {
   const secret = c.env.INTERNAL_SECRET;
-  if (!secret || !timingSafeEqual(c.req.header("x-drake-internal") ?? "", secret)) return c.json({ error: "forbidden" }, 403);
+  // x-drake-internal: accepted while an older Temporal bridge is still running.
+  if (!secret || !timingSafeEqual(c.req.header("x-shipwith-internal") ?? c.req.header("x-drake-internal") ?? "", secret)) return c.json({ error: "forbidden" }, 403);
   const b = await c.req.json<{ botId: string; runId: string; name: string; input: StepInput }>();
   return c.json(await botStub(c.env, b.botId).step(b.runId, b.name, b.input));
 });

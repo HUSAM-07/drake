@@ -11,8 +11,28 @@ export interface Env {
   BROWSER?: Fetcher;
 
   PUBLIC_URL: string;
+  /** Server key: only a fallback for accounts whose email is in SHARED_KEY_EMAILS. Everyone else brings their own. */
   OPENROUTER_API_KEY?: string;
   OPENROUTER_BASE_URL: string;
+  /** Where the web app sends users to authorize an OpenRouter key (PKCE). */
+  OPENROUTER_AUTH_URL?: string;
+  /** Comma-separated account emails allowed to use OPENROUTER_API_KEY. */
+  SHARED_KEY_EMAILS?: string;
+  /** Google OAuth client (GCP project drake-ihusam-core). The secret is a Worker secret. */
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  /** Test only: send every Google call to this base (scripts/fake-openrouter.mjs). */
+  GOOGLE_TEST_BASE?: string;
+  /** Sign in with Apple: team, key and Services ID (client_id) from the Apple Developer portal. */
+  APPLE_TEAM_ID?: string;
+  APPLE_KEY_ID?: string;
+  APPLE_SERVICES_ID?: string;
+  /** The Sign in with Apple .p8 key (PKCS8 PEM). A Worker secret. */
+  APPLE_PRIVATE_KEY?: string;
+  /** Test only: send every Apple call to this base (scripts/fake-openrouter.mjs). */
+  APPLE_TEST_BASE?: string;
+  /** Supabase Management API base; tests point it at the fixture. */
+  SUPABASE_API_BASE?: string;
   DEFAULT_MODEL: string;
   FAST_MODEL: string;
   REVIEW_MODEL: string;
@@ -53,6 +73,7 @@ export interface BotRow {
   color: string;
   timezone: string;
   section: string | null;
+  project_id: string | null;
   pinned: number;
   hidden: number;
   heartbeat_minutes: number | null;

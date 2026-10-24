@@ -13,9 +13,13 @@ export type ServerEvent =
   | { type: "message"; botId: string; entry: TranscriptEntry }
   | { type: "run.status"; botId: string; run: RunRecord }
   | { type: "run.step"; botId: string; runId: string; step: string; detail?: string }
+  /** Live state of a long tool call (the whole state each time, so a missed event loses nothing). */
+  | { type: "tool.progress"; botId: string; runId: string; toolCallId: string; data: unknown }
   | { type: "approval.requested"; botId: string; approval: Approval }
   | { type: "approval.resolved"; botId: string; approval: Approval }
   | { type: "bot.updated"; bot: Partial<BotSummary> & { id: string } }
+  /** A project's board changed (tasks or agents); clients refetch it. */
+  | { type: "board.updated"; projectId: string }
   | { type: "bot.deleted"; botId: string }
   | { type: "memory.written"; botId: string; item: MemoryItem }
   | { type: "group.message"; groupId: string; entry: TranscriptEntry }
@@ -31,6 +35,9 @@ export interface BotSummary extends BotConfig {
   attention: number;
   lastMessage?: { text: string; at: number } | null;
   section?: string | null;
+  projectId?: string | null;
+  /** Measured average spend per minute of run time (falls back to a per-model estimate). */
+  costPerMin?: number;
   pinned: boolean;
   hidden: boolean;
 }

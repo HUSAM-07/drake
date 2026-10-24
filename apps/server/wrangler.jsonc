@@ -5,14 +5,28 @@
   "compatibility_date": "2026-09-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
+  // app.shipwith.si is the home. drake.ihusam.tech (the old name) stays attached: page loads
+  // redirect, but /api, /hooks and /f keep working for old CLIs, webhooks and chat links.
+  "routes": [
+    { "pattern": "app.shipwith.si", "custom_domain": true },
+    { "pattern": "drake.ihusam.tech", "custom_domain": true }
+  ],
+  "workers_dev": true,
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/hooks/*", "/internal/*"]
+    // Every request reaches the Worker first so it can redirect the old hostname; it hands
+    // everything that isn't an API route to ASSETS (see src/index.ts).
+    "run_worker_first": true
   },
   "vars": {
-    "PUBLIC_URL": "https://drake.example.com",
+    "PUBLIC_URL": "https://app.shipwith.si",
+    "GOOGLE_CLIENT_ID": "441175152068-bcpsa7mof9h3qlr528k5l7u1kqbpjohd.apps.googleusercontent.com",
+    // Sign in with Apple (Apple Developer team 3ZX78AU65R). The .p8 key is the APPLE_PRIVATE_KEY secret.
+    "APPLE_TEAM_ID": "3ZX78AU65R",
+    "APPLE_KEY_ID": "BSN8N72CYU",
+    "APPLE_SERVICES_ID": "si.shipwith.web",
     "OPENROUTER_BASE_URL": "https://openrouter.ai/api/v1",
     "DEFAULT_MODEL": "anthropic/claude-sonnet-4.5",
     "FAST_MODEL": "anthropic/claude-haiku-4.5",
@@ -21,7 +35,7 @@
     "COMPUTER_SLEEP_AFTER_MINUTES": "15",
     "MAX_ITERATIONS": "24"
   },
-  "d1_databases": [{ "binding": "DB", "database_name": "drake", "database_id": "REPLACE_WITH_D1_ID", "migrations_dir": "migrations" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "drake", "database_id": "f6bcdbcd-1958-4a56-bae4-5d2abb342771", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "drake-files" }],
   "durable_objects": {
     "bindings": [
@@ -36,6 +50,8 @@
   "browser": { "binding": "BROWSER" },
   "env": {
     "dev": {
+      // Don't inherit the production custom domain.
+      "routes": [],
       "vars": {
         "PUBLIC_URL": "http://localhost:8787",
         "OPENROUTER_BASE_URL": "https://openrouter.ai/api/v1",
