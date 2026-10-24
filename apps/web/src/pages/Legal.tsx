@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Logo } from "../components/ui";
 
-const UPDATED = "October 16, 2026";
+const UPDATED = "October 24, 2026";
 const CONTACT = "uni.husam@gmail.com";
 
 function LegalPage({ title, children }: { title: string; children: ReactNode }) {
@@ -30,7 +30,7 @@ export function PrivacyPage() {
 
       <h2>What shipwith stores</h2>
       <ul>
-        <li>Your account: email, name and a salted hash of your password.</li>
+        <li>Your account: email, name and, if you set a password, a salted hash of it.</li>
         <li>What you and your bots create: messages, bot settings, memories, routines, skills, images you attach, and files on your account's computer.</li>
         <li>Credentials for services you connect (your OpenRouter key, Telegram and Slack tokens, Google access), encrypted at rest.</li>
         <li>Usage records such as run history and model cost, so you can see what your bots did.</li>
@@ -42,10 +42,17 @@ export function PrivacyPage() {
         train AI models.
       </p>
 
+      <h2>Signing in with Google or Apple</h2>
+      <p>
+        If you sign in with Google or Apple, shipwith receives your name, your email address (with Apple this can be a private relay address from Hide My Email) and an account identifier from
+        that provider. shipwith uses them only to sign you in and to find your account. It doesn't receive your password or any other data from those accounts. You can see and disconnect sign-in
+        methods under Settings.
+      </p>
+
       <h2>Google user data</h2>
-      <p>If you connect Google, shipwith asks for access to:</p>
+      <p>If you connect Google on the Connect apps page, shipwith asks for access to:</p>
       <ul>
-        <li>Gmail: read messages (so bots can find and summarise email you ask about), create drafts, and send email you ask a bot to send.</li>
+        <li>Gmail: send email you ask a bot to send. shipwith can't read your inbox or your drafts.</li>
         <li>Google Drive: only files shipwith creates or that you open with shipwith.</li>
         <li>Google Docs: create, read and append to documents you point your bots at.</li>
         <li>Your Google account email, to show which account is connected.</li>
@@ -68,6 +75,7 @@ export function PrivacyPage() {
         <li>Cloudflare hosts shipwith and stores its data.</li>
         <li>OpenRouter and the model provider you choose process the prompts your bots send, under your OpenRouter account and their own terms.</li>
         <li>Google, Telegram and Slack, only if you connect them, to carry out actions there.</li>
+        <li>Google and Apple, if you sign in with them, to confirm who you are.</li>
       </ul>
 
       <h2>Your choices</h2>

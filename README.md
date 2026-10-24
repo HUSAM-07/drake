@@ -1,7 +1,7 @@
 # shipwith
 
-**Always-on, proactive AI teammates.** Every shipwith bot has its own computer, its own
-memory and its own schedule. Give one a job, close your laptop, and hear back only when
+**Always-on, proactive AI teammates.** Every shipwith bot has its own memory and its own
+schedule, and your bots share a cloud computer to work on. Give one a job, close your laptop, and hear back only when
 it matters: on the web, in your terminal, on Telegram, or in Slack.
 
 ![shipwith web app](docs/screenshots/app-chat.png)

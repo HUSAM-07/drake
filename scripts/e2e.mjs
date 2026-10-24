@@ -417,8 +417,8 @@ async function main() {
   const gq = gUrl.searchParams;
   const cookie = (startRes.headers.get("set-cookie") ?? "").split(";")[0];
   ok(
-    gq.get("client_id") === "test-client.apps.googleusercontent.com" && gq.get("access_type") === "offline" && gq.get("scope").includes("gmail.readonly") && gq.get("redirect_uri").endsWith("/api/google/oauth/callback") && cookie.startsWith("shipwith_google_oauth="),
-    "start returns a consent URL and sets the state cookie",
+    gq.get("client_id") === "test-client.apps.googleusercontent.com" && gq.get("access_type") === "offline" && gq.get("scope").includes("gmail.send") && !/gmail\.(readonly|compose)/.test(gq.get("scope")) && gq.get("redirect_uri").endsWith("/api/google/oauth/callback") && cookie.startsWith("shipwith_google_oauth="),
+    "start returns a consent URL (Gmail send only, no restricted scopes) and sets the state cookie",
   );
   const state = gq.get("state");
   const callback = (st, withCookie) => fetch(`${BASE}/api/google/oauth/callback?code=good-google-code&state=${encodeURIComponent(st)}`, { redirect: "manual", headers: withCookie ? { cookie } : {} });
@@ -429,13 +429,10 @@ async function main() {
   ok(good.status === 302 && good.headers.get("location") === "/app/connect?google=connected", "callback stores the Google connection");
   const g1 = (await api("GET", "/api/connectors/google")).json;
   ok(g1.configured && g1.email === "e2e.user@gmail.test" && g1.gmail && g1.docs && g1.drive, "status shows the Google account and granted services");
-  await say(primary.id, "check my email");
-  await waitIdle(primary.id, "gmail search run");
-  ok(/alice@example\.com/.test((await lastAssistant(primary.id))?.text ?? ""), "bot found Gmail tools with tool_search and searched the inbox");
-  const sys = (await (await fetch(`${FAKE}/last-system`)).json()).system;
-  ok(/# Connected accounts/.test(sys) && /Google \(e2e\.user@gmail\.test\): Gmail/.test(sys) && /gmail_search/.test(sys), "right after connecting, the bot's prompt lists Google and its tools");
   await say(primary.id, "email bob a hello");
   await waitIdle(primary.id, "gmail send run");
+  const sys = (await (await fetch(`${FAKE}/last-system`)).json()).system;
+  ok(/# Connected accounts/.test(sys) && /Google \(e2e\.user@gmail\.test\): Gmail \(send only/.test(sys) && /gmail_send/.test(sys) && !/gmail_(search|read|draft)/.test(sys), "right after connecting, the bot's prompt lists Google as send-only, without inbox tools");
   const sentMail = (await outbox()).find((o) => o.service === "google" && o.method === "gmail.send");
   ok(sentMail && /To: bob@example\.com/.test(sentMail.body.decoded) && /Subject: Hello from shipwith/.test(sentMail.body.decoded), "bot sent a correctly formed email");
   ok((await api("DELETE", "/api/connectors/google")).status === 200 && (await outbox()).some((o) => o.service === "google" && o.method === "revoke"), "disconnect revokes the token at Google");

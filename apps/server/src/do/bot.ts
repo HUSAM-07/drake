@@ -101,8 +101,8 @@ function describeConnections(env: Env, rows: { kind: string; public: string }[])
   for (const r of rows) {
     const pub = safeJsonParse<Record<string, unknown>>(r.public, {});
     if (r.kind === "google" && googleAvailable(env)) {
-      const services = [pub.gmail && "Gmail", pub.drive && "Drive (files shipwith created or the user opened with it)", pub.docs && "Docs"].filter(Boolean).join(", ");
-      lines.push(`Google (${pub.email ?? "connected"}): ${services}. Tools: gmail_search, gmail_read, gmail_draft, gmail_send, drive_search, docs_create, docs_read, docs_append. Load them with tool_search, e.g. "gmail".`);
+      const services = [pub.gmail && "Gmail (send only: you can't read the inbox)", pub.drive && "Drive (files shipwith created or the user opened with it)", pub.docs && "Docs"].filter(Boolean).join(", ");
+      lines.push(`Google (${pub.email ?? "connected"}): ${services}. Tools: gmail_send, drive_search, docs_create, docs_read, docs_append. Load them with tool_search, e.g. "send email".`);
     } else if (r.kind === "telegram") lines.push(`Telegram (@${pub.username ?? "bot"}): the user can talk to you there; send_to_user also reaches linked chats.`);
     else if (r.kind === "slack") lines.push(`Slack (${pub.team ?? "workspace"}): the user can talk to you there; send_to_user also reaches linked channels.`);
     else if (r.kind === "supabase") {

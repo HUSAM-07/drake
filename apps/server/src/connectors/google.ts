@@ -1,5 +1,5 @@
-// Google connector: one Google account per shipwith account, used by the Gmail / Drive / Docs
-// tools. OAuth runs server-side (confidential client). The refresh token is stored encrypted
+// Google connector: one Google account per shipwith account, used by the Gmail (send only) /
+// Drive / Docs tools. No restricted scopes: shipwith never reads the inbox. OAuth runs server-side (confidential client). The refresh token is stored encrypted
 // as the "google" connector and access tokens are refreshed on demand.
 //
 // CSRF: `state` is HMAC-signed and carries the account id, and it must match a nonce cookie
@@ -14,9 +14,7 @@ export const GOOGLE_SCOPES = [
   "openid",
   "email",
   "profile",
-  "https://www.googleapis.com/auth/gmail.readonly",
   "https://www.googleapis.com/auth/gmail.send",
-  "https://www.googleapis.com/auth/gmail.compose",
   "https://www.googleapis.com/auth/drive.file",
   "https://www.googleapis.com/auth/documents",
 ];
@@ -107,7 +105,7 @@ export async function completeGoogleAuth(env: Env, accountId: string, code: stri
   const granted = (t.scope ?? "").split(" ");
   const pub = {
     email: info.email ?? "",
-    gmail: granted.some((s) => s.includes("gmail")),
+    gmail: granted.some((s) => s.endsWith("gmail.send")),
     drive: granted.some((s) => s.endsWith("drive.file")),
     docs: granted.some((s) => s.endsWith("documents")),
   };
@@ -147,7 +145,6 @@ async function accessToken(env: Env, accountId: string): Promise<string | null> 
 type Api = <T>(url: string, init?: RequestInit) => Promise<T>;
 
 const utf8b64url = (s: string) => b64url(new TextEncoder().encode(s));
-const decodeB64url = (s: string) => new TextDecoder().decode(fromB64url(s));
 /** RFC 2047 encoded-word, so non-ASCII subjects survive. */
 const encodeHeader = (s: string) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${btoa(String.fromCharCode(...new TextEncoder().encode(s)))}?=`);
 const clean = (s: unknown) => String(s ?? "").replace(/[\r\n]+/g, " ").trim();
@@ -158,19 +155,6 @@ function mime(args: Record<string, unknown>): string {
   return `${headers.join("\r\n")}\r\n\r\n${body}`;
 }
 
-type GmailPart = { mimeType?: string; body?: { data?: string }; parts?: GmailPart[]; headers?: { name: string; value: string }[] };
-
-function bodyText(p: GmailPart): string {
-  if (p.mimeType === "text/plain" && p.body?.data) return decodeB64url(p.body.data);
-  for (const c of p.parts ?? []) {
-    const t = bodyText(c);
-    if (t) return t;
-  }
-  if (p.mimeType === "text/html" && p.body?.data) return decodeB64url(p.body.data).replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<[^>]+>/g, " ").replace(/\s+\n/g, "\n").replace(/[ \t]+/g, " ");
-  return "";
-}
-
-const header = (p: GmailPart, name: string) => p.headers?.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value ?? "";
 const docId = (s: unknown) => String(s ?? "").match(/\/d\/([\w-]+)/)?.[1] ?? String(s ?? "").trim();
 
 function docText(doc: { title?: string; body?: { content?: { paragraph?: { elements?: { textRun?: { content?: string } }[] } }[] } }): string {
@@ -190,32 +174,9 @@ export async function googleTool(env: Env, accountId: string, tool: GoogleToolNa
   };
 
   switch (tool) {
-    case "gmail_search": {
-      const max = Math.min(25, Math.max(1, Number(args.max_results) || 10));
-      const list = await api<{ messages?: { id: string; threadId: string }[] }>(`${ep.gmail}/messages?${new URLSearchParams({ q: String(args.query ?? ""), maxResults: String(max) })}`);
-      if (!list.messages?.length) return "No messages match.";
-      const rows = await Promise.all(
-        list.messages.map(async (m) => {
-          const msg = await api<GmailPart & { id: string; threadId: string; snippet?: string; payload: GmailPart }>(`${ep.gmail}/messages/${m.id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`);
-          return `- id ${msg.id} · thread ${msg.threadId} · ${header(msg.payload, "Date")} · from ${header(msg.payload, "From")}\n  ${header(msg.payload, "Subject")}: ${msg.snippet ?? ""}`;
-        }),
-      );
-      return rows.join("\n");
-    }
-    case "gmail_read": {
-      const msg = await api<{ id: string; threadId: string; payload: GmailPart }>(`${ep.gmail}/messages/${encodeURIComponent(String(args.id ?? ""))}?format=full`);
-      const h = (n: string) => header(msg.payload, n);
-      return `From: ${h("From")}\nTo: ${h("To")}\nDate: ${h("Date")}\nSubject: ${h("Subject")}\nThread: ${msg.threadId}\n\n${bodyText(msg.payload).trim().slice(0, 20_000)}`;
-    }
-    case "gmail_draft":
     case "gmail_send": {
       if (!clean(args.to) || !clean(args.subject)) return "to and subject are required.";
-      const message = { raw: utf8b64url(mime(args)), ...(args.thread_id ? { threadId: String(args.thread_id) } : {}) };
-      if (tool === "gmail_draft") {
-        const d = await api<{ id: string }>(`${ep.gmail}/drafts`, { method: "POST", body: JSON.stringify({ message }) });
-        return `Draft created (id ${d.id}). The user can review and send it from Gmail.`;
-      }
-      const s = await api<{ id: string }>(`${ep.gmail}/messages/send`, { method: "POST", body: JSON.stringify(message) });
+      const s = await api<{ id: string }>(`${ep.gmail}/messages/send`, { method: "POST", body: JSON.stringify({ raw: utf8b64url(mime(args)) }) });
       return `Sent (message id ${s.id}) to ${clean(args.to)}.`;
     }
     case "drive_search": {

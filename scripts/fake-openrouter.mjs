@@ -95,7 +95,6 @@ function reply(body) {
     // Only calls made since the latest user message (this request), not earlier turns in the history.
     const sinceUser = msgs.slice(msgs.lastIndexOf(lastUser) + 1);
     const calledNow = (name) => sinceUser.some((m) => m.tool_calls?.some((c) => c.function.name === name));
-    if (has("gmail_search") && /check my email/i.test(u) && !called("gmail_search")) return { tool_calls: [call("gmail_search", { query: "is:unread" })] };
     if (has("gmail_send") && /email bob/i.test(u) && !called("gmail_send")) {
       return { tool_calls: [call("gmail_send", { to: "bob@example.com", subject: "Hello from shipwith", body: "Hi Bob, this was sent by shipwith." })] };
     }
@@ -132,7 +131,6 @@ function reply(body) {
   if (/<wake kind="routine"/.test(u)) return { content: "", tool_calls: [call("send_to_user", { text: "Standup in 5 minutes — here's your agenda." })] };
   if (/<wake kind="bot_message"/.test(u)) return { content: "Acknowledged the teammate." };
   if (/<wake kind="webhook"/.test(u)) return { tool_calls: [call("send_to_user", { text: "Heads up: the deploy failed.", urgency: "urgent" })] };
-  if (/check my email/i.test(u)) return { tool_calls: [call("tool_search", { query: "gmail inbox email" })] };
   if (/email bob/i.test(u)) return { tool_calls: [call("tool_search", { query: "send email gmail" })] };
   if (/run ls/i.test(u)) return { tool_calls: [call("shell", { command: "ls /workspace" })] };
   if (/write a file/i.test(u)) return { tool_calls: [call("write_file", { path: "hello.md", content: "# Hello from shipwith\n" })] };
@@ -172,7 +170,7 @@ const server = http.createServer(async (req, res) => {
     if (method === "auth.test") return json(200, { ok: true, team_id: "T1", user_id: "USHIPWITH", team: "Acme", user: "shipwith" });
     return json(200, { ok: true, ts: String(Date.now() / 1000) });
   }
-  // Fake Google: OAuth token endpoint, userinfo, Gmail, Drive and Docs (GOOGLE_TEST_BASE=<this>/google).
+  // Fake Google: OAuth token endpoint, userinfo, Gmail send, Drive and Docs (GOOGLE_TEST_BASE=<this>/google).
   if (url.pathname.startsWith("/google/")) {
     const path = url.pathname.slice("/google".length);
     const authed = (req.headers.authorization ?? "").startsWith("Bearer ya29.fake");
@@ -200,7 +198,7 @@ const server = http.createServer(async (req, res) => {
         return json(200, { access_token: "ya29.fake-login", expires_in: 3600, scope: "openid email profile", token_type: "Bearer", id_token: signJwt({ iss: "https://accounts.google.com", iat: now, exp: now + 3600, ...claims }) });
       }
       if (form.grant_type === "authorization_code" && form.code === "good-google-code") {
-        return json(200, { access_token: "ya29.fake-1", refresh_token: "1//fake-refresh", expires_in: 3600, scope: "openid https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/documents" });
+        return json(200, { access_token: "ya29.fake-1", refresh_token: "1//fake-refresh", expires_in: 3600, scope: "openid https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/documents" });
       }
       if (form.grant_type === "refresh_token" && form.refresh_token === "1//fake-refresh") return json(200, { access_token: "ya29.fake-2", expires_in: 3600 });
       return json(400, { error: "invalid_grant" });
@@ -210,19 +208,12 @@ const server = http.createServer(async (req, res) => {
       return json(200, {});
     }
     if (!authed) return json(401, { error: { message: "missing token" } });
-    const b64 = (t) => Buffer.from(t).toString("base64url");
-    const headers = [{ name: "From", value: "Alice <alice@example.com>" }, { name: "Subject", value: "October invoice" }, { name: "Date", value: "Thu, 15 Oct 2026 09:00:00 +0000" }, { name: "To", value: "e2e.user@gmail.test" }];
     if (path === "/userinfo") return json(200, { email: "e2e.user@gmail.test" });
-    if (path === "/gmail/v1/users/me/messages" && req.method === "GET") return json(200, { messages: [{ id: "m1", threadId: "t1" }] });
-    if (path === "/gmail/v1/users/me/messages/m1") {
-      return json(200, { id: "m1", threadId: "t1", snippet: "The invoice for October is attached.", payload: { headers, mimeType: "multipart/alternative", parts: [{ mimeType: "text/plain", body: { data: b64("Hi, the invoice for October is attached.") } }] } });
-    }
     if (path === "/gmail/v1/users/me/messages/send") {
       const body = JSON.parse(raw);
       record("gmail.send", { ...body, decoded: Buffer.from(body.raw, "base64url").toString("utf8") });
       return json(200, { id: "sent1", threadId: body.threadId ?? "t2" });
     }
-    if (path === "/gmail/v1/users/me/drafts") return json(200, { id: "draft1" });
     if (path === "/drive/v3/files") return json(200, { files: [{ id: "doc1", name: "Plan", mimeType: "application/vnd.google-apps.document", modifiedTime: "2026-10-16T10:00:00Z", webViewLink: "https://docs.google.com/document/d/doc1/edit" }] });
     if (path === "/docs/v1/documents" && req.method === "POST") return json(200, { documentId: "doc1" });
     if (path.startsWith("/docs/v1/documents/doc1:batchUpdate")) {

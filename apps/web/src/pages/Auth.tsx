@@ -102,7 +102,7 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
               </motion.span>
             </Link>
             <h1 className="mt-6 text-[28px] leading-[34px] font-semibold tracking-[-0.045em]">{mode === "signup" ? "Hire your first bot" : "Sign in to shipwith"}</h1>
-            <p className="mt-2 text-[15px] text-muted">{mode === "signup" ? "It gets its own computer, memory and schedule." : "Your bots kept working while you were away."}</p>
+            <p className="mt-2 text-[15px] text-muted">{mode === "signup" ? "It gets a cloud computer to work on, plus its own memory and schedule." : "Your bots kept working while you were away."}</p>
           </div>
           {(providers.apple || providers.google) && (
             <div className="relative mt-8 flex flex-col gap-3">

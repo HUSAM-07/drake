@@ -430,7 +430,7 @@ const GOOGLE_RESULT: Record<string, [string, "ok" | "err"]> = {
   error: ["Couldn't connect Google. Try again.", "err"],
 };
 
-/** Gmail, Drive and Docs for the bots, through one Google account. */
+/** Gmail (send only), Drive and Docs for the bots, through one Google account. */
 function GoogleCard() {
   const [s, setS] = useState<GoogleStatus | null>(null);
   const [busy, setBusy] = useState(false);
@@ -452,13 +452,13 @@ function GoogleCard() {
         <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.45)]"><Mail size={20} strokeWidth={2.3} /></span>
         <div className="flex-1">
           <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Google</h2>
-          <p className="text-[12.5px] text-muted">{s.configured ? `${s.email}${services ? ` · ${services}` : ""}` : "Let your bots search and draft email, and read and write Docs."}</p>
+          <p className="text-[12.5px] text-muted">{s.configured ? `${s.email}${services ? ` · ${services}` : ""}` : "Let your bots send email for you, and read and write Docs."}</p>
         </div>
         {s.configured && <span className="chip text-ok"><Check size={12} /> connected</span>}
       </div>
       {s.configured ? (
         <>
-          <p className="text-[12.5px] text-muted">Ask a bot things like "summarise my unread email" or "draft a reply to Alice". Sending email always asks you first.</p>
+          <p className="text-[12.5px] text-muted">Ask a bot things like "email Alice the meeting notes" or "write this up as a Doc". Sending email always asks you first, and shipwith never reads your inbox.</p>
           <button className="btn btn-ghost h-8 text-[12.5px] text-err" onClick={async () => { await api.removeConnector("google"); setS(await api.google()); }}>Disconnect Google</button>
         </>
       ) : (
