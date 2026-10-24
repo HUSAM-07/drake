@@ -46,7 +46,8 @@ export interface ToolRuntime {
 export const SUPABASE_TOOLS = ["supabase_query", "supabase_schema", "supabase_dry_run", "supabase_apply_migration"] as const;
 export type SupabaseToolName = (typeof SUPABASE_TOOLS)[number];
 
-export const GOOGLE_TOOLS = ["gmail_search", "gmail_read", "gmail_draft", "gmail_send", "drive_search", "docs_create", "docs_read", "docs_append"] as const;
+/** Gmail is send-only: no inbox reading or drafts, so the connector needs no restricted Google scopes. */
+export const GOOGLE_TOOLS = ["gmail_send", "drive_search", "docs_create", "docs_read", "docs_append"] as const;
 export type GoogleToolName = (typeof GOOGLE_TOOLS)[number];
 
 export type BrowserAction =
@@ -306,39 +307,11 @@ export const TOOLS: ToolDef[] = [
   },
   // ---- Google (needs the account's Google connection) ----
   {
-    name: "gmail_search",
-    description: "Search the user's Gmail with Gmail search syntax (e.g. 'is:unread newer_than:2d', 'from:alice invoice'). Returns id, date, sender, subject and snippet per message.",
-    parameters: { type: "object", properties: { query: str("Gmail search query"), max_results: { type: "number", description: "Default 10, max 25" } }, required: ["query"] },
-    core: false,
-    sensitive: false,
-    keywords: ["gmail", "email", "inbox", "mail", "unread", "google"],
-  },
-  {
-    name: "gmail_read",
-    description: "Read one Gmail message in full (headers and plain-text body) by the id from gmail_search.",
-    parameters: { type: "object", properties: { id: str("Message id") }, required: ["id"] },
-    core: false,
-    sensitive: false,
-    keywords: ["gmail", "email", "read", "message", "mail"],
-  },
-  {
-    name: "gmail_draft",
-    description: "Create a Gmail draft for the user to review and send themselves. Prefer this over gmail_send unless the user asked you to send.",
-    parameters: {
-      type: "object",
-      properties: { to: str("Recipient address(es), comma-separated"), subject: str("Subject"), body: str("Plain-text body"), cc: str("Cc address(es)"), thread_id: str("Reply in this thread (from gmail_search)") },
-      required: ["to", "subject", "body"],
-    },
-    core: false,
-    sensitive: false,
-    keywords: ["gmail", "email", "draft", "reply", "compose", "write"],
-  },
-  {
     name: "gmail_send",
-    description: "Send an email from the user's Gmail. Only when the user clearly wants it sent; otherwise use gmail_draft.",
+    description: "Send an email from the user's Gmail. Only when the user clearly wants it sent. shipwith can't read the user's inbox.",
     parameters: {
       type: "object",
-      properties: { to: str("Recipient address(es), comma-separated"), subject: str("Subject"), body: str("Plain-text body"), cc: str("Cc address(es)"), thread_id: str("Reply in this thread (from gmail_search)") },
+      properties: { to: str("Recipient address(es), comma-separated"), subject: str("Subject"), body: str("Plain-text body"), cc: str("Cc address(es)") },
       required: ["to", "subject", "body"],
     },
     core: false,

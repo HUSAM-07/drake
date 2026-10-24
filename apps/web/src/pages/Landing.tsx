@@ -247,7 +247,7 @@ export function Landing() {
                 It works nights, skips lunch, and only bugs you when it actually matters. <span className="text-faint">Your coffee machine could never.</span>
               </motion.p>
               <motion.p initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.16 }} className="mt-4 max-w-[52ch] text-[16px] leading-[1.6] text-muted">
-                Its own computer, its own memory, its own schedule. Give it a job, close the laptop, and hear back on the web, in your terminal, on Telegram or in Slack.
+                A cloud computer to work on, plus its own memory and schedule. Give it a job, close the laptop, and hear back on the web, in your terminal, on Telegram or in Slack.
               </motion.p>
               <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.2 }} className="mt-10 flex flex-wrap items-center gap-3">
                 <LiquidButton to={cta} shimmer className="btn-primary h-12 px-6 text-[15px]">
@@ -351,7 +351,7 @@ export function Landing() {
         <section id="features" className="relative border-b border-line">
           <SectionHead eyebrow="Features" title="Built like infrastructure. Feels like a teammate." />
           <div className="cells grid-cols-1 border-t border-line md:grid-cols-3">
-            <Cell className="md:col-span-2" eyebrow="Computer" icon={<Terminal size={15} />} title="Its own computer" body="A persistent Linux machine per account, shared by your bots: terminal, files and browser. It sleeps when idle and wakes on the next task, right where it left off.">
+            <Cell className="md:col-span-2" eyebrow="Computer" icon={<Terminal size={15} />} title="A computer to work on" body="A persistent Linux machine per account, shared by your bots: terminal, files and browser. It sleeps when idle and wakes on the next task, right where it left off.">
               <pre className="overflow-x-auto rounded-[14px] bg-bg-2 p-5 font-mono text-[13px] leading-relaxed text-text-2 shadow-[inset_0_0_0_1px_var(--line)]">
                 <span className="text-faint">$</span> git clone github.com/acme/api && cd api{"\n"}
                 <span className="text-faint">$</span> npm test{"\n"}
