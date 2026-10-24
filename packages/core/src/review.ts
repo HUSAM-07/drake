@@ -34,6 +34,8 @@ export function ruleReview(input: ReviewInput): ReviewResult | null {
   for (const rule of HARD_DENY) {
     if (rule.pattern.test(flat)) return { verdict: "deny", reason: `blocked: ${rule.reason}`, by: "rule" };
   }
+  // Email goes out under the user's name: always their call, never the review model's.
+  if (input.tool === "gmail_send") return { verdict: "ask", reason: "sending email always needs your approval", by: "rule" };
   if (input.tool === "shell" && typeof input.args.command === "string" && SAFE_SHELL.test(input.args.command)) {
     return { verdict: "allow", reason: "read-only shell command", by: "rule" };
   }

@@ -430,6 +430,9 @@ async function main() {
   const g1 = (await api("GET", "/api/connectors/google")).json;
   ok(g1.configured && g1.email === "e2e.user@gmail.test" && g1.gmail && g1.docs && g1.drive, "status shows the Google account and granted services");
   await say(primary.id, "email bob a hello");
+  const mailApproval = await until(async () => (await api("GET", "/api/approvals")).json.find((a) => a.tool === "gmail_send" && a.status === "pending"), "gmail_send approval");
+  ok(!(await outbox()).some((o) => o.service === "google" && o.method === "gmail.send"), "sending email waits for the user's approval (a fixed rule, not the review model)");
+  await api("POST", `/api/approvals/${primary.id}/${mailApproval.id}`, { decision: "approve" });
   await waitIdle(primary.id, "gmail send run");
   const sys = (await (await fetch(`${FAKE}/last-system`)).json()).system;
   ok(/# Connected accounts/.test(sys) && /Google \(e2e\.user@gmail\.test\): Gmail \(send only/.test(sys) && /gmail_send/.test(sys) && !/gmail_(search|read|draft)/.test(sys), "right after connecting, the bot's prompt lists Google as send-only, without inbox tools");

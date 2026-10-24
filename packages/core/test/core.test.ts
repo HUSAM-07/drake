@@ -63,6 +63,11 @@ describe("review rules", () => {
     expect(ruleReview({ ...base, tool: "shell", args: { command: "ls -la /workspace" } })?.verdict).toBe("allow");
     expect(ruleReview({ ...base, tool: "shell", args: { command: "ls; rm x" } })).toBeNull();
   });
+  it("always asks before sending email, even when the user asked for it", () => {
+    const r = ruleReview({ ...base, tool: "gmail_send", request: "email bob the notes", args: { to: "bob@example.com", subject: "Notes", body: "Hi" } });
+    expect(r?.verdict).toBe("ask");
+    expect(r?.by).toBe("rule");
+  });
 });
 
 describe("tools & memory", () => {
