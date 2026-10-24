@@ -11,6 +11,7 @@ import {
   id as newId,
   nextCronRun,
   rankMemories,
+  PlanHandoff,
   runPlan,
   safeJsonParse,
   selectBatch,
@@ -120,6 +121,8 @@ export class BotAgent extends DurableObject<Env> {
   private sql: SqlStorage;
   private pending: Promise<unknown>[] = [];
   private waiters = new Map<string, (v: { decision: "approved" | "rejected" }) => void>();
+  /** Steps running right now, by run and step name, shared by the engine and the head start. */
+  private inflight = new Map<string, Promise<StepOutput>>();
   private accountCache: {
     skills: { name: string; description: string }[];
     team: { handle: string; name: string; role: string }[];
@@ -433,7 +436,10 @@ export class BotAgent extends DurableObject<Env> {
     }
     try {
       if (engine.name === "inline") this.ctx.waitUntil(this.runInline(run.id));
-      else await engine.start({ runId: run.id, botId: run.botId, accountId: this.config().accountId });
+      else {
+        await engine.start({ runId: run.id, botId: run.botId, accountId: this.config().accountId });
+        this.ctx.waitUntil(this.headStart(run.id));
+      }
     } catch (err) {
       run.status = "failed";
       run.error = `engine start failed: ${(err as Error).message}`;
@@ -445,6 +451,29 @@ export class BotAgent extends DurableObject<Env> {
     }
     this.scheduleAlarm();
     return run.id;
+  }
+
+  /**
+   * A durable engine takes seconds to start an instance (Workflows queued 2–4.5s before its first
+   * step in production). Meanwhile the bot walks the same plan itself, through the same memoised
+   * steps; the engine, once running, reads those results or waits on the step in flight, and carries
+   * on. Approvals and any error hand over to the engine, which owns durable waits and retries.
+   */
+  private async headStart(runId: string): Promise<void> {
+    const io: PlanIO = {
+      step: async (name, input) => {
+        if (input.kind === "approval") throw new PlanHandoff();
+        try {
+          return (await this.step(runId, name, input)) as any;
+        } catch {
+          throw new PlanHandoff();
+        }
+      },
+      waitForEvent: async () => {
+        throw new PlanHandoff();
+      },
+    };
+    await runPlan(io, { maxIterations: Number(this.env.MAX_ITERATIONS) || 24 }).catch((err) => console.error("head start", err));
   }
 
   private async runInline(runId: string): Promise<void> {
@@ -523,10 +552,23 @@ export class BotAgent extends DurableObject<Env> {
 
   // ================================================================ step execution
 
-  /** Execute one durable step. Memoised by (runId, name) so engine retries never repeat side effects. */
+  /**
+   * Execute one durable step. Memoised by (runId, name) so engine retries never repeat side effects,
+   * and shared while in flight, so the engine and the head start never run the same step twice.
+   */
   async step(runId: string, name: string, input: StepInput): Promise<StepOutput> {
+    // No awaits until the step is registered: the DO is single-threaded, so this check is atomic.
     const memo = this.sql.exec<{ output: string }>(`SELECT output FROM run_steps WHERE run_id = ? AND name = ?`, runId, name).toArray()[0];
     if (memo) return JSON.parse(memo.output) as StepOutput;
+    const key = `${runId}\u0000${name}`;
+    const running = this.inflight.get(key);
+    if (running) return running;
+    const p = this.runStep(runId, name, input).finally(() => this.inflight.delete(key));
+    this.inflight.set(key, p);
+    return p;
+  }
+
+  private async runStep(runId: string, name: string, input: StepInput): Promise<StepOutput> {
     await this.loadAccountContext();
     const run = this.getRunSync(runId);
     const harness = this.harness(run, await this.openRouterKey());
