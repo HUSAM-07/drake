@@ -1,0 +1,467 @@
+// Trace Waterfall: where an agent run's time and money go. One row per span (the run, its
+// sub-agents, model calls, tool calls), bars on a shared timeline, totals on top. Live runs grow
+// in place: pass a ticking `now` and new spans as they arrive. Pure view: no fetching here.
+import type { Span } from "@shipwith/core";
+import { Aperture, Bot, Brain, ChevronRight, Clock, Database, FileText, Folder, Globe, LayoutGrid, Mail, MessageSquare, Search, Sparkle, Terminal, TriangleAlert, Wrench, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { GithubIcon, SlackIcon } from "./ui";
+
+export type TraceStatus = "live" | "done" | "failed";
+
+// ---------------------------------------------------------------- formatting
+
+export function fmtDur(ms: number): string {
+  if (ms < 1000) return `${Math.max(0, Math.round(ms))}ms`;
+  const s = ms / 1000;
+  if (s < 10) return `${s.toFixed(1)}s`;
+  if (s < 60) return `${Math.floor(s)}s`;
+  return `${Math.floor(s / 60)}m ${String(Math.floor(s % 60)).padStart(2, "0")}s`;
+}
+const fmtTick = (sec: number) => (sec < 60 ? `${sec}s` : sec % 60 ? `${Math.floor(sec / 60)}m ${sec % 60}s` : `${sec / 60}m`);
+export const fmtCost = (c: number) => (c === 0 ? "$0" : c < 0.001 ? `$${c.toFixed(4)}` : c < 0.01 ? `$${c.toFixed(3)}` : `$${c.toFixed(2)}`);
+const fmtTokens = (n: number) => (n < 1000 ? String(n) : n < 100_000 ? `${(n / 1000).toFixed(1)}k` : `${Math.round(n / 1000)}k`);
+
+/**
+ * The time axis: a "nice" step that keeps it to about four labels, and an end snapped up to the
+ * next tick with a little room past the latest moment. It re-scales in steps as a run grows.
+ */
+const STEPS = [1, 2, 5, 10, 15, 20, 30, 60, 90, 120, 300, 600, 900, 1800, 3600];
+function axis(elapsedMs: number) {
+  const raw = Math.max(9, (elapsedMs / 1000) * 1.1);
+  const step = STEPS.find((s) => raw / s < 4.6) ?? 3600;
+  const end = Math.ceil(raw / step) * step;
+  const ticks: number[] = [];
+  for (let t = 0; t < end; t += step) ticks.push(t);
+  return { domain: end * 1000, ticks };
+}
+
+// ---------------------------------------------------------------- tree
+
+interface Node {
+  span: Span;
+  children: Node[];
+  depth: number;
+  start: number;
+  end: number;
+  /** Own cost for leaves; children's total for agents (they have none of their own). */
+  cost: number;
+  tokensIn: number;
+  tokensOut: number;
+  descendants: number;
+  leaves: Node[];
+}
+
+function buildTree(spans: Span[], endOf: (s: Span) => number): Node[] {
+  const byId = new Map<string, Node>();
+  for (const s of spans) byId.set(s.id, { span: s, children: [], depth: 0, start: s.startedAt, end: endOf(s), cost: s.cost, tokensIn: s.tokensIn, tokensOut: s.tokensOut, descendants: 0, leaves: [] });
+  const roots: Node[] = [];
+  for (const n of byId.values()) {
+    const p = n.span.parentId ? byId.get(n.span.parentId) : undefined;
+    (p ? p.children : roots).push(n);
+  }
+  const visit = (n: Node, depth: number): void => {
+    n.depth = depth;
+    n.children.sort((a, b) => a.start - b.start || a.span.id.localeCompare(b.span.id));
+    for (const c of n.children) {
+      visit(c, depth + 1);
+      n.cost += c.cost;
+      n.tokensIn += c.tokensIn;
+      n.tokensOut += c.tokensOut;
+      n.descendants += 1 + c.descendants;
+      n.leaves.push(...(c.children.length ? c.leaves : [c]));
+      n.end = Math.max(n.end, c.end);
+    }
+  };
+  roots.sort((a, b) => a.start - b.start);
+  for (const r of roots) visit(r, 0);
+  return roots;
+}
+
+// ---------------------------------------------------------------- icons
+
+const NAMES: Record<string, string> = {
+  github: "GitHub", notion: "Notion", figma: "Figma", stripe: "Stripe", hubspot: "HubSpot", slack: "Slack", gmail: "Gmail", docs: "Google Docs", drive: "Google Drive",
+  terminal: "Shell", files: "Files", globe: "Web", search: "Search", database: "Database", memory: "Memory", message: "Message", bot: "Team", clock: "Routines", board: "Board", tool: "Tool",
+};
+
+function Claude() {
+  return (
+    <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden>
+      <g stroke="#E2734C" strokeWidth="2.3" strokeLinecap="round">
+        {Array.from({ length: 6 }, (_, i) => (
+          <line key={i} x1="12" y1="3.2" x2="12" y2="20.8" transform={`rotate(${i * 30} 12 12)`} />
+        ))}
+      </g>
+    </svg>
+  );
+}
+const Mark = ({ bg, children }: { bg: string; children: ReactNode }) => (
+  <span className="grid h-[13px] w-[13px] place-items-center rounded-[3px] text-[8.5px] leading-none font-bold text-white" style={{ background: bg }}>
+    {children}
+  </span>
+);
+function Figma() {
+  return (
+    <svg viewBox="0 0 12 18" width="9" height="13" aria-hidden>
+      <circle cx="3" cy="3" r="3" fill="#F24E1E" /><circle cx="9" cy="3" r="3" fill="#FF7262" /><circle cx="3" cy="9" r="3" fill="#A259FF" /><circle cx="9" cy="9" r="3" fill="#1ABCFE" /><circle cx="3" cy="15" r="3" fill="#0ACF83" />
+    </svg>
+  );
+}
+
+function SpanIcon({ span }: { span: Span }) {
+  const s = span.service ?? "";
+  if (span.kind !== "tool") {
+    if (s === "anthropic") return <Claude />;
+    if (s === "openai") return <Aperture size={13} className="text-[var(--tw-text)]" />;
+    if (s === "google") return <Sparkle size={13} className="text-[#5b8def]" />;
+    return <Bot size={13} className="text-[var(--tw-muted)]" />;
+  }
+  const i = 13;
+  switch (s) {
+    case "github": return <GithubIcon size={i} className="text-[var(--tw-text)]" />;
+    case "slack": return <SlackIcon size={i} className="text-[#E8A33D]" />;
+    case "notion": return <Mark bg="#262626">N</Mark>;
+    case "stripe": return <Mark bg="#635BFF">S</Mark>;
+    case "hubspot": return <Mark bg="#FF7A59">H</Mark>;
+    case "figma": return <Figma />;
+    case "gmail": return <Mail size={i} className="text-[#EA4335]" />;
+    case "docs": return <FileText size={i} className="text-[#4285F4]" />;
+    case "drive": return <Folder size={i} className="text-[#F4B400]" />;
+    case "search": return <Search size={i} className="text-[var(--tw-seg-tool)]" />;
+    case "database": return <Database size={i} className="text-[#5b8def]" />;
+    case "globe": return <Globe size={i} className="text-[#4f7bff]" />;
+    case "terminal": return <Terminal size={i} className="text-[var(--tw-text)]" />;
+    case "files": return <Folder size={i} className="text-[var(--tw-muted)]" />;
+    case "memory": return <Brain size={i} className="text-[#e879f9]" />;
+    case "message": return <MessageSquare size={i} className="text-[var(--tw-muted)]" />;
+    case "bot": return <Bot size={i} className="text-[var(--tw-muted)]" />;
+    case "clock": return <Clock size={i} className="text-[var(--tw-muted)]" />;
+    case "board": return <LayoutGrid size={i} className="text-[var(--tw-muted)]" />;
+    default: return <Wrench size={i} className="text-[var(--tw-muted)]" />;
+  }
+}
+
+// ---------------------------------------------------------------- bits
+
+/** Numbers that roll: each character slides when it changes (keyed from the right, so "9.9s" → "10s" reads well). */
+function Roll({ text, className = "" }: { text: string; className?: string }) {
+  const chars = [...text];
+  return (
+    <span className={`inline-flex tabular-nums ${className}`} aria-label={text}>
+      {chars.map((ch, i) => (
+        <span key={chars.length - i} className="relative inline-flex h-[1.25em] overflow-hidden" aria-hidden>
+          <AnimatePresence initial={false} mode="popLayout">
+            <motion.span key={ch} className="inline-block" initial={{ y: "65%", opacity: 0.25 }} animate={{ y: 0, opacity: 1 }} exit={{ y: "-65%", opacity: 0 }} transition={{ duration: 0.32, ease: [0.22, 0.9, 0.3, 1] }}>
+              {ch === " " ? "\u00a0" : ch}
+            </motion.span>
+          </AnimatePresence>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+const Spinner = () => <span className="tw-spin inline-block h-[10px] w-[10px] shrink-0 rounded-full border-[1.5px] border-[var(--tw-faint)] border-t-transparent" aria-label="running" />;
+
+function Pill({ status }: { status: Span["status"] | TraceStatus }) {
+  const map: Record<string, [string, string]> = {
+    live: ["Live", "tw-pill-blue"],
+    running: ["Running", "tw-pill-blue"],
+    done: ["Done", "tw-pill-green"],
+    failed: ["Failed", "tw-pill-red"],
+    cancelled: ["Cancelled", "tw-pill-grey"],
+  };
+  const [label, cls] = map[status] ?? map.done;
+  return (
+    <span className={`inline-flex h-[22px] items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-medium ${cls}`}>
+      {(status === "live" || status === "running") && <span className="tw-pulse h-[6px] w-[6px] rounded-full bg-current" />}
+      {label}
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------- the component
+
+const ROW = 34;
+const INDENT = 18;
+
+export function TraceWaterfall({ title, status, spans, now, className = "" }: { title: string; status: TraceStatus; spans: Span[]; now: number; className?: string }) {
+  const live = status === "live";
+  const runEnd = useMemo(() => Math.max(...spans.map((s) => s.endedAt ?? s.startedAt), 0), [spans]);
+  const endOf = (s: Span) => s.endedAt ?? (live ? Math.max(now, s.startedAt) : runEnd);
+  const roots = useMemo(() => buildTree(spans, endOf), [spans, live ? now : runEnd]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const t0 = roots.length ? Math.min(...roots.map((r) => r.start)) : now;
+  const tEnd = live ? Math.max(now, t0) : Math.max(t0, ...roots.map((r) => r.end));
+  const elapsed = tEnd - t0;
+  const { domain, ticks } = axis(elapsed);
+  const pct = (t: number) => ((t - t0) / domain) * 100;
+
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [hover, setHover] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const wrap = useRef<HTMLDivElement>(null);
+
+  // Flat list of visible rows.
+  const rows: Node[] = [];
+  const all: Node[] = [];
+  const walk = (n: Node, shown: boolean) => {
+    all.push(n);
+    if (shown) rows.push(n);
+    for (const c of n.children) walk(c, shown && !collapsed.has(n.span.id));
+  };
+  for (const r of roots) walk(r, true);
+
+  const leaves = all.filter((n) => !n.children.length && n.span.kind !== "agent");
+  const slowest = leaves.length > 1 ? leaves.reduce((a, b) => (b.end - b.start > a.end - a.start ? b : a)) : null;
+  const totals = {
+    cost: spans.reduce((s, x) => s + x.cost, 0),
+    tokens: spans.reduce((s, x) => s + x.tokensIn + x.tokensOut, 0),
+    llm: spans.filter((s) => s.kind === "llm").length,
+    tools: spans.filter((s) => s.kind === "tool").length,
+    errors: spans.filter((s) => s.status === "failed").length,
+  };
+
+  useEffect(() => {
+    if (!selected) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setSelected(null);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selected]);
+
+  const toggle = (id: string) =>
+    setCollapsed((c) => {
+      const next = new Set(c);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+
+  const selIndex = rows.findIndex((r) => r.span.id === selected);
+  const sel = selIndex >= 0 ? rows[selIndex] : null;
+
+  return (
+    <div className={`trace tw-card w-full overflow-hidden rounded-[18px] ${className}`}>
+      {/* Header */}
+      <div className="flex h-[44px] items-center gap-2 px-4">
+        <Sparkle size={13} className="shrink-0 fill-current text-[var(--tw-blue)]" />
+        <span className="text-[13px] font-semibold text-[var(--tw-text)]">Trace</span>
+        <span className="min-w-0 truncate text-[13px] text-[var(--tw-muted)]">{title}</span>
+        <span className="ml-auto shrink-0">
+          <Pill status={status} />
+        </span>
+      </div>
+
+      <div className="mx-2 mb-2 overflow-x-auto rounded-[14px] tw-panel">
+        <div className="min-w-[720px]" ref={wrap}>
+          {/* Metrics */}
+          <div className="grid grid-cols-6 border-b border-[var(--tw-line)] py-3">
+            {(
+              [
+                ["Duration", fmtDur(elapsed)],
+                ["Cost", fmtCost(totals.cost)],
+                ["Tokens", fmtTokens(totals.tokens)],
+                ["LLM calls", String(totals.llm)],
+                ["Tool calls", String(totals.tools)],
+                ["Errors", String(totals.errors)],
+              ] as const
+            ).map(([label, value], i) => (
+              <div key={label} className={`px-4 ${i ? "border-l border-[var(--tw-line)]" : ""}`}>
+                <div className="text-[11.5px] text-[var(--tw-muted)]">{label}</div>
+                <Roll text={value} className={`mt-0.5 text-[15px] font-semibold ${label === "Errors" && totals.errors ? "text-[var(--tw-err-b)]" : "text-[var(--tw-text)]"}`} />
+              </div>
+            ))}
+          </div>
+
+          {/* Table */}
+          <div className="relative grid grid-cols-[minmax(240px,34%)_1fr] pb-1.5">
+            {/* Axis */}
+            <div className="flex h-[30px] items-center border-b border-r border-[var(--tw-line)] px-4 text-[11.5px] text-[var(--tw-muted)]">Span</div>
+            <div className="relative h-[30px] border-b border-[var(--tw-line)]">
+              {ticks.map((t) => (
+                <span key={t} className="absolute top-1/2 -translate-y-1/2 pl-1.5 text-[11px] text-[var(--tw-muted)] tabular-nums transition-[left] duration-500" style={{ left: `${pct(t0 + t * 1000)}%` }}>
+                  {fmtTick(t)}
+                </span>
+              ))}
+            </div>
+
+            {/* Grid lines and the live "now" line, behind the bars */}
+            <div className="pointer-events-none absolute top-0 right-0 bottom-0 left-[max(240px,34%)]">
+              {ticks.map((t) => (
+                <span key={t} className="absolute top-[30px] bottom-0 w-px bg-[var(--tw-grid)] transition-[left] duration-500" style={{ left: `${pct(t0 + t * 1000)}%` }} />
+              ))}
+              {live && (
+                <span className="absolute top-[22px] bottom-0 w-px bg-[var(--tw-blue)]" style={{ left: `${pct(now)}%` }}>
+                  <span className="absolute -top-[3px] -left-[3px] h-[7px] w-[7px] rounded-full bg-[var(--tw-blue)]" />
+                </span>
+              )}
+            </div>
+
+            {/* Rows */}
+            {rows.map((n) => {
+              const s = n.span;
+              const open = n.children.length > 0 && !collapsed.has(s.id);
+              const isCollapsed = n.children.length > 0 && collapsed.has(s.id);
+              const running = s.endedAt === null && live;
+              const failed = s.status === "failed";
+              const hot = hover === s.id || selected === s.id;
+              const dur = n.end - n.start;
+              const label = `${fmtDur(dur)}${n.cost > 0 ? ` · ${fmtCost(n.cost)}` : ""}`;
+              const rowEvents = {
+                onMouseEnter: () => setHover(s.id),
+                onMouseLeave: () => setHover((h) => (h === s.id ? null : h)),
+                onClick: () => setSelected((x) => (x === s.id ? null : s.id)),
+              };
+              return (
+                <Fragment key={s.id}>
+                  {/* Left: tree */}
+                  <div {...rowEvents} className={`tw-in relative flex cursor-pointer items-center gap-2 border-r border-[var(--tw-line)] pr-3 ${hot ? "bg-[var(--tw-hover)]" : ""}`} style={{ height: ROW, paddingLeft: 12 + n.depth * INDENT }}>
+                    {Array.from({ length: n.depth }, (_, d) => (
+                      <span key={d} className="absolute top-0 bottom-0 w-px bg-[var(--tw-guide)]" style={{ left: 12 + d * INDENT + 6 }} />
+                    ))}
+                    {n.children.length ? (
+                      <button
+                        className="grid h-4 w-4 shrink-0 place-items-center rounded text-[var(--tw-faint)] hover:text-[var(--tw-text)]"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggle(s.id);
+                        }}
+                        aria-label={open ? "Collapse" : "Expand"}
+                      >
+                        <ChevronRight size={13} className={`transition-transform duration-200 ${open ? "rotate-90" : ""}`} />
+                      </button>
+                    ) : (
+                      <span className="w-4 shrink-0" />
+                    )}
+                    <span className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-[6px] tw-tile">
+                      <SpanIcon span={s} />
+                    </span>
+                    <span className="min-w-0 truncate text-[13px]">
+                      <span className="font-medium text-[var(--tw-text)]">{s.name}</span>
+                      {s.detail && <span className="ml-1.5 text-[var(--tw-muted)]">{s.detail}</span>}
+                    </span>
+                    {running && <Spinner />}
+                    {failed && <TriangleAlert size={12} className="shrink-0 text-[var(--tw-err-b)]" />}
+                    {isCollapsed && <span className="ml-auto shrink-0 rounded-[5px] bg-[var(--tw-chip)] px-1.5 py-px text-[11px] text-[var(--tw-muted)] tabular-nums">+{n.descendants}</span>}
+                  </div>
+
+                  {/* Right: bar */}
+                  <div {...rowEvents} className={`tw-in relative cursor-pointer ${hot ? "bg-[var(--tw-hover)]" : ""}`} style={{ height: ROW }}>
+                    {isCollapsed ? (
+                      <div className="absolute top-1/2 h-[5px] -translate-y-1/2" style={{ left: `${pct(n.start)}%`, width: `${Math.max(0.3, pct(n.end) - pct(n.start))}%` }}>
+                        {n.leaves.map((l) => (
+                          <span
+                            key={l.span.id}
+                            className="absolute top-0 h-full rounded-full transition-[left,width] duration-300"
+                            style={{
+                              left: `${((l.start - n.start) / Math.max(1, n.end - n.start)) * 100}%`,
+                              width: `max(3px, ${((l.end - l.start) / Math.max(1, n.end - n.start)) * 100}%)`,
+                              background: l.span.status === "failed" ? "var(--tw-seg-err)" : l.span.kind === "llm" ? "var(--tw-seg-llm)" : "var(--tw-seg-tool)",
+                            }}
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <span
+                        className={`absolute top-1/2 h-[14px] -translate-y-1/2 rounded-[5px] border transition-[left,width] duration-300 ease-linear ${failed ? "tw-bar-err" : s.kind === "llm" ? "tw-bar-llm" : s.kind === "tool" ? "tw-bar-tool" : "tw-bar-agent"} ${running ? "tw-running" : ""} ${hot ? "tw-hot" : ""}`}
+                        style={{ left: `${pct(n.start)}%`, width: `max(4px, ${pct(n.end) - pct(n.start)}%)` }}
+                      />
+                    )}
+                    <span className="absolute top-1/2 flex -translate-y-1/2 items-center gap-2 pl-2 text-[12px] whitespace-nowrap text-[var(--tw-muted)] tabular-nums transition-[left] duration-300 ease-linear" style={{ left: `${pct(n.end)}%` }}>
+                      {label}
+                      {slowest?.span.id === s.id && <span className="rounded-[6px] bg-[var(--tw-warn-bg)] px-1.5 py-px text-[11px] font-medium text-[var(--tw-warn)]">Slowest</span>}
+                    </span>
+                  </div>
+                </Fragment>
+              );
+            })}
+
+            {/* Detail card, under the selected row */}
+            <AnimatePresence>
+              {sel && (
+                <Detail
+                  key={sel.span.id}
+                  node={sel}
+                  t0={t0}
+                  top={30 + (selIndex + 1) * ROW + 6}
+                  leftPct={pct(sel.start)}
+                  onClose={() => setSelected(null)}
+                />
+              )}
+            </AnimatePresence>
+          </div>
+          {/* Room for the detail card under the last rows */}
+          {sel && <div style={{ height: Math.max(0, 300 - (rows.length - selIndex - 1) * ROW) }} />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Detail({ node, t0, top, leftPct, onClose }: { node: Node; t0: number; top: number; leftPct: number; onClose: () => void }) {
+  const s = node.span;
+  const sub = s.kind === "agent" ? (s.parentId ? "Sub-agent" : "Agent") : s.kind === "llm" ? "LLM call" : "Tool call";
+  const via = s.kind === "tool" ? NAMES[s.service ?? ""] ?? s.service : s.detail;
+  const facts: [string, string][] = [
+    ["Duration", fmtDur(node.end - node.start)],
+    ["Started", `+${fmtDur(node.start - t0)}`],
+  ];
+  if (node.cost > 0) facts.push(["Cost", fmtCost(node.cost)]);
+  if (node.tokensIn || node.tokensOut) facts.push(["Tokens in", fmtTokens(node.tokensIn)], ["Tokens out", fmtTokens(node.tokensOut)]);
+  if (node.children.length) facts.push(["Spans", String(node.descendants)]);
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: -6, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, y: -4, scale: 0.98 }}
+      transition={{ type: "spring", stiffness: 420, damping: 32 }}
+      className="tw-detail absolute z-10 w-[300px] rounded-[14px] p-3"
+      // Under the span's bar: the timeline column starts at max(240px, 34%) and takes the rest.
+      style={{ top, left: `clamp(8px, calc(max(240px, 34%) + (100% - max(240px, 34%)) * ${(leftPct / 100).toFixed(4)} - 12px), calc(100% - 308px))` }}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="flex items-start gap-2.5">
+        <span className="mt-0.5 grid h-[26px] w-[26px] shrink-0 place-items-center rounded-[7px] tw-tile">
+          <SpanIcon span={s} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[13px] font-semibold text-[var(--tw-text)]">{s.name}</div>
+          <div className="truncate text-[11.5px] text-[var(--tw-muted)]">
+            {sub}
+            {via ? ` · ${via}` : ""}
+          </div>
+        </div>
+        <Pill status={s.status} />
+        <button className="grid h-5 w-5 place-items-center rounded text-[var(--tw-faint)] hover:text-[var(--tw-text)]" onClick={onClose} aria-label="Close">
+          <X size={13} />
+        </button>
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-x-3 gap-y-2.5 rounded-[10px] bg-[var(--tw-inset)] p-2.5">
+        {facts.map(([k, v]) => (
+          <div key={k}>
+            <div className="text-[10.5px] text-[var(--tw-muted)]">{k}</div>
+            <div className="text-[13px] font-semibold text-[var(--tw-text)] tabular-nums">{v}</div>
+          </div>
+        ))}
+      </div>
+      {s.error && (
+        <div className="mt-2.5 flex gap-2 rounded-[10px] bg-[var(--tw-err-bg)] p-2.5 text-[12px] leading-snug text-[var(--tw-err-text)]">
+          <TriangleAlert size={13} className="mt-px shrink-0" />
+          {s.error}
+        </div>
+      )}
+      {s.input && (
+        <div className="mt-2.5">
+          <div className="text-[10.5px] text-[var(--tw-muted)]">Input</div>
+          <div className="mt-0.5 line-clamp-3 text-[12px] leading-snug text-[var(--tw-text-2)]">{s.input}</div>
+        </div>
+      )}
+      {s.output && (
+        <div className="mt-2">
+          <div className="text-[10.5px] text-[var(--tw-muted)]">Output</div>
+          <div className="mt-0.5 line-clamp-3 text-[12px] leading-snug text-[var(--tw-text-2)]">{s.output}</div>
+        </div>
+      )}
+    </motion.div>
+  );
+}

@@ -11,6 +11,7 @@ export * from "./harness/tools";
 export * from "./harness/execute";
 export * from "./harness/plan";
 export * from "./harness/harness";
+export { argSummary, clip, llmName, modelFamily, toolService, usageFields } from "./harness/spans";
 export * from "./harness/inline";
 export * from "./models";
 export * from "./sql";

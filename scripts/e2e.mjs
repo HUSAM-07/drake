@@ -297,6 +297,20 @@ async function main() {
   await waitIdle(primary.id, "ls run");
   ok((await lastAssistant(primary.id))?.text.startsWith("Done. exit code 0"), "shell ls (rule-approved) ran");
 
+  console.log("trace");
+  const lsRun = await lastRun(primary.id);
+  const tr = await api("GET", `/api/bots/${primary.id}/runs/${lsRun.id}/trace`);
+  const spans = tr.json.spans ?? [];
+  const rootSpan = spans.find((s) => s.parentId === null);
+  ok(tr.status === 200 && rootSpan?.kind === "agent" && rootSpan.name === primary.name && rootSpan.status === "done" && rootSpan.endedAt === lsRun.endedAt, "a run's trace has a finished root span for the bot");
+  const shellSpan = spans.find((s) => s.kind === "tool" && s.name === "shell");
+  ok(shellSpan && shellSpan.detail === "ls /workspace" && shellSpan.service === "terminal" && shellSpan.parentId === rootSpan.id && shellSpan.endedAt >= shellSpan.startedAt && shellSpan.status === "done", "the shell call is a tool span with its command and timing");
+  const llmSpans = spans.filter((s) => s.kind === "llm");
+  ok(llmSpans.length === lsRun.steps && llmSpans.every((s) => s.cost > 0 && s.tokensIn > 0 && s.parentId === rootSpan.id), "every model call is a span with its tokens and cost");
+  ok(Math.abs(spans.reduce((a, s) => a + s.cost, 0) - lsRun.usage.cost) < 1e-9, "the trace's costs add up to the run's cost");
+  ok(events.some((e) => e.type === "span" && e.runId === lsRun.id && e.span.id === shellSpan?.id), "spans are pushed live over the realtime socket");
+  ok((await api("GET", `/api/bots/${primary.id}/runs/run_nope/trace`)).status === 404, "an unknown run has no trace");
+
   console.log("auto review + approvals");
   await say(primary.id, "deploy it");
   const pending = await until(async () => {
@@ -429,14 +443,16 @@ async function main() {
   ok(good.status === 302 && good.headers.get("location") === "/app/connect?google=connected", "callback stores the Google connection");
   const g1 = (await api("GET", "/api/connectors/google")).json;
   ok(g1.configured && g1.email === "e2e.user@gmail.test" && g1.gmail && g1.docs && g1.drive, "status shows the Google account and granted services");
+  const isSend = (o) => o.service === "google" && o.method === "gmail.send";
+  const sendsBefore = (await outbox()).filter(isSend).length; // the fixture keeps earlier runs' sends
   await say(primary.id, "email bob a hello");
   const mailApproval = await until(async () => (await api("GET", "/api/approvals")).json.find((a) => a.tool === "gmail_send" && a.status === "pending"), "gmail_send approval");
-  ok(!(await outbox()).some((o) => o.service === "google" && o.method === "gmail.send"), "sending email waits for the user's approval (a fixed rule, not the review model)");
+  ok((await outbox()).filter(isSend).length === sendsBefore, "sending email waits for the user's approval (a fixed rule, not the review model)");
   await api("POST", `/api/approvals/${primary.id}/${mailApproval.id}`, { decision: "approve" });
   await waitIdle(primary.id, "gmail send run");
   const sys = (await (await fetch(`${FAKE}/last-system`)).json()).system;
   ok(/# Connected accounts/.test(sys) && /Google \(e2e\.user@gmail\.test\): Gmail \(send only/.test(sys) && /gmail_send/.test(sys) && !/gmail_(search|read|draft)/.test(sys), "right after connecting, the bot's prompt lists Google as send-only, without inbox tools");
-  const sentMail = (await outbox()).find((o) => o.service === "google" && o.method === "gmail.send");
+  const sentMail = (await outbox()).filter(isSend).at(-1);
   ok(sentMail && /To: bob@example\.com/.test(sentMail.body.decoded) && /Subject: Hello from shipwith/.test(sentMail.body.decoded), "bot sent a correctly formed email");
   ok((await api("DELETE", "/api/connectors/google")).status === 200 && (await outbox()).some((o) => o.service === "google" && o.method === "revoke"), "disconnect revokes the token at Google");
   ok(!(await api("GET", "/api/connectors/google")).json.configured, "disconnect removes the connection");

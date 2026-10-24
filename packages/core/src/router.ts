@@ -5,7 +5,7 @@
 // go through a cheap model that decides whether a full turn is warranted. This is the
 // fix for "idle bots woke, thought, and decided they had nothing to tell me".
 import type { LLM } from "./llm/openrouter";
-import type { WakeEvent, WakeKind } from "./types";
+import type { Usage, WakeEvent, WakeKind } from "./types";
 import { extractJson } from "./util";
 
 export const WAKE_PRIORITY: Record<WakeKind, number> = {
@@ -60,6 +60,8 @@ export function selectBatch<T extends Pick<WakeEvent, "priority" | "receivedAt" 
 export interface GateDecision {
   proceed: boolean;
   reason: string;
+  /** Set when the gate model was called. */
+  usage?: Usage;
 }
 
 const GATE_PROMPT = `You are the wake-up gate for an always-on assistant bot.
@@ -90,9 +92,9 @@ export async function gateWake(
     });
     const parsed = extractJson<{ proceed?: boolean; reason?: string }>(res.content);
     if (!parsed || typeof parsed.proceed !== "boolean") {
-      return { proceed: true, reason: "gate returned unparseable output; failing open" };
+      return { proceed: true, reason: "gate returned unparseable output; failing open", usage: res.usage };
     }
-    return { proceed: parsed.proceed, reason: parsed.reason ?? "" };
+    return { proceed: parsed.proceed, reason: parsed.reason ?? "", usage: res.usage };
   } catch (err) {
     // Fail open: a gate outage must not silently drop work.
     return { proceed: true, reason: `gate error: ${(err as Error).message}` };

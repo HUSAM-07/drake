@@ -4,6 +4,7 @@ import type {
   BotConfig,
   MemoryItem,
   RunRecord,
+  Span,
   TranscriptEntry,
 } from "./types";
 
@@ -15,6 +16,8 @@ export type ServerEvent =
   | { type: "run.step"; botId: string; runId: string; step: string; detail?: string }
   /** Live state of a long tool call (the whole state each time, so a missed event loses nothing). */
   | { type: "tool.progress"; botId: string; runId: string; toolCallId: string; data: unknown }
+  /** A trace span started, grew or finished (the whole span each time). */
+  | { type: "span"; botId: string; runId: string; span: Span }
   | { type: "approval.requested"; botId: string; approval: Approval }
   | { type: "approval.resolved"; botId: string; approval: Approval }
   | { type: "bot.updated"; bot: Partial<BotSummary> & { id: string } }

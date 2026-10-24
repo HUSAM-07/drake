@@ -78,9 +78,9 @@ export async function autoReview(llm: LLM, model: string, input: ReviewInput): P
     const parsed = extractJson<{ verdict?: string; reason?: string }>(res.content);
     const v = parsed?.verdict;
     if (v === "allow" || v === "ask" || v === "deny") {
-      return { verdict: v, reason: parsed?.reason ?? "", by: "model" };
+      return { verdict: v, reason: parsed?.reason ?? "", by: "model", usage: res.usage };
     }
-    return { verdict: "ask", reason: "review model gave no clear verdict", by: "policy" };
+    return { verdict: "ask", reason: "review model gave no clear verdict", by: "policy", usage: res.usage };
   } catch (err) {
     // Fail closed to a human decision.
     return { verdict: "ask", reason: `review unavailable (${(err as Error).message.slice(0, 80)})`, by: "policy" };

@@ -673,6 +673,14 @@ api.get("/bots/:id/runs", async (c) => {
   return r ? c.json(await botStub(c.env, r.id).runs(Number(c.req.query("limit") ?? 20))) : notFound(c);
 });
 
+// The trace waterfall: a run with every model and tool call it made (time, tokens, cost).
+api.get("/bots/:id/runs/:runId/trace", async (c) => {
+  const r = await ownBot(c);
+  if (!r) return notFound(c);
+  const t = await botStub(c.env, r.id).trace(c.req.param("runId"));
+  return t ? send(t) : notFound(c);
+});
+
 api.post("/bots/:id/runs/:runId/cancel", async (c) => {
   const r = await ownBot(c);
   return r ? c.json(await botStub(c.env, r.id).cancelRun(c.req.param("runId"))) : notFound(c);

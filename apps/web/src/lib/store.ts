@@ -1,6 +1,6 @@
 // App state: a tiny external store fed by REST loads and the realtime socket.
 import { useRef, useSyncExternalStore } from "react";
-import type { Approval, Attachment, BotSummary, Group, MemoryItem, Project, RunRecord, ServerEvent, Task } from "@shipwith/core";
+import type { Approval, Attachment, BotSummary, Group, MemoryItem, Project, RunRecord, ServerEvent, Span, Task } from "@shipwith/core";
 import { api, getToken, type Board, type Entry, type Me, type ProjectInput, type SupabaseStatus } from "./api";
 
 export interface Activity {
@@ -21,6 +21,8 @@ export interface State {
   projects: Project[];
   /** Live state of long tool calls (the migration card), by tool call id. */
   progress: Record<string, unknown>;
+  /** Trace spans pushed live, by run id then span id (the trace page merges them over its load). */
+  spans: Record<string, Record<string, Span>>;
   supabase: SupabaseStatus | null;
   /** Delegate boards by project id, loaded when a project page opens. */
   boards: Record<string, Board>;
@@ -40,6 +42,7 @@ let state: State = {
   groupMessages: {},
   projects: [],
   progress: {},
+  spans: {},
   supabase: null,
   boards: {},
   connected: false,
@@ -384,6 +387,15 @@ function handle(e: ServerEvent) {
       break;
     case "tool.progress":
       set((s) => ({ progress: { ...s.progress, [e.toolCallId]: e.data } }));
+      break;
+    case "span":
+      set((s) => {
+        const runs = { ...s.spans, [e.runId]: { ...s.spans[e.runId], [e.span.id]: e.span } };
+        // Only recent runs matter live; drop the oldest beyond 30.
+        const ids = Object.keys(runs);
+        if (ids.length > 30) delete runs[ids[0]];
+        return { spans: runs };
+      });
       break;
     case "board.updated":
       if (state.boards[e.projectId]) refreshBoard(e.projectId);

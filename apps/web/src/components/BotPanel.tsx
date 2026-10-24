@@ -1,6 +1,6 @@
 import { Copy, Pin, Play, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { describeCron, isValidCron, type BotSummary, type MemoryItem, type Routine, type RunRecord } from "@shipwith/core";
 import { api } from "../lib/api";
 import { actions, toast, useStore } from "../lib/store";
@@ -284,7 +284,11 @@ function Runs({ bot }: { bot: BotSummary }) {
         Every wake is a durable run on <span className="font-medium text-text-2">{runs?.[0]?.engine ?? "the run engine"}</span>. Recent spend: ${total.toFixed(4)}.
       </p>
       {runs?.map((r) => (
-        <div key={r.id} className="squircle rounded-[18px] bg-surface shadow-[0_0_0_0.5px_var(--line)] p-3 text-[12.5px]">
+        <Link
+          key={r.id}
+          to={`/app/bot/${bot.id}/run/${r.id}`}
+          className="squircle group block rounded-[18px] bg-surface p-3 text-[12.5px] shadow-[0_0_0_0.5px_var(--line)] transition-shadow hover:shadow-[0_0_0_1px_var(--line-2)]"
+        >
           <div className="flex items-center gap-2">
             <span className="h-2 w-2 rounded-full" style={{ background: RUN_TONE[r.status] }} />
             <span className="font-medium capitalize">{r.status.replace("_", " ")}</span>
@@ -298,7 +302,8 @@ function Runs({ bot }: { bot: BotSummary }) {
             {r.loadedTools.length > 0 && <span>+{r.loadedTools.join(", ")}</span>}
           </div>
           {r.error && <div className="mt-1.5 text-err">{r.error}</div>}
-        </div>
+          <div className="mt-1.5 text-[12px] text-muted transition-colors group-hover:text-text">View trace →</div>
+        </Link>
       ))}
       {runs?.length === 0 && <div className="text-[12.5px] text-muted">No runs yet.</div>}
     </div>

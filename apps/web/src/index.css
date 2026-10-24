@@ -942,3 +942,119 @@
   color: transparent;
   animation: shimmer-text 1.6s linear infinite;
 }
+
+/* ---------------------------------------------------------------- Trace Waterfall (components/TraceWaterfall.tsx) */
+.trace {
+  --tw-bg: #1b1b1e;
+  --tw-panel: #212124;
+  --tw-inset: rgb(255 255 255 / 0.04);
+  --tw-line: rgb(255 255 255 / 0.07);
+  --tw-grid: rgb(255 255 255 / 0.04);
+  --tw-guide: rgb(255 255 255 / 0.08);
+  --tw-hover: rgb(255 255 255 / 0.035);
+  --tw-chip: rgb(255 255 255 / 0.07);
+  --tw-text: #ececef;
+  --tw-text-2: #c8c8cf;
+  --tw-muted: #8b8b95;
+  --tw-faint: #5d5d67;
+  --tw-blue: #4f8cff;
+  --tw-agent: #2a2a2f;
+  --tw-agent-b: rgb(255 255 255 / 0.1);
+  --tw-llm: #2a2155;
+  --tw-llm-b: #5a45d3;
+  --tw-llm-hi: #7357ff;
+  --tw-tool: #163a2c;
+  --tw-tool-b: #2c7a56;
+  --tw-err: #4a1c1d;
+  --tw-err-b: #ef5350;
+  --tw-err-bg: rgb(239 83 80 / 0.14);
+  --tw-err-text: #ff8a85;
+  --tw-seg-llm: #7c5cff;
+  --tw-seg-tool: #35c28f;
+  --tw-seg-err: #ef5350;
+  --tw-ok: #46d483;
+  --tw-warn: #fb923c;
+  --tw-warn-bg: rgb(251 146 60 / 0.14);
+  background: var(--tw-bg);
+  box-shadow: 0 0 0 1px var(--tw-line), 0 24px 60px -30px rgb(0 0 0 / 0.6);
+  color: var(--tw-text);
+}
+:root[data-theme="light"] .trace {
+  --tw-bg: #ffffff;
+  --tw-panel: #f7f7f8;
+  --tw-inset: rgb(0 0 0 / 0.035);
+  --tw-line: rgb(0 0 0 / 0.07);
+  --tw-grid: rgb(0 0 0 / 0.045);
+  --tw-guide: rgb(0 0 0 / 0.09);
+  --tw-hover: rgb(0 0 0 / 0.03);
+  --tw-chip: rgb(0 0 0 / 0.06);
+  --tw-text: #17171a;
+  --tw-text-2: #3a3a42;
+  --tw-muted: #6d6d77;
+  --tw-faint: #a3a3ad;
+  --tw-blue: #2f6bff;
+  --tw-agent: #ececef;
+  --tw-agent-b: rgb(0 0 0 / 0.1);
+  --tw-llm: #ebe6ff;
+  --tw-llm-b: #7b63f0;
+  --tw-llm-hi: #9b86ff;
+  --tw-tool: #dcf3e8;
+  --tw-tool-b: #39a271;
+  --tw-err: #fde5e5;
+  --tw-err-b: #e5484d;
+  --tw-err-bg: rgb(229 72 77 / 0.1);
+  --tw-err-text: #c4282e;
+  --tw-seg-llm: #7b63f0;
+  --tw-seg-tool: #2fae79;
+  --tw-seg-err: #e5484d;
+  --tw-ok: #16a34a;
+  --tw-warn: #ea7a1d;
+  --tw-warn-bg: rgb(234 122 29 / 0.12);
+  box-shadow: 0 0 0 1px var(--tw-line), 0 24px 60px -34px rgb(0 0 0 / 0.25);
+}
+.tw-panel {
+  background: var(--tw-panel);
+  box-shadow: inset 0 0 0 1px var(--tw-line);
+}
+.tw-tile {
+  background: var(--tw-bg);
+  box-shadow: inset 0 0 0 1px var(--tw-line);
+}
+.tw-bar-agent { background: var(--tw-agent); border-color: var(--tw-agent-b); }
+.tw-bar-llm { background: var(--tw-llm); border-color: var(--tw-llm-b); }
+.tw-bar-tool { background: var(--tw-tool); border-color: var(--tw-tool-b); }
+.tw-bar-err { background: var(--tw-err); border-color: var(--tw-err-b); }
+.tw-hot { filter: brightness(1.25); }
+/* A running model call brightens toward its growing edge; a running agent shimmers. */
+.tw-bar-llm.tw-running {
+  background: linear-gradient(90deg, var(--tw-llm) 0%, var(--tw-llm) 55%, var(--tw-llm-hi) 100%);
+  border-color: var(--tw-llm-hi);
+}
+.tw-bar-tool.tw-running {
+  background: linear-gradient(90deg, var(--tw-tool) 0%, var(--tw-tool) 60%, color-mix(in oklab, var(--tw-seg-tool) 55%, var(--tw-tool)) 100%);
+}
+.tw-bar-agent.tw-running {
+  background: linear-gradient(90deg, var(--tw-agent) 0%, color-mix(in oklab, var(--tw-text) 10%, var(--tw-agent)) 50%, var(--tw-agent) 100%) 0 0 / 200% 100%;
+  animation: tw-shimmer 1.8s linear infinite;
+}
+@keyframes tw-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+.tw-spin { animation: tw-spin 0.9s linear infinite; }
+@keyframes tw-spin { to { transform: rotate(360deg); } }
+.tw-pulse { animation: tw-pulse 1.6s ease-in-out infinite; }
+@keyframes tw-pulse { 50% { opacity: 0.35; } }
+.tw-in { animation: tw-in 0.3s ease-out; }
+@keyframes tw-in { from { opacity: 0; } }
+.tw-pill-blue { color: var(--tw-blue); background: color-mix(in oklab, var(--tw-blue) 14%, transparent); }
+.tw-pill-green { color: var(--tw-ok); background: color-mix(in oklab, var(--tw-ok) 14%, transparent); }
+.tw-pill-red { color: var(--tw-err-b); background: var(--tw-err-bg); }
+.tw-pill-grey { color: var(--tw-muted); background: var(--tw-chip); }
+.tw-detail {
+  background: var(--tw-bg);
+  box-shadow: 0 0 0 1px var(--tw-line), 0 24px 50px -16px rgb(0 0 0 / 0.55);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tw-bar-agent.tw-running, .tw-spin, .tw-pulse, .tw-in { animation: none; }
+}

@@ -28,6 +28,7 @@ import {
   type Routine,
   type RunRecord,
   type ServerEvent,
+  type Span,
   type StepInput,
   type StepOutput,
   type Surface,
@@ -158,6 +159,8 @@ export class BotAgent extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS memory (id TEXT PRIMARY KEY, scope TEXT NOT NULL, content TEXT NOT NULL, tags TEXT NOT NULL, created_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS routines (id TEXT PRIMARY KEY, data TEXT NOT NULL, enabled INTEGER NOT NULL, next_run_at INTEGER);
       CREATE TABLE IF NOT EXISTS compaction (thread TEXT PRIMARY KEY, summary TEXT NOT NULL, cutoff_seq INTEGER NOT NULL, cutoff_id TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS spans (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, data TEXT NOT NULL, started_at INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS spans_run ON spans(run_id, started_at);
     `);
     // Bots created before attachments existed: add the column in place.
     const cols = this.sql.exec<{ name: string }>(`PRAGMA table_info(transcript)`).toArray();
@@ -481,6 +484,14 @@ export class BotAgent extends DurableObject<Env> {
     return JSON.parse(r.data) as RunRecord;
   }
 
+  /** A run and its trace spans (see Span in @shipwith/core), oldest first. */
+  async trace(runId: string): Promise<{ run: RunRecord; spans: Span[] } | null> {
+    const row = this.sql.exec<{ data: string }>(`SELECT data FROM runs WHERE id = ?`, runId).toArray()[0];
+    if (!row) return null;
+    const spans = this.sql.exec<{ data: string }>(`SELECT data FROM spans WHERE run_id = ? ORDER BY started_at, id`, runId).toArray();
+    return { run: JSON.parse(row.data) as RunRecord, spans: spans.map((s) => JSON.parse(s.data) as Span) };
+  }
+
   async runs(limit = 20): Promise<RunRecord[]> {
     return this.sql
       .exec<{ data: string }>(`SELECT data FROM runs ORDER BY started_at DESC LIMIT ?`, limit)
@@ -668,6 +679,15 @@ export class BotAgent extends DurableObject<Env> {
       },
       emit: (e) => self.emitNow(e),
       deliverReply: (run, text, target) => deliverReply(self.env, self.config(), text, target ?? null, run.thread),
+      putSpan(span) {
+        const fresh = span.parentId === null && !self.sql.exec(`SELECT 1 FROM spans WHERE id = ?`, span.id).toArray().length;
+        self.sql.exec(`INSERT OR REPLACE INTO spans (id, run_id, data, started_at) VALUES (?, ?, ?, ?)`, span.id, span.runId, JSON.stringify(span), span.startedAt);
+        // A new run: keep traces for the latest 200 runs only.
+        if (fresh) self.sql.exec(`DELETE FROM spans WHERE run_id IN (SELECT id FROM runs ORDER BY started_at DESC LIMIT -1 OFFSET 200)`);
+      },
+      clearSpans(runId, prefix) {
+        self.sql.exec(`DELETE FROM spans WHERE run_id = ? AND substr(id, 1, ?) = ?`, runId, prefix.length, prefix);
+      },
     };
   }
 
