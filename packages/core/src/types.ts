@@ -157,12 +157,41 @@ export interface RunRecord {
   endedAt?: number | null;
 }
 
+/**
+ * One timed piece of a run, for the trace waterfall: the run itself and sub-agents ("agent"),
+ * model calls ("llm") and tool calls ("tool"). Agent spans carry no cost of their own; their
+ * totals are the sum of their children.
+ */
+export interface Span {
+  /** Deterministic from the run step (e.g. `<runId>:tool:<callId>`), so a retried step overwrites it. */
+  id: string;
+  runId: string;
+  parentId: string | null;
+  kind: "agent" | "llm" | "tool";
+  name: string;
+  /** Model for agents and model calls; a short argument summary for tools. */
+  detail: string;
+  /** Icon hint: a model family ("anthropic", "openai"…) or a tool service ("github", "gmail"…). */
+  service?: string;
+  status: "running" | "done" | "failed" | "cancelled";
+  startedAt: number;
+  endedAt: number | null;
+  tokensIn: number;
+  tokensOut: number;
+  cost: number;
+  input?: string;
+  output?: string;
+  error?: string;
+}
+
 export type ReviewVerdict = "allow" | "ask" | "deny";
 
 export interface ReviewResult {
   verdict: ReviewVerdict;
   reason: string;
   by: "rule" | "model" | "policy";
+  /** Set when the review model was called. */
+  usage?: Usage;
 }
 
 export type ApprovalStatus = "pending" | "approved" | "rejected" | "expired";

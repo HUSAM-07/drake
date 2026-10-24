@@ -1,4 +1,5 @@
 import {
+  Activity,
   ArrowUp,
   Bell,
   Bot as BotIcon,
@@ -192,6 +193,9 @@ export function ApprovalCard({ approval, compact }: { approval: Approval; compac
 function BotHeader({ bot, onTogglePanel, panelOpen }: { bot: BotSummary; onTogglePanel: () => void; panelOpen: boolean }) {
   const run = useStore((s) => s.runs[bot.id]);
   const active = run && ["queued", "running", "waiting_approval"].includes(run.status);
+  useEffect(() => {
+    if (!run) actions.loadLatestRun(bot.id).catch(() => {});
+  }, [bot.id]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start gap-2 p-3 pl-14 md:pl-4">
       <div className="glass lens pointer-events-auto flex min-w-0 items-center gap-2.5 rounded-full py-1.5 pr-4 pl-1.5">
@@ -206,6 +210,13 @@ function BotHeader({ bot, onTogglePanel, panelOpen }: { bot: BotSummary; onToggl
         </div>
       </div>
       <div className="flex-1" />
+      {run && (
+        <div className="pointer-events-auto">
+          <LiquidButton to={`/app/bot/${bot.id}/run/${run.id}`} className="btn-glass h-11 px-4 text-[14px]" title={active ? "Watch this run's trace live" : "See where the last run's time and money went"}>
+            <Activity size={14} /> Trace
+          </LiquidButton>
+        </div>
+      )}
       <AnimatePresence>
         {active && (
           <motion.div key="stop" {...materialize} className="pointer-events-auto">

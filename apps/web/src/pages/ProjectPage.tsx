@@ -1,5 +1,5 @@
 // A project: its Delegate board, its agents and its settings.
-import { CheckCircle2, ChevronDown, CircleSlash, FolderKanban, MessageCircle, Trash2, UserMinus, UserPlus, XCircle } from "lucide-react";
+import { Activity, CheckCircle2, ChevronDown, CircleSlash, FolderKanban, MessageCircle, Trash2, UserMinus, UserPlus, XCircle } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
@@ -215,6 +215,11 @@ function TaskDrawer({ projectId, taskId, onClose }: { projectId: string; taskId:
           {agent && task.status !== "unassigned" && task.status !== "queued" && (
             <button className="btn btn-outline" onClick={() => navigate(`/app/bot/${agent.id}`)}>
               <MessageCircle size={15} /> Open {agent.name}'s chat
+            </button>
+          )}
+          {agent && task.runId && (
+            <button className="btn btn-outline" onClick={() => navigate(`/app/bot/${agent.id}/run/${task.runId}`)}>
+              <Activity size={15} /> View trace
             </button>
           )}
           {task.status === "queued" && (

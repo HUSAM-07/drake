@@ -3,7 +3,7 @@ import type { ChatRequest, ChatResult, LLM } from "../src/llm/openrouter";
 import type { HarnessStore, NewEntry } from "../src/harness/harness";
 import type { Computer, ToolRuntime } from "../src/harness/tools";
 import type { ServerEvent } from "../src/protocol";
-import type { Approval, BotConfig, MemoryItem, RunRecord, TranscriptEntry, WakeEvent } from "../src/types";
+import type { Approval, BotConfig, MemoryItem, RunRecord, Span, TranscriptEntry, WakeEvent } from "../src/types";
 import { EMPTY_USAGE } from "../src/types";
 import { id } from "../src/util";
 
@@ -50,6 +50,7 @@ export class MemoryStore implements HarnessStore {
   replies: string[] = [];
   memories: MemoryItem[] = [];
   comp = new Map<string, { summary: string; cutoffId: string }>();
+  spans = new Map<string, Span>();
 
   bot() {
     return bot;
@@ -125,6 +126,12 @@ export class MemoryStore implements HarnessStore {
   }
   async deliverReply(_run: RunRecord, text: string) {
     this.replies.push(text);
+  }
+  putSpan(span: Span) {
+    this.spans.set(span.id, { ...span });
+  }
+  clearSpans(runId: string, prefix: string) {
+    for (const [k, v] of this.spans) if (v.runId === runId && k.startsWith(prefix)) this.spans.delete(k);
   }
 
   // helpers

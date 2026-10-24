@@ -13,6 +13,7 @@ import type {
   MemoryItem,
   ReplyTarget,
   RunRecord,
+  Span,
   ToolCall,
   TranscriptEntry,
   Usage,
@@ -21,6 +22,7 @@ import type {
 import { addUsage } from "../types";
 import { id, safeJsonParse } from "../util";
 import { executeTool } from "./execute";
+import { argSummary, clip, llmName, modelFamily, modelLabel, toolService, usageFields } from "./spans";
 import type {
   ApprovalOutput,
   ContextOutput,
@@ -64,6 +66,10 @@ export interface HarnessStore {
   emit(event: ServerEvent): void;
   /** Deliver the final reply of a human-initiated run back to the surface it came from. */
   deliverReply(run: RunRecord, text: string, target: ReplyTarget | null | undefined): Promise<void>;
+  /** Trace spans (optional): upsert by id. */
+  putSpan?(span: Span): void;
+  /** Drops the spans under a step (ids starting with the prefix) before that step re-runs. */
+  clearSpans?(runId: string, idPrefix: string): void;
 }
 
 export interface HarnessModels {
@@ -134,9 +140,15 @@ export class Harness {
     const run = store.getRun(runId);
     const events = store.runEvents(runId);
     if (events.length === 0) return { proceed: false, reason: "no events" };
+    const root = this.span(run, this.rootSpan(run));
     let decision: GateOutput = { proceed: true, reason: "human-initiated or explicit work" };
     if (needsGate(events)) {
-      decision = await gateWake(this.deps.llm, this.deps.models.fast, store.bot().role, events);
+      const fast = this.deps.models.fast;
+      const gs = this.span(run, { id: `${runId}:gate`, parentId: root?.id ?? null, kind: "llm", name: "Wake gate", detail: modelLabel(fast), service: modelFamily(fast), startedAt: this.now() });
+      const d = await gateWake(this.deps.llm, fast, store.bot().role, events);
+      if (d.usage) this.addUsage(run, d.usage);
+      this.endSpan(run, gs, { ...usageFields(d.usage), output: clip(`${d.proceed ? "Proceed" : "Skip"}: ${d.reason}`) });
+      decision = { proceed: d.proceed, reason: d.reason };
     }
     if (decision.proceed) {
       for (const e of events) this.appendWake(e);
@@ -155,7 +167,10 @@ export class Harness {
     const cut = planCompaction(entries, this.limits.compactAtTokens, this.limits.keepRecentTokens);
     if (cut <= 0) return { compacted: false };
     const prev = store.compaction(run.thread)?.summary ?? null;
-    const { summary, usage } = await summarise(this.deps.llm, this.deps.models.fast, entries.slice(0, cut), prev, bot.timezone);
+    const fast = this.deps.models.fast;
+    const cs = this.span(run, { id: `${runId}:context`, parentId: `${runId}:root`, kind: "llm", name: "Compact context", detail: modelLabel(fast), service: modelFamily(fast), startedAt: this.now(), input: `${cut} earlier messages` });
+    const { summary, usage } = await summarise(this.deps.llm, fast, entries.slice(0, cut), prev, bot.timezone);
+    this.endSpan(run, cs, { ...usageFields(usage), output: clip(summary) });
     store.setCompaction(run.thread, summary, entries[cut - 1].id);
     this.addUsage(run, usage);
     store.emit({ type: "run.step", botId: run.botId, runId, step: "compacted", detail: `${cut} entries summarised` });
@@ -175,16 +190,38 @@ export class Harness {
     const messages = this.buildMessages(run, bot);
     const tools = toSchemas([...CORE_TOOL_NAMES, ...run.loadedTools]);
     store.emit({ type: "run.step", botId: run.botId, runId, step: "thinking" });
-    const res = await llm.chat({
-      model: bot.model || this.deps.models.main,
-      messages: messages.messages,
-      cacheBreakpoints: messages.cacheBreakpoints,
-      tools,
-      toolChoice: last ? "none" : "auto",
-      maxTokens: 4096,
+    const model = bot.model || this.deps.models.main;
+    const ms = this.span(run, {
+      id: `${runId}:model:${iteration}`,
+      parentId: `${runId}:root`,
+      kind: "llm",
+      name: "Model call",
+      detail: modelLabel(model),
+      service: modelFamily(model),
+      startedAt: this.now(),
+      input: iteration === 0 ? clip(this.latestRequest(run.thread)) : undefined,
     });
+    let res: Awaited<ReturnType<LLM["chat"]>>;
+    try {
+      res = await llm.chat({
+        model,
+        messages: messages.messages,
+        cacheBreakpoints: messages.cacheBreakpoints,
+        tools,
+        toolChoice: last ? "none" : "auto",
+        maxTokens: 4096,
+      });
+    } catch (err) {
+      this.endSpan(run, ms, { status: "failed", error: clip((err as Error).message, 300) });
+      throw err;
+    }
 
     const calls = last ? [] : res.toolCalls.filter((c) => c.function.name);
+    this.endSpan(run, ms, {
+      name: llmName(res.content, calls),
+      ...usageFields(res.usage),
+      output: clip(res.content || calls.map((c) => `${c.function.name}(${argSummary(safeJsonParse(c.function.arguments, null))})`).join(", ")),
+    });
     const human = isHumanInitiated(run.primaryKind);
     const hasSend = calls.some((c) => c.function.name === "send_to_user");
     const entry = store.append({
@@ -217,6 +254,7 @@ export class Harness {
 
     const unattended = isUnattended(run.primaryKind);
     store.emit({ type: "run.step", botId: run.botId, runId, step: "reviewing", detail: name });
+    const reviewStarted = this.now();
     const result = await autoReview(this.deps.llm, this.deps.models.review, {
       tool: name,
       args,
@@ -225,6 +263,12 @@ export class Harness {
       request: this.latestRequest(run.thread),
       unattended,
     });
+    if (result.usage) {
+      // Only when the review model was actually consulted (rules decide for free).
+      this.addUsage(run, result.usage);
+      const m = this.deps.models.review;
+      this.span(run, { id: `${runId}:review:${callId}`, parentId: `${runId}:root`, kind: "llm", name: "Auto review", detail: modelLabel(m), service: modelFamily(m), startedAt: reviewStarted, endedAt: this.now(), status: "done", ...usageFields(result.usage), input: clip(`${name} ${found.call.function.arguments}`, 300), output: clip(`${result.verdict}: ${result.reason}`) });
+    }
     if (result.verdict !== "ask") return { verdict: result.verdict, reason: `${result.by}: ${result.reason}` };
 
     const ttl = approvalTtlMs(unattended);
@@ -279,6 +323,7 @@ export class Harness {
     let output: string;
     let ok = false;
     let data: unknown;
+    let ran = false;
 
     const args = safeJsonParse<Record<string, unknown> | null>(found.call.function.arguments, null);
     if (decision === "deny") output = `Not executed — Auto Review denied this action (${reason ?? "policy"}).`;
@@ -290,8 +335,16 @@ export class Harness {
       output = `Tool "${name}" is not loaded. Call tool_search first.`;
     else {
       store.emit({ type: "run.step", botId: run.botId, runId, step: "tool", detail: name });
+      ran = true;
+      const spanId = `${runId}:tool:${callId}`;
+      store.clearSpans?.(runId, `${spanId}:`); // a retried step re-runs its sub-agent from scratch
+      const model = store.bot().model || this.deps.models.main;
+      const ts =
+        name === "spawn_subagent"
+          ? this.span(run, { id: spanId, parentId: `${runId}:root`, kind: "agent", name: "Sub-agent", detail: modelLabel(model), service: modelFamily(model), startedAt: this.now(), input: clip(args.task) })
+          : this.span(run, { id: spanId, parentId: `${runId}:root`, kind: "tool", name, detail: argSummary(args), service: toolService(name), startedAt: this.now(), input: clip(args) });
       if (name === "spawn_subagent") {
-        const r = await this.runSubagent(run, String(args.task ?? ""));
+        const r = await this.runSubagent(run, String(args.task ?? ""), spanId);
         output = r;
         ok = true;
       } else {
@@ -306,6 +359,12 @@ export class Harness {
           for (const t of res.loadTools) if (!run.loadedTools.includes(t)) run.loadedTools.push(t);
         }
       }
+      this.endSpan(run, ts, { status: ok ? "done" : "failed", output: clip(output), ...(ok ? {} : { error: clip(output.split("\n")[0], 240) }) });
+    }
+    if (!ran) {
+      // Not executed (denied, rejected, expired, invalid): still a point on the trace.
+      const at = this.now();
+      this.span(run, { id: `${runId}:tool:${callId}`, parentId: `${runId}:root`, kind: "tool", name, detail: argSummary(args), service: toolService(name), startedAt: at, endedAt: at, status: "cancelled", output: clip(output) });
     }
 
     const entry = store.append({
@@ -356,6 +415,7 @@ export class Harness {
     run.error = error ?? null;
     run.endedAt = this.now();
     store.saveRun(run);
+    this.span(run, { ...this.rootSpan(run), endedAt: run.endedAt, status: status === "failed" ? "failed" : status === "cancelled" ? "cancelled" : "done", ...(error ? { error: clip(error, 300) } : {}) });
     store.markEvents(runId, status === "skipped" ? "skipped" : "consumed");
     store.emit({ type: "run.status", botId: run.botId, run });
     return { status };
@@ -419,13 +479,35 @@ export class Harness {
     return "";
   }
 
+  /** The run itself: the top of its trace. Agent spans add up their children's cost. */
+  private rootSpan(run: RunRecord): Omit<Span, "runId" | "tokensIn" | "tokensOut" | "cost" | "endedAt" | "status"> {
+    const bot = this.deps.store.bot();
+    const model = bot.model || this.deps.models.main;
+    const input = clip(this.deps.store.runEvents(run.id).map((e) => e.text).join("\n"));
+    return { id: `${run.id}:root`, parentId: null, kind: "agent", name: bot.name, detail: modelLabel(model), service: modelFamily(model), startedAt: run.startedAt, ...(input ? { input } : {}) };
+  }
+
+  /** Records or updates a span and pushes it live. A no-op for hosts that don't store spans. */
+  private span(run: RunRecord, s: Omit<Span, "runId" | "tokensIn" | "tokensOut" | "cost" | "endedAt" | "status"> & Partial<Span>): Span | null {
+    const { store } = this.deps;
+    if (!store.putSpan) return null;
+    const span: Span = { runId: run.id, tokensIn: 0, tokensOut: 0, cost: 0, endedAt: null, status: "running", ...s };
+    store.putSpan(span);
+    store.emit({ type: "span", botId: run.botId, runId: run.id, span });
+    return span;
+  }
+
+  private endSpan(run: RunRecord, span: Span | null, patch: Partial<Span>): void {
+    if (span) this.span(run, { ...span, endedAt: this.now(), status: "done", ...patch });
+  }
+
   private addUsage(run: RunRecord, usage: Partial<Usage>): void {
     run.usage = addUsage(run.usage, usage);
     this.deps.store.saveRun(run);
   }
 
   /** Sub-agent: fresh context, same tools minus parent-only ones, non-durable inner loop. */
-  private async runSubagent(run: RunRecord, task: string): Promise<string> {
+  private async runSubagent(run: RunRecord, task: string, spanId: string): Promise<string> {
     const { store, llm, runtime } = this.deps;
     const bot = store.bot();
     if (!task.trim()) return "spawn_subagent needs a task.";
@@ -434,26 +516,37 @@ export class Harness {
       { role: "system", content: buildSystemPrompt({ bot, coreMemory: store.coreMemory(), skills: store.skillsIndex(), team: [], subagent: true }) },
       { role: "user", content: task },
     ];
+    const model = bot.model || this.deps.models.main;
     for (let i = 0; i < this.limits.subagentMaxIterations; i++) {
       const last = i === this.limits.subagentMaxIterations - 1;
-      const res = await llm.chat({
-        model: bot.model || this.deps.models.main,
-        messages,
-        tools: toSchemas([...CORE_TOOL_NAMES, ...loaded], { subagent: true }),
-        toolChoice: last ? "none" : "auto",
-        maxTokens: 4096,
-        cacheBreakpoints: [0],
-      });
+      const ms = this.span(run, { id: `${spanId}:sub:${i}`, parentId: spanId, kind: "llm", name: "Model call", detail: modelLabel(model), service: modelFamily(model), startedAt: this.now(), input: i === 0 ? clip(task) : undefined });
+      let res: Awaited<ReturnType<LLM["chat"]>>;
+      try {
+        res = await llm.chat({
+          model,
+          messages,
+          tools: toSchemas([...CORE_TOOL_NAMES, ...loaded], { subagent: true }),
+          toolChoice: last ? "none" : "auto",
+          maxTokens: 4096,
+          cacheBreakpoints: [0],
+        });
+      } catch (err) {
+        this.endSpan(run, ms, { status: "failed", error: clip((err as Error).message, 300) });
+        throw err;
+      }
       this.addUsage(run, res.usage);
       const calls = last ? [] : res.toolCalls;
+      this.endSpan(run, ms, { name: llmName(res.content, calls), ...usageFields(res.usage), output: clip(res.content || calls.map((c) => c.function.name).join(", ")) });
       messages.push({ role: "assistant", content: res.content || (calls.length ? null : ""), ...(calls.length ? { tool_calls: calls } : {}) });
       if (calls.length === 0) return `Sub-agent report:\n${res.content || "(no report)"}`;
       for (const c of calls) {
         const name = c.function.name;
         const args = safeJsonParse<Record<string, unknown> | null>(c.function.arguments, null);
+        const ts = this.span(run, { id: `${spanId}:sub:${i}:${c.id}`, parentId: spanId, kind: "tool", name, detail: argSummary(args), service: toolService(name), startedAt: this.now(), input: clip(args) });
+        let toolOk = true;
         let out: string;
-        if (!args) out = "Invalid JSON arguments.";
-        else if (TOOL_MAP.get(name)?.parentOnly) out = `${name} is not available to sub-agents.`;
+        if (!args) [out, toolOk] = ["Invalid JSON arguments.", false];
+        else if (TOOL_MAP.get(name)?.parentOnly) [out, toolOk] = [`${name} is not available to sub-agents.`, false];
         else {
           let allowed = true;
           if (isSensitive(name, args)) {
@@ -465,17 +558,26 @@ export class Harness {
               request: task,
               unattended: true,
             });
+            if (r.usage) {
+              this.addUsage(run, r.usage);
+              const rm = this.deps.models.review;
+              const at = this.now();
+              this.span(run, { id: `${spanId}:sub:${i}:${c.id}:review`, parentId: spanId, kind: "llm", name: "Auto review", detail: modelLabel(rm), service: modelFamily(rm), startedAt: at, endedAt: at, status: "done", ...usageFields(r.usage), output: clip(`${r.verdict}: ${r.reason}`) });
+            }
             if (r.verdict !== "allow") {
               allowed = false;
+              toolOk = false;
               out = `Not executed (${r.verdict}: ${r.reason}). Sub-agents cannot request approval; report this to the parent.`;
             }
           }
           if (allowed) {
             const res2 = await executeTool(name, args, runtime, loaded);
             out = res2.output;
+            toolOk = res2.ok;
             for (const t of res2.loadTools ?? []) if (!loaded.includes(t) && !TOOL_MAP.get(t)?.parentOnly) loaded.push(t);
           }
         }
+        this.endSpan(run, ts, { status: toolOk ? "done" : "failed", output: clip(out!), ...(toolOk ? {} : { error: clip(out!.split("\n")[0], 240) }) });
         messages.push({ role: "tool", tool_call_id: c.id, content: out! });
       }
       store.emit({ type: "run.step", botId: run.botId, runId: run.id, step: "subagent", detail: `iteration ${i + 1}` });
