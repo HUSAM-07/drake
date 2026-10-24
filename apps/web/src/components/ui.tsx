@@ -44,9 +44,13 @@ export function Markdown({ text, className = "" }: { text: string; className?: s
 /** A monochrome app-icon squircle: graphite body, glass highlight, greyscale glyph. */
 /** Which of the four cloud characters a bot gets: fixed by its emoji and colour, so it never changes. */
 function cloudLook(seed: string): { kind: "glow" | "frost"; color: "blue" | "orange" } {
-  let h = 0;
-  for (const ch of seed) h = (Math.imul(h, 31) + ch.codePointAt(0)!) | 0;
-  return { kind: h & 1 ? "frost" : "glow", color: h & 2 ? "orange" : "blue" };
+  // FNV-1a plus a final mix, read from the high bits: similar emoji still land on different looks.
+  let h = 0x811c9dc5;
+  for (const ch of seed) h = Math.imul(h ^ ch.codePointAt(0)!, 0x01000193);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  h ^= h >>> 12;
+  const look = (h >>> 16) & 3;
+  return { kind: look & 1 ? "frost" : "glow", color: look & 2 ? "orange" : "blue" };
 }
 
 /**
@@ -63,8 +67,8 @@ export function Avatar({ emoji, color, size = 28, status }: { emoji: string; col
         className="avatar-shape inline-flex h-full w-full items-center justify-center overflow-hidden"
         style={{ boxShadow: "inset 0 1px 0 rgb(255 255 255 / .22), 0 0 0 1px var(--line), 0 4px 10px -4px rgb(0 0 0 / .45)" }}
       >
-        {/* The cloud fills most of its sky at avatar sizes, nudged up so the eyes sit near the middle. */}
-        <span aria-hidden className="block h-full w-full" style={{ transform: "scale(1.18) translateY(-3%)" }}>
+        {/* Zoomed in so the cloud fills its sky and the eyes read even at 16px. */}
+        <span aria-hidden className="block h-full w-full" style={{ transform: "scale(1.5) translateY(1%)" }}>
           <Cloud color={look.color} still={!alive} followPointer={alive} label="" />
         </span>
       </span>

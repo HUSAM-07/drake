@@ -1,6 +1,8 @@
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { FrostCloud } from "../components/illustrations/frost-cloud";
+import { GlowCloud } from "../components/illustrations/glow-cloud";
 import { AppleLogo, Avatar, GoogleLogo, LiquidButton, Logo } from "../components/ui";
 import { api, ApiError, setToken } from "../lib/api";
 
@@ -88,9 +90,15 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
         <div className="grid-bg absolute inset-0 [mask-image:radial-gradient(60%_60%_at_50%_45%,#000_20%,transparent_80%)]" />
         <motion.div animate={{ x: [0, 40, 0], y: [0, -30, 0] }} transition={{ duration: 20, repeat: Infinity, ease: "easeInOut" }} className="absolute top-[8%] left-[18%] h-[420px] w-[420px] rounded-full bg-[var(--text)] opacity-[0.09] blur-[100px]" />
         <motion.div animate={{ x: [0, -40, 0], y: [0, 30, 0] }} transition={{ duration: 24, repeat: Infinity, ease: "easeInOut" }} className="absolute right-[14%] bottom-[6%] h-[460px] w-[460px] rounded-full bg-[var(--text)] opacity-[0.07] blur-[110px]" />
-        {/* Something for the glass to refract: a few drifting solid shapes. */}
-        <motion.div animate={{ y: [0, -24, 0], rotate: [0, 8, 0] }} transition={{ duration: 14, repeat: Infinity, ease: "easeInOut" }} className="avatar-shape absolute top-[22%] left-[calc(50%-250px)] h-28 w-28 bg-[var(--text)] opacity-90" />
-        <motion.div animate={{ y: [0, 20, 0] }} transition={{ duration: 11, repeat: Infinity, ease: "easeInOut" }} className="absolute right-[calc(50%-260px)] bottom-[24%] h-20 w-20 rounded-full border-[10px] border-[var(--text)] opacity-80" />
+        {/* Something for the glass to refract: two cloud characters peeking out from behind the card.
+            They float and blink on their own, and their eyes follow the pointer when it's over them. */}
+        {/* Phones: one peeks over the card's top corner, the other sits in the space below it. */}
+        <div className="pointer-events-auto absolute top-[3%] left-[2%] w-[140px] sm:top-[14%] sm:left-[calc(50%-340px)] sm:w-[230px]">
+          <FrostCloud background={false} color="orange" label="A frosted cloud with eyes, peeking out from behind the sign-in card" />
+        </div>
+        <div className="pointer-events-auto absolute right-[4%] bottom-[3%] w-[120px] sm:right-[calc(50%-310px)] sm:bottom-[16%] sm:w-[180px]">
+          <GlowCloud background={false} color="blue" label="A glowing blue cloud with eyes, peeking out from behind the sign-in card" />
+        </div>
       </div>
 
       <motion.div initial={{ opacity: 0, y: 20, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: "spring", stiffness: 200, damping: 24 }} className="w-full max-w-[420px]">
