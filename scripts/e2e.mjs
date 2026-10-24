@@ -310,6 +310,10 @@ async function main() {
   ok(Math.abs(spans.reduce((a, s) => a + s.cost, 0) - lsRun.usage.cost) < 1e-9, "the trace's costs add up to the run's cost");
   ok(events.some((e) => e.type === "span" && e.runId === lsRun.id && e.span.id === shellSpan?.id), "spans are pushed live over the realtime socket");
   ok((await api("GET", `/api/bots/${primary.id}/runs/run_nope/trace`)).status === 404, "an unknown run has no trace");
+  // The head start and the engine walk the same plan: every step must have run exactly once.
+  const lsEntries = (await api("GET", `/api/bots/${primary.id}/messages?limit=50`)).json.filter((e) => e.runId === lsRun.id);
+  const kinds = (k) => lsEntries.filter((e) => e.kind === k).length;
+  ok(lsRun.engine === "workflows" && kinds("tool_call") === 1 && kinds("tool_result") === 1 && kinds("assistant") === 1 && lsRun.steps === 2, "with the head start, each step of a Workflows run ran exactly once");
 
   console.log("auto review + approvals");
   await say(primary.id, "deploy it");

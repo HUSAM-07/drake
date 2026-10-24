@@ -57,6 +57,17 @@ export interface PlanOptions {
   maxIterations: number;
 }
 
+/**
+ * Thrown by a PlanIO to stop walking the plan without finishing the run: another executor (the
+ * durable engine) carries on from the same memoised steps. runPlan returns { status: "handoff" }.
+ */
+export class PlanHandoff extends Error {
+  constructor() {
+    super("handoff");
+    this.name = "PlanHandoff";
+  }
+}
+
 export function approvalEventName(approvalId: string): string {
   return `approval-${approvalId}`;
 }
@@ -103,6 +114,7 @@ export async function runPlan(io: PlanIO, opts: PlanOptions): Promise<{ status: 
     await io.step<FinishOutput>("finish", { kind: "finish", status: "completed", limitHit });
     return { status: "completed" };
   } catch (err) {
+    if (err instanceof PlanHandoff) return { status: "handoff" };
     const message = (err as Error)?.message ?? String(err);
     try {
       await io.step<FinishOutput>("finish-error", { kind: "finish", status: "failed", error: message.slice(0, 2000) });
