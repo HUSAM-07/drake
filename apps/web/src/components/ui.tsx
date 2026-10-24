@@ -41,7 +41,6 @@ export function Markdown({ text, className = "" }: { text: string; className?: s
 
 // ---------------------------------------------------------------- avatar & status
 
-/** A monochrome app-icon squircle: graphite body, glass highlight, greyscale glyph. */
 /** Which of the four cloud characters a bot gets: fixed by its emoji and colour, so it never changes. */
 function cloudLook(seed: string): { kind: "glow" | "frost"; color: "blue" | "orange" } {
   // FNV-1a plus a final mix, read from the high bits: similar emoji still land on different looks.

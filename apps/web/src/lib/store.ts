@@ -270,6 +270,11 @@ export const actions = {
     const list = await api.messages(botId);
     set((s) => ({ messages: { ...s.messages, [botId]: list } }));
   },
+  /** The bot's latest run, for the chat header (live events keep it current after that). */
+  async loadLatestRun(botId: string) {
+    const [run] = await api.runs(botId, 1);
+    if (run && !state.runs[botId]) set((s) => ({ runs: { ...s.runs, [botId]: run } }));
+  },
   async loadOlder(botId: string) {
     const cur = state.messages[botId] ?? [];
     const first = cur.find((e) => e.seq != null);

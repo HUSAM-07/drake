@@ -193,6 +193,9 @@ export function ApprovalCard({ approval, compact }: { approval: Approval; compac
 function BotHeader({ bot, onTogglePanel, panelOpen }: { bot: BotSummary; onTogglePanel: () => void; panelOpen: boolean }) {
   const run = useStore((s) => s.runs[bot.id]);
   const active = run && ["queued", "running", "waiting_approval"].includes(run.status);
+  useEffect(() => {
+    if (!run) actions.loadLatestRun(bot.id).catch(() => {});
+  }, [bot.id]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start gap-2 p-3 pl-14 md:pl-4">
       <div className="glass lens pointer-events-auto flex min-w-0 items-center gap-2.5 rounded-full py-1.5 pr-4 pl-1.5">

@@ -159,7 +159,7 @@ export const api = {
     return json as Attachment;
   },
   read: (id: string) => req("POST", `/api/bots/${id}/read`),
-  runs: (id: string) => req<RunRecord[]>("GET", `/api/bots/${id}/runs?limit=30`),
+  runs: (id: string, limit = 30) => req<RunRecord[]>("GET", `/api/bots/${id}/runs?limit=${limit}`),
   cancelRun: (id: string, runId: string) => req<RunRecord>("POST", `/api/bots/${id}/runs/${runId}/cancel`),
   /** A run with its trace spans (every model and tool call: time, tokens, cost). */
   trace: (id: string, runId: string) => req<{ run: RunRecord; spans: Span[] }>("GET", `/api/bots/${id}/runs/${runId}/trace`),
