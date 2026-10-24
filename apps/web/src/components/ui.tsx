@@ -254,6 +254,9 @@ export function Empty({ icon, title, children }: { icon: ReactNode; title: strin
 }
 
 /** shipwith app icon: a lowercase "s" on a monochrome squircle with a glass highlight (inverts with the theme). */
+/** The shipwith mark's four pieces, centred on the cross (bounds x -90…156, y -79…79). */
+const MARK_PATH = "M-41 -79H-4V-28A24 24 0 0 1 -28 -4H-90V-41H-41ZM4 -79H41V-41H156V-4H28A24 24 0 0 1 4 -28ZM4 28A24 24 0 0 1 28 4H156V41H41V79H4ZM-90 4H-28A24 24 0 0 1 -4 28V79H-41V41H-90Z";
+
 export function Logo({ size = 26 }: { size?: number }) {
   const gid = useId().replace(/:/g, "");
   return (
@@ -266,7 +269,8 @@ export function Logo({ size = 26 }: { size?: number }) {
       </defs>
       <path d="M32 0c19.6 0 25.6 1.6 28.8 4.8C64 8 64 14 64 32s0 24-3.2 27.2C57.6 62.4 51.6 64 32 64S6.4 62.4 3.2 59.2C0 56 0 50 0 32S0 8 3.2 4.8C6.4 1.6 12.4 0 32 0Z" fill="var(--text)" />
       <path d="M32 0c19.6 0 25.6 1.6 28.8 4.8C64 8 64 14 64 32H0C0 14 0 8 3.2 4.8 6.4 1.6 12.4 0 32 0Z" fill={`url(#${gid}h)`} />
-      <path d="M42 23.5C40 19.6 36.4 18 32 18c-6 0-10 3-10 7.5 0 4.6 4 6.1 10 7.1s10 2.6 10 7.3c0 4.6-4 7.6-10 7.6-5 0-8.8-1.7-11-5.7" fill="none" stroke="var(--bg)" strokeWidth={7} strokeLinecap="round" />
+      {/* The shipwith mark (geometry from scripts/brand-assets.mjs), 62% of the tile wide, centred. */}
+      <path transform="translate(32 32) scale(0.1613) translate(-33 0)" fill="var(--bg)" d={MARK_PATH} />
     </svg>
   );
 }

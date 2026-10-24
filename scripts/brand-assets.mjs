@@ -137,6 +137,14 @@ write("shipwith-mark-white.svg", svg(markLayout(492), WHITE));
 write("shipwith-mark-black.svg", svg(markLayout(492), BLACK));
 write("shipwith-icon.svg", svg(iconLayout(512), WHITE, BLACK));
 write("shipwith-icon-light.svg", svg(iconLayout(512), BLACK, WHITE));
+// The web app's favicon: the dark icon on a rounded tile, the mark larger so it reads at 16px.
+{
+  const side = MARK.w / 0.74;
+  const [x, y] = [MARK.x + MARK.w / 2 - side / 2, MARK.y + MARK.h / 2 - side / 2].map((n) => +n.toFixed(2));
+  const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${+side.toFixed(2)} ${+side.toFixed(2)}"><rect x="${x}" y="${y}" width="${+side.toFixed(2)}" height="${+side.toFixed(2)}" rx="${+(side * 0.22).toFixed(2)}" fill="${BLACK}"/><path fill="${WHITE}" d="${PIECES.join("")}"/></svg>\n`;
+  fs.writeFileSync(path.join(out, "../favicon.svg"), favicon);
+  console.log("../favicon.svg");
+}
 // Raster. 120×120 is the size Google's OAuth consent screen asks for.
 for (const size of [120, 512, 1024]) write(`shipwith-icon-${size}.png`, raster(iconLayout(size), WHITE, BLACK, size > 512 ? 4 : 6));
 write("shipwith-icon-light-512.png", raster(iconLayout(512), BLACK, WHITE));
