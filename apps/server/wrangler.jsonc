@@ -23,6 +23,10 @@
   "vars": {
     "PUBLIC_URL": "https://app.shipwith.si",
     "GOOGLE_CLIENT_ID": "441175152068-bcpsa7mof9h3qlr528k5l7u1kqbpjohd.apps.googleusercontent.com",
+    // Sign in with Apple (Apple Developer team 3ZX78AU65R). The .p8 key is the APPLE_PRIVATE_KEY secret.
+    "APPLE_TEAM_ID": "3ZX78AU65R",
+    "APPLE_KEY_ID": "BSN8N72CYU",
+    "APPLE_SERVICES_ID": "si.shipwith.web",
     "OPENROUTER_BASE_URL": "https://openrouter.ai/api/v1",
     "DEFAULT_MODEL": "anthropic/claude-sonnet-4.5",
     "FAST_MODEL": "anthropic/claude-haiku-4.5",
