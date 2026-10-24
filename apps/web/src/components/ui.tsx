@@ -6,6 +6,8 @@ import { Link } from "react-router-dom";
 import { Button as AriaButton, Dialog, Modal as AriaModal, ModalOverlay, Switch as AriaSwitch } from "react-aria-components";
 import type { BotStatus } from "@shipwith/core";
 import { installSpecular, morphSpring, useElastic } from "../lib/liquid";
+import { FrostCloud } from "./illustrations/frost-cloud";
+import { GlowCloud } from "./illustrations/glow-cloud";
 import { useStore } from "../lib/store";
 
 // ---------------------------------------------------------------- markdown (sanitised)
@@ -40,18 +42,31 @@ export function Markdown({ text, className = "" }: { text: string; className?: s
 // ---------------------------------------------------------------- avatar & status
 
 /** A monochrome app-icon squircle: graphite body, glass highlight, greyscale glyph. */
-export function Avatar({ emoji, size = 28, status }: { emoji: string; color?: string; size?: number; status?: BotStatus }) {
+/** Which of the four cloud characters a bot gets: fixed by its emoji and colour, so it never changes. */
+function cloudLook(seed: string): { kind: "glow" | "frost"; color: "blue" | "orange" } {
+  let h = 0;
+  for (const ch of seed) h = (Math.imul(h, 31) + ch.codePointAt(0)!) | 0;
+  return { kind: h & 1 ? "frost" : "glow", color: h & 2 ? "orange" : "blue" };
+}
+
+/**
+ * A bot's avatar: its cloud character on a sky, in the squircle. Small avatars (lists, chat rows)
+ * are drawn still; large ones float, blink and follow the pointer.
+ */
+export function Avatar({ emoji, color, size = 28, status }: { emoji: string; color?: string; size?: number; status?: BotStatus }) {
+  const look = cloudLook(`${emoji}|${color ?? ""}`);
+  const Cloud = look.kind === "frost" ? FrostCloud : GlowCloud;
+  const alive = size >= 64;
   return (
     <span className="relative inline-flex shrink-0" style={{ width: size, height: size }}>
       <span
         className="avatar-shape inline-flex h-full w-full items-center justify-center overflow-hidden"
-        style={{
-          background: "linear-gradient(160deg, var(--g-500) 0%, var(--g-200) 100%)",
-          boxShadow: "inset 0 1px 0 rgb(255 255 255 / .22), inset 0 -2px 6px rgb(0 0 0 / .25), 0 0 0 1px var(--line), 0 4px 10px -4px rgb(0 0 0 / .45)",
-          fontSize: size * 0.54,
-        }}
+        style={{ boxShadow: "inset 0 1px 0 rgb(255 255 255 / .22), 0 0 0 1px var(--line), 0 4px 10px -4px rgb(0 0 0 / .45)" }}
       >
-        <span style={{ filter: "grayscale(1) contrast(1.1) brightness(1.08) drop-shadow(0 1px 1px rgb(0 0 0 / .3))" }}>{emoji}</span>
+        {/* The cloud fills most of its sky at avatar sizes, nudged up so the eyes sit near the middle. */}
+        <span aria-hidden className="block h-full w-full" style={{ transform: "scale(1.18) translateY(-3%)" }}>
+          <Cloud color={look.color} still={!alive} followPointer={alive} label="" />
+        </span>
       </span>
       {status && status !== "idle" && (
         <span
