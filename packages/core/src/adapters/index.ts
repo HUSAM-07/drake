@@ -3,6 +3,7 @@
 import { DriverRegistry } from "./agent";
 import { claudeCodeDriver } from "./drivers/claude-code";
 import { codexDriver } from "./drivers/codex";
+import { shipwithDriver } from "./drivers/shipwith";
 
 export * from "./agent";
 export * from "./backend/supabase";
@@ -13,9 +14,10 @@ export * from "./deploy/shipwith-cloudflare";
 export * from "./deploy/vercel";
 export * from "./drivers/claude-code";
 export * from "./drivers/codex";
+export * from "./drivers/shipwith";
 export * from "./process";
 export * from "./scm";
 export * from "./scm/github";
 
-/** Every host's drivers. The server's own harness ("shipwith") isn't a host driver. */
-export const defaultDrivers = () => new DriverRegistry().register(claudeCodeDriver).register(codexDriver);
+/** Every host's drivers: the user's own Claude Code and Codex, and ours for API keys. */
+export const defaultDrivers = () => new DriverRegistry().register(claudeCodeDriver).register(codexDriver).register(shipwithDriver);

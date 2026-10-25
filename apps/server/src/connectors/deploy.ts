@@ -9,8 +9,9 @@ export interface VercelConnector {
   teamId: string | null;
 }
 export interface CloudflareConnector {
-  apiToken: string;
-  accountId: string;
+  /** null: deploy with the runner's own `wrangler login` (nothing stored here). */
+  apiToken: string | null;
+  accountId: string | null;
 }
 
 const cfApi = (env: Env) => (env.CF_API_BASE ?? "https://api.cloudflare.com/client/v4").replace(/\/$/, "");
@@ -36,6 +37,12 @@ export async function connectCloudflare(env: Env, accountId: string, apiToken: s
   const name = acct.ok ? ((await acct.json()) as { result?: { name?: string } }).result?.name : null;
   await putConnector(env, accountId, "cloudflare", { apiToken, accountId: cfAccountId } satisfies CloudflareConnector, { label: name ?? cfAccountId, accountId: cfAccountId, last4: apiToken.slice(-4) });
   return { label: name ?? cfAccountId };
+}
+
+/** Deploy with the runner machine's own `wrangler login`: no Cloudflare credential reaches shipwith. */
+export async function connectCloudflareLogin(env: Env, accountId: string, cfAccountId: string | null) {
+  await putConnector(env, accountId, "cloudflare", { apiToken: null, accountId: cfAccountId } satisfies CloudflareConnector, { label: "Your runner's wrangler login", accountId: cfAccountId, mode: "wrangler" });
+  return { label: "Your runner's wrangler login" };
 }
 
 export const vercelConnector = async (env: Env, accountId: string) => (await getConnector<VercelConnector>(env, accountId, "vercel"))?.config ?? null;

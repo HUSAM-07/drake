@@ -250,6 +250,7 @@ export const api = {
   forgetRunner: (id: string) => req("DELETE", `/api/runners/${id}`),
   connectVercel: (token: string, teamId: string) => req<{ label: string }>("PUT", "/api/connectors/vercel", { token, teamId }),
   connectCloudflare: (apiToken: string, accountId: string) => req<{ label: string }>("PUT", "/api/connectors/cloudflare", { apiToken, accountId }),
+  connectCloudflareLogin: (accountId: string) => req<{ label: string }>("PUT", "/api/connectors/cloudflare", { useWranglerLogin: true, accountId: accountId || undefined }),
   claudeStatus: () => req<CloudClaude>("GET", "/api/computer/claude"),
   claudeLoginStart: () => req<{ output: string; url: string | null }>("POST", "/api/computer/claude/login"),
   claudeLoginCode: (code: string) => req<{ output: string; status: DriverStatus }>("POST", "/api/computer/claude/login/code", { code }),
@@ -264,7 +265,7 @@ export interface CodingSetup {
   github: { available: boolean; installations: { installationId: string; login: string }[] };
   managedDeploys: { available: boolean; domain: string | null };
   vercel: { connected: boolean; teamId?: string | null };
-  cloudflare: { connected: boolean; accountId?: string };
+  cloudflare: { connected: boolean; accountId?: string | null; mode?: "token" | "wrangler" };
   runners: RunnerInfo[];
   cloudClaude: CloudClaude;
 }

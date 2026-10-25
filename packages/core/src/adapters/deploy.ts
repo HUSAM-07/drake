@@ -40,6 +40,8 @@ export interface DeployContext {
   workdir?: string;
   /** For targets that upload a build (shipwith-cloudflare). */
   artifact?: BuildArtifact | null;
+  /** promote: the PR's preview URL, so a target can clean up a preview it created. */
+  previewUrl?: string | null;
 }
 
 export interface DeployResult {

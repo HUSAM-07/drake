@@ -32,6 +32,7 @@ import {
 } from "@shipwith/core";
 import { backendVars, cloudflareConnector, serverTarget } from "../connectors/deploy";
 import { scm } from "../connectors/github";
+import { resolveOpenRouterKey } from "../connectors/openrouter";
 import type { Env } from "../env";
 
 
@@ -325,6 +326,13 @@ export class CodingPipeline {
     const { token } = await source.accessToken(repo.installationId);
     const base = { jobId: row.id, taskId: t.id, branch: t.branch ?? branchFor(t.id, t.title), repo: { fullName: repo.fullName, cloneUrl: repo.cloneUrl, authUrl: source.authedCloneUrl(repo, token), defaultBranch: repo.defaultBranch } };
     const feedback = this.kv(`feedback:${t.id}`);
+    // Our own agent (API keys): the account's OpenRouter key goes with the job, never stored with it.
+    let llm: { apiKey: string; baseUrl: string; model: string } | null = null;
+    if ((row.purpose === "spec" || row.purpose === "build") && agent.driver === "shipwith") {
+      const apiKey = await resolveOpenRouterKey(this.env, this.accountId());
+      if (!apiKey) throw new Error("The shipwith agent runs on your OpenRouter key: connect one under Connect apps");
+      llm = { apiKey, baseUrl: this.env.OPENROUTER_BASE_URL, model: agent.model || this.env.DEFAULT_MODEL };
+    }
     if (row.purpose === "spec") {
       let docs: { name: string; text: string }[] = [];
       try {
@@ -332,17 +340,18 @@ export class CodingPipeline {
       } catch {
         docs = [];
       }
-      return { ...base, op: "spec", driver: agent.driver, model: agent.model, resume: t.agent_session, prompt: specPrompt({ repo: repo.fullName, title: t.title, body: t.body, docs, feedback, previous: t.spec }) };
+      return { ...base, op: "spec", driver: agent.driver, model: agent.model, resume: t.agent_session, llm, prompt: specPrompt({ repo: repo.fullName, title: t.title, body: t.body, docs, feedback, previous: t.spec }) };
     }
     if (row.purpose === "build") {
       if (!t.spec) throw new Error("There's no approved spec to build");
-      return { ...base, op: "build", driver: agent.driver, model: agent.model, resume: t.agent_session, prompt: buildPrompt(t.spec, feedback), commitMessage: `${t.title}\n\nImplements the approved spec (shipwith task ${t.id}).` };
+      return { ...base, op: "build", driver: agent.driver, model: agent.model, resume: t.agent_session, llm, prompt: buildPrompt(t.spec, feedback), commitMessage: `${t.title}\n\nImplements the approved spec (shipwith task ${t.id}).` };
     }
     const ref = t.head_sha;
     if (!ref) throw new Error("Nothing to deploy yet");
     if (p.coding.deploy.kind === "shipwith-cloudflare") return { ...base, op: "artifact", ref };
     const cf = await cloudflareConnector(this.env, this.accountId());
     if (!cf) throw new Error("Connect your Cloudflare account first");
+    if (!cf.apiToken && agent.host === "cloud") throw new Error("Cloud agents deploy with a Cloudflare API token; a wrangler login only exists on your runner's machine");
     return {
       ...base,
       op: "deploy",
@@ -350,6 +359,7 @@ export class CodingPipeline {
       mode: row.purpose === "preview" ? "preview" : "promote",
       app: { slug: p.coding.appSlug ?? appSlug(repo.fullName), repo: repo.fullName },
       prNumber: t.pr_number,
+      previewUrl: t.preview_url,
       vars: await backendVars(this.env, this.accountId(), p.supabase_ref),
       cloudflare: cf,
     };

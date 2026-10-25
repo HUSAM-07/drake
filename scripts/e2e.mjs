@@ -269,7 +269,7 @@ async function codingChecks(email) {
   mkdirSync(join(home, "bin"));
   symlinkSync(process.execPath, join(home, "bin", "node"));
   const runner = spawn(process.execPath, [cli, "runner", "--name", "e2e-laptop"], {
-    env: { ...process.env, PATH: `${fakeAgents}:${join(home, "bin")}:/usr/bin:/bin:/usr/sbin:/sbin`, SHIPWITH_URL: BASE, SHIPWITH_TOKEN: token, SHIPWITH_CONFIG: join(home, "config.json"), SHIPWITH_RUNNER_ROOT: join(home, "work") },
+    env: { ...process.env, PATH: `${fakeAgents}:${join(home, "bin")}:/usr/bin:/bin:/usr/sbin:/sbin`, FAKE_WRANGLER_LOG: join(home, "wrangler.log"), FAKE_WRANGLER_LOGIN: "1", SHIPWITH_URL: BASE, SHIPWITH_TOKEN: token, SHIPWITH_CONFIG: join(home, "config.json"), SHIPWITH_RUNNER_ROOT: join(home, "work") },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let runnerLog = "";
@@ -325,7 +325,40 @@ async function codingChecks(email) {
     await stageIs(second.id, "spec_review", "second spec");
     ok((await api("POST", `/api/coding/tasks/${second.id}/cancel`)).json.stage === "cancelled", "a task can be cancelled");
 
-    await api("PUT", `/api/projects/${project.id}/coding`, { agent: { driver: "claude-code", host: "cloud" } });
+    // ------------------------------------------------ the shipwith agent (API key) + your own Cloudflare
+    const { readFileSync } = await import("node:fs");
+    const wranglerLog = () => readFileSync(join(home, "wrangler.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    ok((await api("PUT", "/api/connectors/cloudflare", { apiToken: "cf-user-token", accountId: "0123456789abcdef0123456789abcdef" })).status === 200, "connect your own Cloudflare with an API token");
+    const own = await api("PUT", `/api/projects/${project.id}/coding`, { agent: { driver: "shipwith", host: "local", model: "anthropic/claude-sonnet-4.5" }, deploy: { kind: "cloudflare" } });
+    ok(own.status === 200 && own.json.agent.driver === "shipwith" && own.json.deploy.kind === "cloudflare", "a project can use the shipwith agent (API key) and deploy to your own Cloudflare");
+    await api("DELETE", "/api/keys/openrouter");
+    const keyless = (await api("POST", `/api/projects/${project.id}/specs`, { title: "Add dark mode again" })).json;
+    const noKey = await stageIs(keyless.id, "failed", "keyless spec fails");
+    ok(/OpenRouter key/.test(noKey.task.error ?? ""), "without an OpenRouter key the shipwith agent says what to connect");
+    ok((await api("PUT", "/api/keys/openrouter", { key: "sk-or-v1-e2e-coding-5678" })).status === 200, "connect an OpenRouter key");
+    await api("POST", `/api/coding/tasks/${keyless.id}/retry`);
+    let o = await stageIs(keyless.id, "spec_review", "shipwith agent spec");
+    ok(/Written by the shipwith agent after reading index\.html/.test(o.task.spec ?? "") && o.events.some((e) => e.event.type === "item.updated" && e.event.name === "read_file" && e.event.status === "done"), "the shipwith agent read the repo with its tools and wrote the spec");
+    await api("POST", `/api/coding/tasks/${keyless.id}/approve`);
+    o = await stageIs(keyless.id, "pr_review", "shipwith agent PR", 90000);
+    const on = o.task.prNumber;
+    ok(/by the shipwith agent/.test((await (await fetch(`${FAKE}/github/__show/${encodeURIComponent(o.task.branch)}/FEATURE.md`)).json()).content ?? "") && /Dark mode/.test((await (await fetch(`${FAKE}/github/__show/${encodeURIComponent(o.task.branch)}/index.html`)).json()).content ?? ""), "its edits and new file were committed to the PR branch");
+    ok(o.events.some((e) => e.purpose === "build" && e.event.type === "item.updated" && e.event.kind === "command" && e.event.detail === "ls" && e.event.status === "done"), "it ran a shell command in the worktree");
+    o = await until(async () => ((await task(keyless.id)).task.previewUrl ? task(keyless.id) : null), "own-Cloudflare preview", 30000);
+    ok(o.task.previewUrl === `https://${slug}-pr-${on}.acme.workers.dev`, "before the first production deploy, the PR preview is its own Worker on your account");
+    const [up, pre] = wranglerLog().slice(-2);
+    ok(up.cmd === "versions upload" && up.alias === `pr-${on}` && up.auth === "token" && up.account === "0123456789abcdef0123456789abcdef" && pre.cmd === "deploy" && pre.name === `${slug}-pr-${on}`, "the runner tried a preview alias with your token, then deployed the preview Worker");
+    ok((await api("PUT", "/api/connectors/cloudflare", { useWranglerLogin: true })).json.label === "Your runner's wrangler login", "switch to the runner's own wrangler login (no token)");
+    const cloudLogin = await api("PUT", `/api/projects/${project.id}/coding`, { agent: { driver: "shipwith", host: "cloud" } });
+    ok(cloudLogin.status === 400 && cloudLogin.json.error === "cloudflare_token_needed", "a cloud agent can't use a wrangler login");
+    await (await fetch(`${FAKE}/github/__close`, { method: "POST", body: JSON.stringify({ number: on, merge: true, hookUrl: `${BASE}/hooks/github`, secret: process.env.E2E_GITHUB_WEBHOOK_SECRET ?? "" }) })).json();
+    o = await stageIs(keyless.id, "deployed", "own-Cloudflare production", 60000);
+    const [dep, del] = wranglerLog().slice(-2);
+    ok(o.task.deployUrl === `https://${slug}.acme.workers.dev` && dep.cmd === "deploy" && dep.name === slug && dep.auth === "login" && dep.account === null, "after the merge wrangler deploy ran with the machine's own login");
+    ok(del.cmd === "delete" && del.name === `${slug}-pr-${on}`, "then the preview Worker it created is deleted");
+
+    await api("PUT", `/api/connectors/cloudflare`, { apiToken: "cf-user-token", accountId: "0123456789abcdef0123456789abcdef" });
+    await api("PUT", `/api/projects/${project.id}/coding`, { agent: { driver: "claude-code", host: "cloud" }, deploy: { kind: "none" } });
     const cloud = (await api("POST", `/api/projects/${project.id}/specs`, { title: "Cloud try" })).json;
     const failed = await stageIs(cloud.id, "failed", "cloud job refused");
     ok(/runner on your machine/.test(failed.task.error ?? ""), "without a Computer container the cloud host refuses clearly (dev)");

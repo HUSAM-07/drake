@@ -56,6 +56,8 @@ export interface SessionOptions {
   /** auto: accept the agent's approval requests inside cwd (the worktree is the sandbox). */
   approvals?: "auto" | "decline";
   env?: Record<string, string>;
+  /** API-key drivers (shipwith): the model and key to call, sent with the job. */
+  llm?: { apiKey: string; baseUrl: string; model: string } | null;
 }
 
 export interface AgentSession {

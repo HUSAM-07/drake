@@ -10,8 +10,11 @@ A project's **Ship** tab takes a change from words to production:
 6. They review the PR and merge it on GitHub.
 7. It deploys to production.
 
-The agent is the user's own **Claude Code** or **Codex**, with their own Claude plan, ChatGPT plan or
-API key, running where they choose.
+The agent is one of:
+- the user's own **Claude Code** or **Codex**, with their own Claude plan, ChatGPT plan or API key;
+- **shipwith's own agent** on their OpenRouter key (any model), for people with only an API key.
+
+It runs where they choose.
 
 ## How it fits together (adapters)
 
@@ -20,7 +23,7 @@ interface, and adding a vendor means adding one adapter.
 
 | Family | Interface | Adapters |
 |---|---|---|
-| `AgentDriver` (after T3 Code's `ProviderAdapterV2`) | `probe`, `openSession → runTurn(prompt, plan\|build)`, yielding one normalised `AgentEvent` union of upserts | `claude-code` (unmodified `claude -p --output-format stream-json`), `codex` (`codex app-server`, JSON-RPC over stdio) |
+| `AgentDriver` (after T3 Code's `ProviderAdapterV2`) | `probe`, `openSession → runTurn(prompt, plan\|build)`, yielding one normalised `AgentEvent` union of upserts | `claude-code` (unmodified `claude -p --output-format stream-json`), `codex` (`codex app-server`, JSON-RPC over stdio), `shipwith` (our tool loop over the LLM interface; read-only tools in plan turns, plus write/edit/shell in build turns; the account's OpenRouter key goes with each job) |
 | `ProcessHost` (where it runs) | `spawn`, `exec`, `readFileBase64` | `node` (the `shipwith runner` CLI), `container` (the user's Computer) |
 | `SourceControl` | repos, short-lived tokens, PRs, comments, webhooks | `github` (a GitHub App) |
 | `DeployTarget` (+ `Backend`) | `preview`, `promote` | `shipwith-cloudflare` (Workers for Platforms), `cloudflare` (the user's own account), `vercel`; `supabase` adds the app's env vars |
@@ -52,6 +55,15 @@ for a runner.
   - Our relay only passes the terminal through (the sign-in URL out, the pasted code in).
   - The binary keeps its credentials in `/root`, outside the `/workspace` backup.
 - **Codex in the cloud is off.** OpenAI doesn't permit app-server authentication in hosted services. Hosted use would need its "Sign in with ChatGPT" partner programme.
+
+## Your own Cloudflare
+
+- **Two ways to connect.**
+  - An account API token: works for runners and cloud agents.
+  - The runner machine's own `wrangler login`: runners only, and no Cloudflare credential reaches shipwith.
+- **A PR's preview** is `wrangler versions upload --preview-alias pr-<n>`. Before the app's first production deploy there's no Worker to add a version to, so the preview becomes its own Worker, `<app>-pr-<n>`. After the merge, `wrangler deploy` ships production and deletes that preview Worker. It only ever deletes the one the task recorded.
+- **A repo without a Wrangler config** is served as static assets through a generated config. An `.assetsignore` keeps `.git`, `.env*` and keys from being published, and the generated files are removed afterwards. Worktrees ignore `.shipwith-*`, so scratch files are never committed.
+- **Verified for real (2026-10-25)** against a Cloudflare account using a runner's `wrangler login`, with throwaway Workers that were deleted afterwards. The preview Worker served the change and didn't serve `/.git`. Production served the merged app. The preview Worker was removed after the merge.
 
 ## Plans
 

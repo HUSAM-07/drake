@@ -188,7 +188,13 @@ function CloudflareCard({ setup, busy, run }: CardProps) {
   const [account, setAccount] = useState("");
   return (
     <section className={CARD}>
-      <Head icon={<Cloud size={20} strokeWidth={2.3} />} title="Your Cloudflare" sub={setup.cloudflare.connected ? `Account ${setup.cloudflare.accountId}` : "Deploy apps to your own Cloudflare account. You own the Workers; we run wrangler next to the code with your token."} connected={setup.cloudflare.connected} />
+      <Head icon={<Cloud size={20} strokeWidth={2.3} />} title="Your Cloudflare" sub={
+          setup.cloudflare.connected
+            ? setup.cloudflare.mode === "wrangler"
+              ? `Deploys with your runner's own wrangler login${setup.cloudflare.accountId ? ` (account ${setup.cloudflare.accountId})` : ""}`
+              : `Account ${setup.cloudflare.accountId}`
+            : "Deploy apps to your own Cloudflare account. You own the Workers; we run wrangler next to the code."
+        } connected={setup.cloudflare.connected} />
       {setup.cloudflare.connected ? (
         <button className="btn btn-ghost h-8 text-[12.5px] text-err" disabled={!!busy} onClick={() => run("cf-rm", () => api.removeConnector("cloudflare"))}>
           Disconnect Cloudflare
@@ -209,6 +215,14 @@ function CloudflareCard({ setup, busy, run }: CardProps) {
             </a>{" "}
             and copy the account ID from your dashboard's sidebar. It's stored encrypted and only used for your deploys.
           </p>
+          <div className="flex flex-wrap items-center gap-2 border-t border-[var(--line)] pt-3">
+            <p className="min-w-[220px] flex-1 text-[12px] text-muted">
+              Agents on your machine? Skip the token: the runner deploys with that machine's own <span className="font-mono">wrangler login</span>, so no Cloudflare credential reaches shipwith. Add the account ID if you have several.
+            </p>
+            <button className="btn btn-outline h-9 shrink-0" disabled={!!busy || (!!account.trim() && !/^[0-9a-f]{32}$/.test(account.trim()))} onClick={() => run("cf-login", async () => (await api.connectCloudflareLogin(account.trim()), setAccount("")))}>
+              Use my runner's wrangler login
+            </button>
+          </div>
         </>
       )}
     </section>

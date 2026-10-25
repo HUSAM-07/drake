@@ -5,7 +5,7 @@ import { appLabel, appSlug, scriptName, type AgentHost, type DeployKind, type Dr
 import { Hono, type Context } from "hono";
 import { accountForToken, type AppEnv } from "./auth";
 import { getProject } from "./board";
-import { cloudflareConnector, connectCloudflare, connectVercel, managedDeploysAvailable, vercelConnector } from "./connectors/deploy";
+import { cloudflareConnector, connectCloudflare, connectCloudflareLogin, connectVercel, managedDeploysAvailable, vercelConnector } from "./connectors/deploy";
 import { accountForInstallation, accountRepos, githubAvailable, installations, installState, readInstallState, removeInstallation, saveInstallation, scm } from "./connectors/github";
 import { parseCoding } from "./do/coding";
 import type { Env } from "./env";
@@ -34,7 +34,7 @@ async function call(fn: () => Promise<unknown>): Promise<Response> {
   }
 }
 
-const DRIVERS: DriverId[] = ["claude-code", "codex"];
+const DRIVERS: DriverId[] = ["claude-code", "codex", "shipwith"];
 const DEPLOYS: (DeployKind | "none")[] = ["shipwith-cloudflare", "cloudflare", "vercel", "none"];
 const ARTIFACT_LIMIT = 40 * 1024 * 1024;
 
@@ -60,7 +60,7 @@ codingApi.get("/coding/setup", async (c) => {
     github: { available: githubAvailable(c.env), installations: insts },
     managedDeploys: { available: managedDeploysAvailable(c.env), domain: c.env.APPS_DOMAIN ?? null },
     vercel: vercel ? { connected: true, teamId: vercel.teamId } : { connected: false },
-    cloudflare: cloudflare ? { connected: true, accountId: cloudflare.accountId } : { connected: false },
+    cloudflare: cloudflare ? { connected: true, accountId: cloudflare.accountId, mode: cloudflare.apiToken ? "token" : "wrangler" } : { connected: false },
     runners,
     cloudClaude: claude,
   });
@@ -139,6 +139,10 @@ codingApi.put("/projects/:id/coding", async (c) => {
     if (kind === "cloudflare" && !(await cloudflareConnector(c.env, a.id))) return send({ error: "connect_cloudflare", detail: "Connect your Cloudflare account first" }, 400);
     deploy = { kind };
   }
+  // Checked on the result, since either the agent or the deploy target may be what changed.
+  if (deploy.kind === "cloudflare" && agent?.host === "cloud" && !(await cloudflareConnector(c.env, a.id))?.apiToken) {
+    return send({ error: "cloudflare_token_needed", detail: "Cloud agents deploy with a Cloudflare API token; a wrangler login only exists on your runner's machine" }, 400);
+  }
   if (deploy.kind === "shipwith-cloudflare" && repo && !slug) slug = await freeAppSlug(c.env, repo.fullName, p.id);
   await c.env.DB.prepare(`UPDATE projects SET repo = ?, agent = ?, deploy = ?, app_slug = ? WHERE id = ?`)
     .bind(repo ? JSON.stringify(repo) : null, agent ? JSON.stringify(agent) : null, JSON.stringify(deploy), slug, p.id)
@@ -200,7 +204,12 @@ codingApi.put("/connectors/vercel", async (c) => {
 });
 
 codingApi.put("/connectors/cloudflare", async (c) => {
-  const b = await body<{ apiToken: string; accountId: string }>(c);
+  const b = await body<{ apiToken: string; accountId: string; useWranglerLogin: boolean }>(c);
+  if (b.useWranglerLogin) {
+    const acct = b.accountId?.trim() || null;
+    if (acct && !/^[0-9a-f]{32}$/.test(acct)) return send({ error: "bad_request", detail: "The account ID is 32 hex characters" }, 400);
+    return call(() => connectCloudflareLogin(c.env, c.get("account").id, acct));
+  }
   if (!b.apiToken?.trim() || !/^[0-9a-f]{32}$/.test(b.accountId?.trim() ?? "")) return send({ error: "bad_request", detail: "An API token and your 32-character account ID are required" }, 400);
   return call(() => connectCloudflare(c.env, c.get("account").id, b.apiToken!.trim(), b.accountId!.trim()));
 });

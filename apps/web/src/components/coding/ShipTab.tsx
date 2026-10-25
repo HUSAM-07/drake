@@ -141,7 +141,8 @@ function SetupSummary({ coding, setup, onEdit }: { coding: ProjectCoding; setup:
         <GithubIcon size={13} /> {coding.repo!.fullName}
       </a>
       <span className="chip">
-        {agent.host === "cloud" ? <Cloud size={13} /> : <Laptop size={13} />} {DRIVER_LABELS[agent.driver]} · {where}
+        {agent.host === "cloud" ? <Cloud size={13} /> : <Laptop size={13} />} {DRIVER_LABELS[agent.driver]}
+        {agent.driver === "shipwith" && agent.model ? ` (${agent.model})` : ""} · {where}
       </span>
       <span className="chip">
         <Rocket size={13} /> {coding.deploy.kind === "none" ? "No deploys" : DEPLOY_LABELS[coding.deploy.kind]}
@@ -163,6 +164,8 @@ function RunnerHint() {
   );
 }
 
+const AGENT_CHOICE: Record<DriverId, "Claude Code" | "Codex" | "API key"> = { "claude-code": "Claude Code", codex: "Codex", shipwith: "API key" };
+
 const DEPLOY_OPTIONS: { kind: DeployKind | "none"; title: string; sub: string }[] = [
   { kind: "shipwith-cloudflare", title: "shipwith hosts it", sub: "On Cloudflare, with a preview link for every PR. Pro and Max." },
   { kind: "cloudflare", title: "Your Cloudflare", sub: "Deploys to your own account with your token: previews and production are yours." },
@@ -176,6 +179,7 @@ function SetupDialog({ open, project, coding, setup, onClose, onSaved }: { open:
   const [driver, setDriver] = useState<DriverId>(coding.agent?.driver ?? "claude-code");
   const [host, setHost] = useState<AgentHost>(coding.agent?.host ?? "local");
   const [runnerId, setRunnerId] = useState(coding.agent?.runnerId ?? "");
+  const [model, setModel] = useState(coding.agent?.model ?? "");
   const [deploy, setDeploy] = useState<DeployKind | "none">(coding.deploy.kind);
   const { busy, run } = useRun();
   useEffect(() => {
@@ -186,7 +190,7 @@ function SetupDialog({ open, project, coding, setup, onClose, onSaved }: { open:
     k === "shipwith-cloudflare" ? (!setup.entitlements.managedDeploys ? "Pro plan" : !setup.managedDeploys.available ? "Not set up here" : null) : k === "cloudflare" && !setup.cloudflare.connected ? "Connect it first" : k === "vercel" && !setup.vercel.connected ? "Connect it first" : null;
   const save = () =>
     run("save", async () => {
-      onSaved(await api.setProjectCoding(project.id, { repo: repo || null, agent: { driver, host: driver === "codex" ? "local" : host, runnerId: runnerId || null }, deploy: { kind: deploy } }));
+      onSaved(await api.setProjectCoding(project.id, { repo: repo || null, agent: { driver, host: driver === "codex" ? "local" : host, runnerId: runnerId || null, model: driver === "shipwith" ? model.trim() || null : null }, deploy: { kind: deploy } }));
       toast("Saved", "ok");
     });
   return (
@@ -209,9 +213,14 @@ function SetupDialog({ open, project, coding, setup, onClose, onSaved }: { open:
             </select>
           )}
         </Field>
-        <Field label="Coding agent" hint="Runs with your own Claude plan or ChatGPT plan (or their API keys).">
-          <Segmented value={DRIVER_LABELS[driver]} options={["Claude Code", "Codex"] as const} onChange={(v) => setDriver(v === "Codex" ? "codex" : "claude-code")} />
+        <Field label="Coding agent" hint={driver === "shipwith" ? "shipwith's own agent, on your OpenRouter key: any model, billed to your key." : "Runs with your own Claude plan or ChatGPT plan (or their API keys)."}>
+          <Segmented value={AGENT_CHOICE[driver]} options={["Claude Code", "Codex", "API key"] as const} onChange={(v) => setDriver(v === "Codex" ? "codex" : v === "API key" ? "shipwith" : "claude-code")} />
         </Field>
+        {driver === "shipwith" && (
+          <Field label="Model" hint="An OpenRouter model id. Empty: the default model.">
+            <input className="input font-mono text-[13px]" placeholder="anthropic/claude-sonnet-4.5" value={model} onChange={(e) => setModel(e.target.value)} />
+          </Field>
+        )}
         <Field
           label="Where it runs"
           hint={

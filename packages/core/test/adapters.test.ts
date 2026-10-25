@@ -10,6 +10,9 @@ import {
   collectTurn,
   github,
   hmacHex,
+  makeShipwithDriver,
+  previewUrlIn,
+  deployUrlIn,
   mapClaudeLine,
   scriptName,
   shipwithCloudflare,
@@ -236,6 +239,41 @@ describe("deploy targets", () => {
   });
 });
 
+describe("your own Cloudflare (wrangler output)", () => {
+  it("previews a not-yet-deployed app as its own Worker, then uses preview aliases", async () => {
+    const { cloudflareAccount } = await import("../src");
+    const ran: string[] = [];
+    const host = (exists: boolean): ProcessHost => ({
+      kind: "fake",
+      spawn: () => Promise.reject(new Error("unused")),
+      readFileBase64: async () => "",
+      exec: async (cmd) => {
+        if (/^test -e '?(wrangler|package|dist|build|out|public|_site|\.assetsignore)/.test(cmd) || cmd === "cat package.json") return { stdout: "", stderr: "", exitCode: 1 };
+        if (!cmd.includes("wrangler@4")) return { stdout: "", stderr: "", exitCode: 0 };
+        ran.push(cmd);
+        if (cmd.includes("versions upload") && !exists) return { stdout: "", stderr: "✘ [ERROR] You cannot upload a new version of a Worker that does not yet exist. Please run the `deploy` command first.", exitCode: 1 };
+        if (cmd.includes("versions upload")) return { stdout: "Version Preview Alias URL: https://pr-4-todo.acme.workers.dev", stderr: "", exitCode: 0 };
+        const name = /--name '([^']+)'/.exec(cmd)?.[1] ?? "todo";
+        return { stdout: `Deployed ${name} triggers (0.3 sec)\n  https://${name}.acme.workers.dev`, stderr: "", exitCode: 0 };
+      },
+    });
+    const ctx = (exists: boolean) => ({ app: { slug: "todo", repo: "o/todo" }, branch: "b", sha: "s", prNumber: 4, host: host(exists), workdir: "/w" });
+    const cf = cloudflareAccount({ apiToken: null, accountId: null });
+    expect(await cf.preview(ctx(false))).toMatchObject({ status: "ready", url: "https://todo-pr-4.acme.workers.dev" });
+    expect(ran.at(-1)).toMatch(/deploy --config '\.shipwith-wrangler\.json' --name 'todo-pr-4'/);
+    expect(await cf.preview(ctx(true))).toMatchObject({ status: "ready", url: "https://pr-4-todo.acme.workers.dev" });
+    expect(await cf.promote(ctx(true))).toMatchObject({ status: "ready", url: "https://todo.acme.workers.dev" });
+  });
+
+  it("reads the preview alias URL and the deployed trigger", () => {
+    const upload = "Uploaded todo (1.02 sec)\nWorker Version ID: 7d3c\nVersion Preview URL: https://7d3c0f2e-todo.acme.workers.dev\nVersion Preview Alias URL: https://pr-3-todo.acme.workers.dev";
+    expect(previewUrlIn(upload)).toBe("https://pr-3-todo.acme.workers.dev");
+    expect(previewUrlIn("Version Preview URL: https://7d3c0f2e-todo.acme.workers.dev")).toBe("https://7d3c0f2e-todo.acme.workers.dev");
+    const deploy = "Uploaded todo (1.1 sec)\nSee https://developers.cloudflare.com/workers/\nDeployed todo triggers (0.31 sec)\n  https://todo.acme.workers.dev\n  todo.example.com (custom domain)";
+    expect(deployUrlIn(deploy)).toBe("https://todo.acme.workers.dev");
+  });
+});
+
 describe("coding stages", () => {
   it("only allows the pipeline's transitions", () => {
     expect(canMove("spec_review", "implementing")).toBe(true);
@@ -243,5 +281,75 @@ describe("coding stages", () => {
     expect(canMove("drafting_spec", "pr_review")).toBe(false);
     expect(canMove("deployed", "implementing")).toBe(false);
     expect(canMove("failed", "implementing")).toBe(true);
+  });
+});
+
+describe("shipwith driver (API-key coding agent)", () => {
+  // A real host over a temp dir, so the tools run real shell commands.
+  const realHost = (): ProcessHost => ({
+    kind: "node",
+    spawn: () => Promise.reject(new Error("not used")),
+    exec: async (command, opts = {}) => {
+      const { spawnSync } = await import("node:child_process");
+      const r = spawnSync("bash", ["-c", command], { cwd: opts.cwd, encoding: "utf8" });
+      return { stdout: r.stdout, stderr: r.stderr, exitCode: r.status ?? 1 };
+    },
+    readFileBase64: async () => "",
+  });
+  const call = (id: string, name: string, args: unknown) => ({ id, type: "function" as const, function: { name, arguments: JSON.stringify(args) } });
+  /** A model that plays back scripted replies and records what it was sent. */
+  const scripted = (replies: { content?: string; toolCalls?: ReturnType<typeof call>[] }[]) => {
+    const seen: { tools: string[]; messages: unknown[] }[] = [];
+    return {
+      seen,
+      llm: () => ({
+        chat: async (req: { tools?: { function: { name: string } }[]; messages: unknown[] }) => {
+          seen.push({ tools: (req.tools ?? []).map((t) => t.function.name), messages: req.messages });
+          const r = replies.shift() ?? { content: "done" };
+          return { content: r.content ?? "", toolCalls: r.toolCalls ?? [], finishReason: "stop", model: "m", usage: { promptTokens: 100, completionTokens: 10, cachedTokens: 50, cost: 0.001 } };
+        },
+      }),
+    };
+  };
+  const repo = async () => {
+    const { mkdtempSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const dir = mkdtempSync(`${tmpdir()}/shipwith-driver-`);
+    writeFileSync(`${dir}/index.html`, "<h1>Todo</h1>\n");
+    return dir;
+  };
+  const llm = { apiKey: "k", baseUrl: "https://x", model: "anthropic/claude-sonnet-4.5" };
+
+  it("plans with read-only tools and refuses writes", async () => {
+    const cwd = await repo();
+    const s = scripted([{ toolCalls: [call("c1", "read_file", { path: "index.html" }), call("c2", "write_file", { path: "x.txt", content: "no" })] }, { content: "# Spec\nAdd a toggle." }]);
+    const events: AgentEvent[] = [];
+    const turn = await collectTurn(makeShipwithDriver(s.llm).openSession({ host: realHost(), cwd, llm }).runTurn({ prompt: "spec it", mode: "plan" }), (e) => void events.push(e));
+    expect(s.seen[0].tools).toEqual(["list_files", "read_file", "search"]);
+    expect(events).toContainEqual(expect.objectContaining({ type: "item.updated", id: "c1", status: "done", output: "<h1>Todo</h1>\n" }));
+    expect(events).toContainEqual(expect.objectContaining({ type: "item.updated", id: "c2", status: "failed" }));
+    expect((await import("node:fs")).existsSync(`${cwd}/x.txt`)).toBe(false);
+    expect(turn).toMatchObject({ status: "completed", result: "# Spec\nAdd a toggle.", usage: { tokensIn: 200, tokensOut: 20, costUsd: 0.002 } });
+  });
+
+  it("builds: edits, writes and runs commands in the repo, never outside it", async () => {
+    const cwd = await repo();
+    const s = scripted([
+      { toolCalls: [call("e1", "edit_file", { path: "index.html", old: "<h1>Todo</h1>", new: "<h1>Todo</h1><button>Dark</button>" }), call("w1", "write_file", { path: "src/dark.js", content: "export const dark = true;\n" })] },
+      { toolCalls: [call("s1", "shell", { command: "ls src" }), call("x1", "read_file", { path: "../../etc/passwd" })] },
+      { content: "Added a dark mode button." },
+    ]);
+    const events: AgentEvent[] = [];
+    const turn = await collectTurn(makeShipwithDriver(s.llm).openSession({ host: realHost(), cwd, llm }).runTurn({ prompt: "build it", mode: "build" }), (e) => void events.push(e));
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync(`${cwd}/index.html`, "utf8")).toContain("<button>Dark</button>");
+    expect(readFileSync(`${cwd}/src/dark.js`, "utf8")).toBe("export const dark = true;\n");
+    expect(events).toContainEqual(expect.objectContaining({ id: "s1", kind: "command", status: "done", output: expect.stringContaining("dark.js") }));
+    expect(events).toContainEqual(expect.objectContaining({ id: "x1", status: "failed", output: expect.stringContaining("outside the repository") }));
+    expect(turn).toMatchObject({ status: "completed", result: "Added a dark mode button." });
+  });
+
+  it("needs a key", () => {
+    expect(() => makeShipwithDriver().openSession({ host: fakeHost(() => {}), cwd: "/w" })).toThrow(/API key/);
   });
 });

@@ -64,6 +64,8 @@ export interface AgentJob extends JobBase {
   resume: string | null;
   model: string | null;
   commitMessage?: string;
+  /** shipwith driver only: the API key and model, resolved when the job is sent. */
+  llm?: { apiKey: string; baseUrl: string; model: string } | null;
 }
 /** Build the app at a commit into an artifact for a managed deploy. */
 export interface ArtifactJob extends JobBase {
@@ -78,7 +80,9 @@ export interface DeployJob extends JobBase {
   app: DeployApp;
   prNumber: number | null;
   vars: Record<string, string>;
-  cloudflare: { apiToken: string; accountId: string };
+  previewUrl: string | null;
+  /** apiToken null: the runner's own `wrangler login`. */
+  cloudflare: { apiToken: string | null; accountId: string | null };
 }
 export type CodingJob = AgentJob | ArtifactJob | DeployJob;
 
@@ -239,6 +243,8 @@ export async function prepareWorktree(host: ProcessHost, root: string, job: JobB
     await sh(host, `git worktree add --quiet -B ${shq(job.branch)} ${shq(worktree)} ${shq(`origin/${remoteBranch ? job.branch : defaultBranch}`)}`, repoDir);
   }
   await sh(host, `git remote set-url origin ${shq(cloneUrl)}`, repoDir);
+  // Our build and deploy scratch files (.shipwith-build/, generated configs) never get committed.
+  await sh(host, `f="$(git rev-parse --git-common-dir)/info/exclude"; mkdir -p "$(dirname "$f")"; grep -qx '.shipwith-\\*' "$f" 2>/dev/null || echo '.shipwith-*' >> "$f"`, repoDir);
   return worktree;
 }
 
@@ -258,7 +264,7 @@ type HostCtx = { host: ProcessHost; root: string; drivers: DriverRegistry; emit:
 async function agentTurn(job: AgentJob, worktree: string, ctx: HostCtx): Promise<JobResult> {
   const driver = ctx.drivers.get(job.driver);
   if (!driver.capabilities.hosts.includes(ctx.host.kind) && ctx.host.kind !== "fake") throw new Error(`${driver.label} can't run on this host`);
-  const session = driver.openSession({ host: ctx.host, cwd: worktree, resume: job.resume, model: job.model, approvals: "auto" });
+  const session = driver.openSession({ host: ctx.host, cwd: worktree, resume: job.resume, model: job.model, approvals: "auto", llm: job.llm });
   ctx.signal?.addEventListener("abort", () => void session.interrupt());
   const turn = await collectTurn(session.runTurn({ prompt: job.prompt, mode: job.op === "spec" ? "plan" : "build" }), ctx.emit);
   await session.close();
@@ -275,7 +281,7 @@ async function hostStep(job: ArtifactJob | DeployJob, worktree: string, ctx: Hos
     return { ok: true, artifact };
   }
   const target = cloudflareAccount(job.cloudflare);
-  const dctx = { app: job.app, branch: job.branch, sha: job.ref, prNumber: job.prNumber, vars: job.vars, host: ctx.host, workdir: worktree };
+  const dctx = { app: job.app, branch: job.branch, sha: job.ref, prNumber: job.prNumber, vars: job.vars, previewUrl: job.previewUrl, host: ctx.host, workdir: worktree };
   const deploy = job.mode === "preview" ? await target.preview(dctx) : await target.promote(dctx);
   return { ok: deploy.status !== "failed", deploy, ...(deploy.status === "failed" ? { error: deploy.detail } : {}) };
 }
