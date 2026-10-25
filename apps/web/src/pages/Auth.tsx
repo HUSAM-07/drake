@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { FrostCloud } from "../components/illustrations/frost-cloud";
 import { GlowCloud } from "../components/illustrations/glow-cloud";
-import { AppleLogo, Avatar, GoogleLogo, LiquidButton, Logo } from "../components/ui";
+import { Avatar, LiquidButton, Logo } from "../components/ui";
+import { AppleLogo, GoogleLogo } from "@/components/Brand";
 import { api, ApiError, setToken } from "../lib/api";
 
 const MESSAGES: Record<string, string> = {
@@ -86,10 +87,10 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
 
   return (
     <div className="relative isolate flex min-h-full items-center justify-center overflow-hidden px-4 pt-[calc(env(safe-area-inset-top)+3rem)] pb-[calc(env(safe-area-inset-bottom)+8rem)] sm:py-12">
-      <div className="pointer-events-none absolute inset-0 -z-10 bg-bg">
+      <div className="pointer-events-none absolute inset-0 -z-10 bg-background">
         <div className="grid-bg absolute inset-0 [mask-image:radial-gradient(60%_60%_at_50%_45%,#000_20%,transparent_80%)]" />
-        <motion.div animate={{ x: [0, 40, 0], y: [0, -30, 0] }} transition={{ duration: 20, repeat: Infinity, ease: "easeInOut" }} className="absolute top-[8%] left-[18%] h-[420px] w-[420px] rounded-full bg-[var(--text)] opacity-[0.09] blur-[100px]" />
-        <motion.div animate={{ x: [0, -40, 0], y: [0, 30, 0] }} transition={{ duration: 24, repeat: Infinity, ease: "easeInOut" }} className="absolute right-[14%] bottom-[6%] h-[460px] w-[460px] rounded-full bg-[var(--text)] opacity-[0.07] blur-[110px]" />
+        <motion.div animate={{ x: [0, 40, 0], y: [0, -30, 0] }} transition={{ duration: 20, repeat: Infinity, ease: "easeInOut" }} className="absolute top-[8%] left-[18%] h-[420px] w-[420px] rounded-full bg-[var(--foreground)] opacity-[0.09] blur-[100px]" />
+        <motion.div animate={{ x: [0, -40, 0], y: [0, 30, 0] }} transition={{ duration: 24, repeat: Infinity, ease: "easeInOut" }} className="absolute right-[14%] bottom-[6%] h-[460px] w-[460px] rounded-full bg-[var(--foreground)] opacity-[0.07] blur-[110px]" />
         {/* Something for the glass to refract: two cloud characters peeking out from behind the card.
             They float and blink on their own, and their eyes follow the pointer when it's over them. */}
         {/* Phones: one peeks over the card's top corner, the other sits in the space below it. */}
@@ -110,7 +111,7 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
               </motion.span>
             </Link>
             <h1 className="mt-6 text-[28px] leading-[34px] font-semibold tracking-[-0.045em]">{mode === "signup" ? "Hire your first bot" : "Sign in to shipwith"}</h1>
-            <p className="mt-2 text-[15px] text-muted">{mode === "signup" ? "It gets a cloud computer to work on, plus its own memory and schedule." : "Your bots kept working while you were away."}</p>
+            <p className="mt-2 text-[15px] text-muted-foreground">{mode === "signup" ? "It gets a cloud computer to work on, plus its own memory and schedule." : "Your bots kept working while you were away."}</p>
           </div>
           {(providers.apple || providers.google) && (
             <div className="relative mt-8 flex flex-col gap-3">
@@ -126,23 +127,23 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
                   Continue with Google
                 </LiquidButton>
               )}
-              <div className="mt-3 flex items-center gap-3 text-[13px] text-faint" aria-hidden>
-                <span className="h-px flex-1 bg-[var(--line)]" />
+              <div className="mt-3 flex items-center gap-3 text-[13px] text-tertiary" aria-hidden>
+                <span className="h-px flex-1 bg-[var(--border)]" />
                 or
-                <span className="h-px flex-1 bg-[var(--line)]" />
+                <span className="h-px flex-1 bg-[var(--border)]" />
               </div>
             </div>
           )}
           <form onSubmit={submit} className={`relative ${providers.apple || providers.google ? "mt-3" : "mt-8"}`}>
-            <div className="grouped bg-surface-2 shadow-[inset_0_0_0_1px_var(--line)]">
+            <div className="grouped bg-muted shadow-[inset_0_0_0_1px_var(--border)]">
               {mode === "signup" && (
-                <input className="h-12 w-full bg-transparent px-4 text-[17px] tracking-[-0.02em] outline-none placeholder:text-faint" placeholder="Name" autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                <input className="h-12 w-full bg-transparent px-4 text-[17px] tracking-[-0.02em] outline-none placeholder:text-tertiary" placeholder="Name" autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
               )}
-              <input className="h-12 w-full bg-transparent px-4 text-[17px] tracking-[-0.02em] outline-none placeholder:text-faint" type="email" placeholder="Email" autoComplete="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-              <input className="h-12 w-full bg-transparent px-4 text-[17px] tracking-[-0.02em] outline-none placeholder:text-faint" type="password" placeholder="Password" autoComplete={mode === "signup" ? "new-password" : "current-password"} required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+              <input className="h-12 w-full bg-transparent px-4 text-[17px] tracking-[-0.02em] outline-none placeholder:text-tertiary" type="email" placeholder="Email" autoComplete="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+              <input className="h-12 w-full bg-transparent px-4 text-[17px] tracking-[-0.02em] outline-none placeholder:text-tertiary" type="password" placeholder="Password" autoComplete={mode === "signup" ? "new-password" : "current-password"} required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
             </div>
             {error && (
-              <motion.p initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="mt-3 px-1 text-[14px] text-red">
+              <motion.p initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="mt-3 px-1 text-[14px] text-destructive">
                 {error}
               </motion.p>
             )}
@@ -150,17 +151,17 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
               {busy ? "One moment…" : mode === "signup" ? "Create Account" : "Continue"}
             </LiquidButton>
           </form>
-          <p className="relative mt-6 text-center text-[15px] text-muted">
+          <p className="relative mt-6 text-center text-[15px] text-muted-foreground">
             {mode === "signup" ? "Already have an account? " : "New to shipwith? "}
-            <Link className="font-medium text-text underline decoration-[var(--faint)] underline-offset-4 hover:decoration-[var(--text)]" to={mode === "signup" ? `/login${location.search}` : `/signup${location.search}`}>
+            <Link className="font-medium text-foreground underline decoration-[var(--text-tertiary)] underline-offset-4 hover:decoration-[var(--foreground)]" to={mode === "signup" ? `/login${location.search}` : `/signup${location.search}`}>
               {mode === "signup" ? "Sign in" : "Create one"}
             </Link>
           </p>
         </div>
-        <div className="mt-6 flex items-center justify-center gap-2 text-[13px] text-text-2">
+        <div className="mt-6 flex items-center justify-center gap-2 text-[13px] text-foreground-2">
           <span className="flex -space-x-2">
             {["⛵", "🦉", "🦖"].map((e) => (
-              <span key={e} className="rounded-full ring-2 ring-[var(--bg)]"><Avatar emoji={e} size={24} /></span>
+              <span key={e} className="rounded-full ring-2 ring-[var(--background)]"><Avatar emoji={e} size={24} /></span>
             ))}
           </span>
           Your Primary bot is ready the moment you sign up.

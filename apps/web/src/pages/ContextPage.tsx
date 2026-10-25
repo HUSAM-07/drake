@@ -1,7 +1,7 @@
 // /app/bot/:id/context: what fills a bot's context window right now. Refetches (debounced) when the
 // bot's conversation or run changes, so the map grows while it works.
 import { contextWindow, modelLabel, modelVendor, type ContextMapData } from "@shipwith/core";
-import { ArrowLeft, Layers } from "lucide-react";
+import { ArrowLeft, Layers } from "@/components/icons";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ContextMap, type ContextAgent } from "../components/ContextMap";
@@ -66,9 +66,9 @@ export function ContextPage() {
       />
       <Page width={1000}>
         {missing ? (
-          <p className="text-[14px] text-muted">Couldn't load this bot's context.</p>
+          <p className="text-[14px] text-muted-foreground">Couldn't load this bot's context.</p>
         ) : !data ? (
-          <p className="text-[14px] text-muted">Measuring the context…</p>
+          <p className="text-[14px] text-muted-foreground">Measuring the context…</p>
         ) : (
           <ContextMap data={data} agents={agents} agentId={id} onSelectAgent={(next) => navigate(`/app/bot/${next}/context`)} />
         )}

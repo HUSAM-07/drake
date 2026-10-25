@@ -2,7 +2,7 @@
 // component with its design, and for showing it off (no account needed).
 //   ?t=40      hold the run 40 seconds in (stills, screenshots)
 //   ?theme=light|dark
-import { Moon, RotateCcw, Sun } from "lucide-react";
+import { Moon, RotateCcw, Sun } from "@/components/icons";
 import { useEffect, useRef, useState } from "react";
 import { TraceWaterfall } from "../components/TraceWaterfall";
 import { DEMO_LENGTH, DEMO_TITLE, demoSpans } from "../lib/traceDemo";
@@ -43,7 +43,7 @@ export function TraceDemoPage() {
 
   const live = t < DEMO_LENGTH;
   return (
-    <div className="flex min-h-full items-start justify-center bg-[color-mix(in_oklab,var(--bg)_85%,#1b1b1e)] px-4 pt-[calc(env(safe-area-inset-top)+4.5rem)] pb-10 sm:py-16">
+    <div className="flex min-h-full items-start justify-center bg-[color-mix(in_oklab,var(--background)_85%,#1b1b1e)] px-4 pt-[calc(env(safe-area-inset-top)+4.5rem)] pb-10 sm:py-16">
       <div className="w-full max-w-[900px]">
         <TraceWaterfall title={DEMO_TITLE} status={live ? "live" : "done"} spans={demoSpans(t, origin.current)} now={origin.current + t} />
       </div>

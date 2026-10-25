@@ -1,4 +1,4 @@
-import { Menu, WifiOff } from "lucide-react";
+import { Menu, WifiOff } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
@@ -8,7 +8,7 @@ import { CommandPalette, NewBotDialog, NewGroupDialog } from "../components/Dial
 import { Sidebar } from "../components/Sidebar";
 import { NewProjectDialog, ProjectPage } from "./ProjectPage";
 import { Thinking } from "../components/ui";
-import { morphSpring } from "../lib/liquid";
+import { morphSpring } from "../lib/motion";
 import { api, ApiError, getToken, setToken } from "../lib/api";
 import { actions, disconnect, useStore } from "../lib/store";
 import { MD, useMediaQuery } from "../lib/useMediaQuery";
@@ -46,7 +46,7 @@ function BotRoute({ panelOpen, setPanelOpen }: { panelOpen: boolean; setPanelOpe
 function Home() {
   const bots = useStore((s) => Object.values(s.bots));
   const first = bots.filter((b) => !b.hidden).sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.createdAt - b.createdAt)[0];
-  return first ? <Navigate to={`/app/bot/${first.id}`} replace /> : <div className="flex flex-1 items-center justify-center text-sm text-muted">Create your first bot with the + button.</div>;
+  return first ? <Navigate to={`/app/bot/${first.id}`} replace /> : <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Create your first bot with the + button.</div>;
 }
 
 export function AppShell() {
@@ -129,10 +129,10 @@ export function AppShell() {
       <div className="wallpaper flex h-full items-center justify-center px-6">
         {unreachable ? (
           <div className="flex flex-col items-center gap-4 text-center">
-            <WifiOff size={22} className="text-muted" />
+            <WifiOff size={22} className="text-muted-foreground" />
             <div>
               <div className="text-[17px] font-semibold">Can't reach shipwith</div>
-              <div className="mt-1 text-[14px] text-muted">Your bots keep working. This reconnects when you're back online.</div>
+              <div className="mt-1 text-[14px] text-muted-foreground">Your bots keep working. This reconnects when you're back online.</div>
             </div>
             <button className="btn btn-glass h-10 px-5" onClick={() => window.dispatchEvent(new Event("shipwith:retry"))}>
               Try again
@@ -161,7 +161,7 @@ export function AppShell() {
         <Menu size={19} />
       </button>
       {/* `*:min-w-0` lets every page shrink below its content's width instead of overflowing on phones. */}
-      <main className="relative flex min-w-0 flex-1 bg-[color-mix(in_oklab,var(--bg-2)_55%,transparent)] *:min-w-0">
+      <main className="relative flex min-w-0 flex-1 bg-[color-mix(in_oklab,var(--card)_55%,transparent)] *:min-w-0">
         <Routes>
           <Route index element={<Home />} />
           <Route path="bot/:id" element={<BotRoute panelOpen={panelOpen} setPanelOpen={setPanelOpen} />} />

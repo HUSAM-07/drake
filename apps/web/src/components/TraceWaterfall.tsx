@@ -2,10 +2,10 @@
 // sub-agents, model calls, tool calls), bars on a shared timeline, totals on top. Live runs grow
 // in place: pass a ticking `now` and new spans as they arrive. Pure view: no fetching here.
 import type { Span } from "@shipwith/core";
-import { Aperture, Bot, Brain, ChevronRight, Clock, Database, FileText, Folder, Globe, LayoutGrid, Mail, MessageSquare, Search, Sparkle, Terminal, TriangleAlert, Wrench, X } from "lucide-react";
+import { Aperture, Bot, Brain, ChevronRight, Clock, Database, FileText, Folder, Globe, LayoutGrid, Mail, MessageSquare, Search, Sparkle, Terminal, TriangleAlert, Wrench, X } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { GithubIcon, SlackIcon } from "./ui";
+import { GithubIcon, SlackIcon } from "@/components/Brand";
 
 export type TraceStatus = "live" | "done" | "failed";
 

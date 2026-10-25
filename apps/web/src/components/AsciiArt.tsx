@@ -54,7 +54,7 @@ export function AsciiArt({ art, delay = 0, className = "" }: { art: string; dela
           initial={{ top: "0%", opacity: 1 }}
           animate={{ top: "100%", opacity: 0 }}
           transition={{ duration: 1.4, delay, ease: [0.32, 0.72, 0, 1] }}
-          className="pointer-events-none absolute inset-x-0 h-[3px] bg-gradient-to-r from-transparent via-[var(--text)] to-transparent shadow-[0_0_24px_6px_rgb(255_255_255/0.35)]"
+          className="pointer-events-none absolute inset-x-0 h-[3px] bg-gradient-to-r from-transparent via-[var(--foreground)] to-transparent shadow-[0_0_24px_6px_rgb(255_255_255/0.35)]"
         />
       )}
     </div>
@@ -64,14 +64,14 @@ export function AsciiArt({ art, delay = 0, className = "" }: { art: string; dela
 /** The landing hero: the ship, under sail, in breathing ASCII. */
 export function ShipHero() {
   return (
-    <div className="w-full overflow-hidden rounded-[var(--radius-lg)] bg-bg-2 shadow-[0_0_0_1px_var(--line-2),0_30px_80px_-40px_rgb(0_0_0/0.9)]">
+    <div className="w-full overflow-hidden rounded-[var(--radius-lg)] bg-card shadow-[0_0_0_1px_var(--border-strong),0_30px_80px_-40px_rgb(0_0_0/0.9)]">
       <div className="relative px-5 pt-7 pb-4 sm:px-8 sm:pt-9">
-        <div className="pointer-events-none absolute inset-[14%] rounded-full bg-[var(--text)] opacity-[0.06] blur-[60px]" />
+        <div className="pointer-events-none absolute inset-[14%] rounded-full bg-[var(--foreground)] opacity-[0.06] blur-[60px]" />
         <AsciiArt art={SHIP_ASCII} delay={0.15} />
       </div>
-      <div className="flex items-center justify-between gap-3 border-t border-line px-5 py-3 font-mono text-[11px] tracking-[0.04em] text-muted uppercase sm:px-8">
+      <div className="flex items-center justify-between gap-3 border-t border-border px-5 py-3 font-mono text-[11px] tracking-[0.04em] text-muted-foreground uppercase sm:px-8">
         <span className="inline-flex items-center gap-2">
-          <span className="h-1.5 w-1.5 rounded-full bg-[var(--text)] shadow-[0_0_8px_var(--text)]" /> shipwith · always on
+          <span className="h-1.5 w-1.5 rounded-full bg-[var(--foreground)] shadow-[0_0_8px_var(--foreground)]" /> shipwith · always on
         </span>
         <span className="hidden sm:inline">ships while you sleep</span>
       </div>

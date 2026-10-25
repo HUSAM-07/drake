@@ -2,16 +2,17 @@
 // review the spec the agent writes, approve it, review the PR it opens, merge on GitHub, and it
 // ships. The agent is the user's own Claude Code or Codex, on their machine or in the cloud.
 import { DEPLOY_LABELS, DRIVER_LABELS, STAGE_LABELS, type AgentEvent, type AgentHost, type CodingEvent, type CodingStage, type CodingTask, type DeployKind, type DriverId, type Project, type ProjectCoding, type Repo } from "@shipwith/core";
-import { AlertTriangle, Ban, Check, Cloud, ExternalLink, FileText, GitPullRequest, Laptop, Loader2, Paperclip, Pencil, RotateCcw, Rocket, Settings2, Terminal, X } from "lucide-react";
+import { AlertTriangle, Ban, Check, Cloud, ExternalLink, FileText, GitPullRequest, Laptop, Loader2, Paperclip, Pencil, RotateCcw, Rocket, Settings2, Terminal, X } from "@/components/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError, type CodingSetup } from "../../lib/api";
 import { onCodingEvent, toast } from "../../lib/store";
-import { Modal } from "../aria";
+import { Modal } from "../controls";
 import { Markdown } from "../Markdown";
-import { Field, GithubIcon, Segmented, timeAgo } from "../ui";
+import { Field, Segmented, timeAgo } from "../ui";
+import { GithubIcon } from "@/components/Brand";
 
-const CARD = "squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)]";
+const CARD = "squircle rounded-[var(--radius-xl)] bg-card shadow-[0_0_0_0.5px_var(--border),0_10px_30px_-18px_rgb(0_0_0/0.25)]";
 const ACTIVE: CodingStage[] = ["drafting_spec", "implementing", "deploying", "merged"];
 
 /** The four lanes the stages fall into. */
@@ -58,7 +59,7 @@ export function ShipTab({ project }: { project: Project }) {
     });
   }, [project.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!coding || !setup) return <div className="h-[360px] animate-pulse rounded-[18px] bg-surface-2" />;
+  if (!coding || !setup) return <div className="h-[360px] animate-pulse rounded-[18px] bg-muted" />;
   const ready = !!(coding.repo && coding.agent);
   const stopped = tasks.filter((t) => t.stage === "failed" || t.stage === "cancelled");
 
@@ -72,16 +73,16 @@ export function ShipTab({ project }: { project: Project }) {
             {LANES.map((lane) => {
               const items = tasks.filter((t) => lane.stages.includes(t.stage));
               return (
-                <section key={lane.key} className="min-w-0 rounded-[18px] bg-surface-2/70 p-2.5 shadow-[inset_0_0_0_1px_var(--line)]">
-                  <h3 className="flex items-center gap-1.5 px-1.5 pb-2 text-[13px] font-semibold text-text-2">
+                <section key={lane.key} className="min-w-0 rounded-[18px] bg-muted/70 p-2.5 shadow-[inset_0_0_0_1px_var(--border)]">
+                  <h3 className="flex items-center gap-1.5 px-1.5 pb-2 text-[13px] font-semibold text-foreground-2">
                     <lane.icon size={14} strokeWidth={2.3} /> {lane.label}
-                    <span className="ml-auto text-[12px] font-medium text-muted tabular-nums">{items.length}</span>
+                    <span className="ml-auto text-[12px] font-medium text-muted-foreground tabular-nums">{items.length}</span>
                   </h3>
                   <div className="space-y-2">
                     {items.map((t) => (
                       <TaskCard key={t.id} task={t} onOpen={() => setOpen(t.id)} />
                     ))}
-                    {!items.length && <div className="px-1.5 pb-1 text-[12.5px] text-muted">Nothing here</div>}
+                    {!items.length && <div className="px-1.5 pb-1 text-[12.5px] text-muted-foreground">Nothing here</div>}
                   </div>
                 </section>
               );
@@ -89,7 +90,7 @@ export function ShipTab({ project }: { project: Project }) {
           </div>
           {stopped.length > 0 && (
             <div className="mt-4 space-y-2">
-              <h3 className="px-1 text-[13px] font-semibold text-text-2">Stopped</h3>
+              <h3 className="px-1 text-[13px] font-semibold text-foreground-2">Stopped</h3>
               {stopped.map((t) => (
                 <TaskCard key={t.id} task={t} onOpen={() => setOpen(t.id)} />
               ))}
@@ -109,18 +110,18 @@ function SetupIntro({ setup, onSetUp }: { setup: CodingSetup; onSetUp: () => voi
   return (
     <section className={`${CARD} space-y-3 p-5`}>
       <div className="flex items-center gap-3">
-        <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-accent text-on-accent">
+        <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-primary text-primary-foreground">
           <Rocket size={20} strokeWidth={2.3} />
         </span>
         <div className="min-w-0 flex-1">
           <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Spec → PR → shipped</h2>
-          <p className="text-[12.5px] text-muted">Describe a change. Your coding agent writes a spec, you approve it, it opens a PR, you merge, it ships.</p>
+          <p className="text-[12.5px] text-muted-foreground">Describe a change. Your coding agent writes a spec, you approve it, it opens a PR, you merge, it ships.</p>
         </div>
       </div>
-      <ol className="list-decimal space-y-1 pl-5 text-[13px] text-text-2">
+      <ol className="list-decimal space-y-1 pl-5 text-[13px] text-foreground-2">
         <li>
           Connect GitHub and pick the repositories in <Link className="underline" to="/app/connect">Connect apps</Link>
-          {setup.github.installations.length ? <span className="text-ok"> · done</span> : null}.
+          {setup.github.installations.length ? <span className="text-success"> · done</span> : null}.
         </li>
         <li>Choose this project's repo, its agent (Claude Code or Codex, with your own plan) and where it deploys.</li>
       </ol>
@@ -157,9 +158,9 @@ function SetupSummary({ coding, setup, onEdit }: { coding: ProjectCoding; setup:
 
 function RunnerHint() {
   return (
-    <div className="w-full rounded-[14px] bg-surface-2 px-4 py-3 text-[13px] text-text-2 shadow-[inset_0_0_0_1px_var(--line)]">
+    <div className="w-full rounded-[14px] bg-muted px-4 py-3 text-[13px] text-foreground-2 shadow-[inset_0_0_0_1px_var(--border)]">
       Start the runner on the machine where you're signed in to Claude Code or Codex. It uses your own plan; your credentials never leave that machine:
-      <pre className="mt-2 overflow-x-auto rounded-[10px] bg-surface p-2 font-mono text-[12.5px]">{`npx shipwith login${location.origin === "https://app.shipwith.si" ? "" : ` --server ${location.origin}`}\nnpx shipwith runner`}</pre>
+      <pre className="mt-2 overflow-x-auto rounded-[10px] bg-card p-2 font-mono text-[12.5px]">{`npx shipwith login${location.origin === "https://app.shipwith.si" ? "" : ` --server ${location.origin}`}\nnpx shipwith runner`}</pre>
     </div>
   );
 }
@@ -255,14 +256,14 @@ function SetupDialog({ open, project, coding, setup, onClose, onSaved }: { open:
                   type="button"
                   disabled={!!why}
                   onClick={() => setDeploy(o.kind)}
-                  className={`flex w-full items-start gap-3 rounded-[14px] px-3.5 py-3 text-left shadow-[inset_0_0_0_1px_var(--line)] transition-colors disabled:opacity-50 ${deploy === o.kind ? "bg-surface-3 shadow-[inset_0_0_0_1.5px_var(--text)]" : "bg-surface-2 hover:bg-surface-3"}`}
+                  className={`flex w-full items-start gap-3 rounded-[14px] px-3.5 py-3 text-left shadow-[inset_0_0_0_1px_var(--border)] transition-colors disabled:opacity-50 ${deploy === o.kind ? "bg-secondary shadow-[inset_0_0_0_1.5px_var(--foreground)]" : "bg-muted hover:bg-secondary"}`}
                 >
-                  <span className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${deploy === o.kind ? "bg-accent text-on-accent" : "shadow-[inset_0_0_0_1.5px_var(--line-strong,var(--line))]"}`}>{deploy === o.kind && <Check size={10} strokeWidth={3} />}</span>
+                  <span className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${deploy === o.kind ? "bg-primary text-primary-foreground" : "shadow-[inset_0_0_0_1.5px_var(--line-strong,var(--border))]"}`}>{deploy === o.kind && <Check size={10} strokeWidth={3} />}</span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2 text-[14px] font-medium">
                       {o.title} {why && <span className="chip text-[11px]">{why}</span>}
                     </span>
-                    <span className="block text-[12.5px] text-muted">{o.sub}</span>
+                    <span className="block text-[12.5px] text-muted-foreground">{o.sub}</span>
                   </span>
                 </button>
               );
@@ -316,7 +317,7 @@ function NewSpec({ project, setup, onCreated }: { project: Project; setup: Codin
         {docs.map((d) => (
           <span key={d.name} className="chip max-w-[220px]">
             <FileText size={12} /> <span className="truncate">{d.name}</span>
-            <button className="-mr-1 rounded-full p-0.5 hover:bg-surface-3" aria-label={`Remove ${d.name}`} onClick={() => setDocs((x) => x.filter((y) => y.name !== d.name))}>
+            <button className="-mr-1 rounded-full p-0.5 hover:bg-secondary" aria-label={`Remove ${d.name}`} onClick={() => setDocs((x) => x.filter((y) => y.name !== d.name))}>
               <X size={11} />
             </button>
           </span>
@@ -326,7 +327,7 @@ function NewSpec({ project, setup, onCreated }: { project: Project; setup: Codin
           <Paperclip size={13} /> Attach docs
         </button>
         <span className="flex-1" />
-        {!setup.entitlements.codingAgents && <span className="text-[12px] text-muted">Pro plan</span>}
+        {!setup.entitlements.codingAgents && <span className="text-[12px] text-muted-foreground">Pro plan</span>}
         <button className="btn btn-primary h-9" disabled={!title.trim() || busy === "create"} onClick={submit}>
           {busy === "create" ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />} Write spec
         </button>
@@ -338,7 +339,7 @@ function NewSpec({ project, setup, onCreated }: { project: Project; setup: Codin
 // ---------------------------------------------------------------- cards + task view
 
 function StageChip({ stage }: { stage: CodingStage }) {
-  const tone = stage === "failed" ? "text-err" : stage === "deployed" ? "text-ok" : stage === "spec_review" || stage === "pr_review" ? "font-semibold text-text" : "";
+  const tone = stage === "failed" ? "text-destructive" : stage === "deployed" ? "text-success" : stage === "spec_review" || stage === "pr_review" ? "font-semibold text-foreground" : "";
   return (
     <span className={`chip text-[11.5px] ${tone}`}>
       {ACTIVE.includes(stage) ? <Loader2 size={11} className="animate-spin" /> : stage === "deployed" ? <Check size={11} /> : stage === "failed" ? <AlertTriangle size={11} /> : stage === "cancelled" ? <Ban size={11} /> : <span className="h-1.5 w-1.5 rounded-full bg-current" />}
@@ -349,13 +350,13 @@ function StageChip({ stage }: { stage: CodingStage }) {
 
 function TaskCard({ task, onOpen }: { task: CodingTask; onOpen: () => void }) {
   return (
-    <button onClick={onOpen} className="block w-full min-w-0 rounded-[14px] bg-surface px-3 py-2.5 text-left shadow-[0_0_0_0.5px_var(--line),0_4px_14px_-10px_rgb(0_0_0/0.3)] transition-transform active:scale-[0.99]">
+    <button onClick={onOpen} className="block w-full min-w-0 rounded-[14px] bg-card px-3 py-2.5 text-left shadow-[0_0_0_0.5px_var(--border),0_4px_14px_-10px_rgb(0_0_0/0.3)] transition-transform active:scale-[0.99]">
       <div className="truncate text-[14px] font-medium">{task.title}</div>
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
         <StageChip stage={task.stage} />
         {task.prNumber && <span className="chip text-[11.5px]">#{task.prNumber}</span>}
       </div>
-      {task.waiting && <div className="mt-1.5 text-[12px] text-muted">{task.waiting}</div>}
+      {task.waiting && <div className="mt-1.5 text-[12px] text-muted-foreground">{task.waiting}</div>}
     </button>
   );
 }
@@ -374,8 +375,8 @@ function Stepper({ stage }: { stage: CodingStage }) {
     <ol className="flex items-center gap-1">
       {STEPS.map((s, i) => (
         <li key={s.label} className="flex min-w-0 flex-1 items-center gap-1">
-          <span className={`h-1.5 flex-1 rounded-full ${at === -1 ? "bg-surface-3" : i < at || stage === "deployed" ? "bg-[var(--text)]" : i === at ? "animate-pulse bg-[var(--text)]/60" : "bg-surface-3"}`} />
-          <span className={`text-[11.5px] ${i === at ? "font-semibold text-text" : "text-muted"}`}>{s.label}</span>
+          <span className={`h-1.5 flex-1 rounded-full ${at === -1 ? "bg-secondary" : i < at || stage === "deployed" ? "bg-[var(--foreground)]" : i === at ? "animate-pulse bg-[var(--foreground)]/60" : "bg-secondary"}`} />
+          <span className={`text-[11.5px] ${i === at ? "font-semibold text-foreground" : "text-muted-foreground"}`}>{s.label}</span>
         </li>
       ))}
     </ol>
@@ -402,30 +403,30 @@ function Activity({ events }: { events: CodingEvent[] }) {
   if (!rows.length) return null;
   return (
     <div className="space-y-1.5">
-      <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted">
-        <span className="font-semibold text-text-2">Agent activity</span>
+      <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
+        <span className="font-semibold text-foreground-2">Agent activity</span>
         {Object.entries(usage).map(([p, u]) => (
           <span key={p} className="tabular-nums">
             {PURPOSE[p] ?? p}: {Math.round((u.tokensIn + u.tokensOut) / 100) / 10}k tokens{u.costUsd != null ? ` · $${u.costUsd.toFixed(3)}` : ""}
           </span>
         ))}
       </div>
-      <ul className="max-h-[300px] space-y-1 overflow-y-auto rounded-[14px] bg-surface-2 p-2 text-[13px] shadow-[inset_0_0_0_1px_var(--line)]">
+      <ul className="max-h-[300px] space-y-1 overflow-y-auto rounded-[14px] bg-muted p-2 text-[13px] shadow-[inset_0_0_0_1px_var(--border)]">
         {rows.map(({ e, seq }) => (
           <li key={seq} className="flex min-w-0 items-start gap-2 rounded-[10px] px-2 py-1.5">
             {e.type === "message.updated" ? (
-              <span className="line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap text-text-2" title={e.text.length > 2000 ? undefined : e.text}>
+              <span className="line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap text-foreground-2" title={e.text.length > 2000 ? undefined : e.text}>
                 {e.text}
               </span>
             ) : e.type === "item.updated" ? (
               <>
-                <span className="mt-0.5 shrink-0 text-muted">{e.status === "running" ? <Loader2 size={13} className="animate-spin" /> : e.status === "failed" ? <AlertTriangle size={13} className="text-err" /> : e.kind === "file_change" ? <Pencil size={13} /> : <Terminal size={13} />}</span>
+                <span className="mt-0.5 shrink-0 text-muted-foreground">{e.status === "running" ? <Loader2 size={13} className="animate-spin" /> : e.status === "failed" ? <AlertTriangle size={13} className="text-destructive" /> : e.kind === "file_change" ? <Pencil size={13} /> : <Terminal size={13} />}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="font-medium">{e.name}</span> <span className="font-mono text-[12px] break-all text-muted">{e.detail}</span>
+                  <span className="font-medium">{e.name}</span> <span className="font-mono text-[12px] break-all text-muted-foreground">{e.detail}</span>
                 </span>
               </>
             ) : e.type === "turn.terminal" ? (
-              <span className="text-err">{e.error}</span>
+              <span className="text-destructive">{e.error}</span>
             ) : null}
           </li>
         ))}
@@ -463,7 +464,7 @@ function TaskModal({ taskId, coding, onClose }: { taskId: string | null; coding:
   return (
     <Modal open={!!taskId} onClose={onClose} title={t?.title ?? "Task"} width={720}>
       {!t ? (
-        <div className="h-48 animate-pulse rounded-[14px] bg-surface-2" />
+        <div className="h-48 animate-pulse rounded-[14px] bg-muted" />
       ) : (
         <div className="space-y-4">
           <Stepper stage={t.stage} />
@@ -481,16 +482,16 @@ function TaskModal({ taskId, coding, onClose }: { taskId: string | null; coding:
               </a>
             )}
             {t.deployUrl && (
-              <a className="chip text-ok" href={t.deployUrl} target="_blank" rel="noreferrer">
+              <a className="chip text-success" href={t.deployUrl} target="_blank" rel="noreferrer">
                 <Rocket size={12} /> Live <ExternalLink size={11} />
               </a>
             )}
-            <span className="ml-auto text-[12px] text-muted">{timeAgo(t.createdAt)}</span>
+            <span className="ml-auto text-[12px] text-muted-foreground">{timeAgo(t.createdAt)}</span>
           </div>
-          {t.waiting && <div className="rounded-[14px] bg-surface-2 px-4 py-3 text-[13px] text-text-2 shadow-[inset_0_0_0_1px_var(--line)]">{t.waiting}</div>}
+          {t.waiting && <div className="rounded-[14px] bg-muted px-4 py-3 text-[13px] text-foreground-2 shadow-[inset_0_0_0_1px_var(--border)]">{t.waiting}</div>}
           {t.error && (
-            <div className="flex items-start gap-2 rounded-[14px] bg-[color-mix(in_oklab,var(--err)_10%,transparent)] px-4 py-3 text-[13px] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--err)_30%,transparent)]">
-              <AlertTriangle size={15} className="mt-0.5 shrink-0 text-err" />
+            <div className="flex items-start gap-2 rounded-[14px] bg-[color-mix(in_oklab,var(--destructive)_10%,transparent)] px-4 py-3 text-[13px] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--destructive)_30%,transparent)]">
+              <AlertTriangle size={15} className="mt-0.5 shrink-0 text-destructive" />
               <span className="min-w-0 flex-1 font-mono text-[12px] break-words whitespace-pre-wrap">{t.error}</span>
               {t.stage === "failed" && (
                 <button className="btn btn-outline h-8 shrink-0 text-[12.5px]" disabled={busy === "retry"} onClick={() => act("retry", () => api.retryCoding(t.id))}>
@@ -501,12 +502,12 @@ function TaskModal({ taskId, coding, onClose }: { taskId: string | null; coding:
           )}
 
           {t.stage === "spec_review" && (
-            <div className="rounded-[14px] bg-surface-2 px-4 py-3 text-[13px] text-text-2 shadow-[inset_0_0_0_1px_var(--line)]">
+            <div className="rounded-[14px] bg-muted px-4 py-3 text-[13px] text-foreground-2 shadow-[inset_0_0_0_1px_var(--border)]">
               Read the spec. Approve it and the agent implements it on <span className="font-mono">{t.branch}</span>, or ask for changes and it rewrites it.
             </div>
           )}
           {t.stage === "pr_review" && (
-            <div className="rounded-[14px] bg-surface-2 px-4 py-3 text-[13px] text-text-2 shadow-[inset_0_0_0_1px_var(--line)]">
+            <div className="rounded-[14px] bg-muted px-4 py-3 text-[13px] text-foreground-2 shadow-[inset_0_0_0_1px_var(--border)]">
               Review the PR on GitHub and merge it there; {coding.deploy.kind === "none" ? "that's the end of the line." : "shipwith deploys it to production after the merge."} Ask for changes here (or request changes in a GitHub review) for another pass.
             </div>
           )}
@@ -514,7 +515,7 @@ function TaskModal({ taskId, coding, onClose }: { taskId: string | null; coding:
           {t.spec && (
             <div className="space-y-2">
               <div className="flex items-center gap-2">
-                <h3 className="text-[13px] font-semibold text-text-2">{t.stage === "spec_review" ? "Spec for your review" : "Approved spec"}</h3>
+                <h3 className="text-[13px] font-semibold text-foreground-2">{t.stage === "spec_review" ? "Spec for your review" : "Approved spec"}</h3>
                 {t.stage === "spec_review" && edit === null && (
                   <button className="btn btn-ghost ml-auto h-7 text-[12px]" onClick={() => setEdit(t.spec ?? "")}>
                     <Pencil size={12} /> Edit
@@ -534,7 +535,7 @@ function TaskModal({ taskId, coding, onClose }: { taskId: string | null; coding:
                   </div>
                 </>
               ) : (
-                <div className="max-h-[360px] overflow-y-auto rounded-[14px] bg-surface-2 px-4 py-3 text-[14px] shadow-[inset_0_0_0_1px_var(--line)]">
+                <div className="max-h-[360px] overflow-y-auto rounded-[14px] bg-muted px-4 py-3 text-[14px] shadow-[inset_0_0_0_1px_var(--border)]">
                   <Markdown text={t.spec} />
                 </div>
               )}
@@ -560,7 +561,7 @@ function TaskModal({ taskId, coding, onClose }: { taskId: string | null; coding:
           <Activity events={data.events} />
 
           {!["deployed", "cancelled", "merged", "deploying"].includes(t.stage) && (
-            <button className="btn btn-ghost h-8 text-[12.5px] text-err" disabled={busy === "cancel"} onClick={() => act("cancel", () => api.cancelCoding(t.id))}>
+            <button className="btn btn-ghost h-8 text-[12.5px] text-destructive" disabled={busy === "cancel"} onClick={() => act("cancel", () => api.cancelCoding(t.id))}>
               <Ban size={13} /> Cancel task
             </button>
           )}

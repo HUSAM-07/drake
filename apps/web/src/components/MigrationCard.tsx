@@ -1,7 +1,7 @@
 // The live migration card: a Supabase migration applied table by table. Progress arrives as whole
 // snapshots (tool.progress); the card plays them back at a readable pace, sweeping a scan line
 // down the sample rows whenever a statement changes them. Finished cards are browsable by tab.
-import { Check, KeyRound, Link2, Table2, X, Zap } from "lucide-react";
+import { Check, KeyRound, Link2, Table2, X, Zap } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { MigrationColumn, MigrationTable, MigrationView, SupabaseStatus } from "@shipwith/core";
@@ -45,10 +45,10 @@ export function SupabaseStatusLine({ status, pending }: { status: SupabaseStatus
           animate={{ opacity: 1, filter: "blur(0px)" }}
           exit={{ opacity: 0, filter: "blur(4px)" }}
           transition={{ duration: 0.2 }}
-          className="flex min-w-0 items-center gap-1.5 text-muted"
+          className="flex min-w-0 items-center gap-1.5 text-muted-foreground"
         >
           {pending ? <span className="shimmer-text truncate">{pending}</span> : <span className="truncate">{status?.text}</span>}
-          {!pending && status && (status.ok ? <Check size={15} strokeWidth={2.6} className="text-[var(--mig-green)]" /> : <X size={15} strokeWidth={2.6} className="text-[var(--err)]" />)}
+          {!pending && status && (status.ok ? <Check size={15} strokeWidth={2.6} className="text-[var(--mig-green)]" /> : <X size={15} strokeWidth={2.6} className="text-[var(--destructive)]" />)}
         </motion.span>
       </AnimatePresence>
     </div>
@@ -152,7 +152,7 @@ function dotColor(id: string): string {
 
 function Cell({ col, value, labels }: { col: MigrationColumn; value: unknown; labels: Record<string, string> | undefined }) {
   if (value === null || value === undefined)
-    return <span className="inline-flex h-[20px] items-center rounded-[6px] border border-dashed border-[var(--line-2)] px-1.5 font-mono text-[10.5px] tracking-[0.06em] text-faint">NULL</span>;
+    return <span className="inline-flex h-[20px] items-center rounded-[6px] border border-dashed border-[var(--border-strong)] px-1.5 font-mono text-[10.5px] tracking-[0.06em] text-tertiary">NULL</span>;
   if (col.fk) {
     const label = labels?.[String(value)];
     if (label)
@@ -163,9 +163,9 @@ function Cell({ col, value, labels }: { col: MigrationColumn; value: unknown; la
         </span>
       );
   }
-  if (col.pk || col.type === "uuid" || col.fk) return <span className="font-mono text-[13px] text-muted">{short(value)}</span>;
-  if (/^timestamp|^date/.test(col.type)) return <span className="font-mono text-[13px] text-text-2">{fmtTime(String(value))}</span>;
-  if (typeof value === "object") return <span className="truncate font-mono text-[12.5px] text-muted">{JSON.stringify(value)}</span>;
+  if (col.pk || col.type === "uuid" || col.fk) return <span className="font-mono text-[13px] text-muted-foreground">{short(value)}</span>;
+  if (/^timestamp|^date/.test(col.type)) return <span className="font-mono text-[13px] text-foreground-2">{fmtTime(String(value))}</span>;
+  if (typeof value === "object") return <span className="truncate font-mono text-[12.5px] text-muted-foreground">{JSON.stringify(value)}</span>;
   return <span className="truncate">{String(value)}</span>;
 }
 
@@ -196,10 +196,10 @@ function Grid({ table, scan }: { table: MigrationTable; scan: (Scan & { p: numbe
         <span />
         {cols.map((c) => (
           <span key={c.name} className={`flex h-[40px] items-center gap-1.5 truncate px-2 ${c.touched ? "bg-[var(--mig-green-bg)] font-medium text-[var(--mig-green)]" : ""}`}>
-            {c.pk && <KeyRound size={12} className="shrink-0 text-faint" />}
+            {c.pk && <KeyRound size={12} className="shrink-0 text-tertiary" />}
             {c.touched && (c.indexed ? <Zap size={13} className="shrink-0" /> : c.fk ? <Link2 size={13} className="shrink-0" /> : null)}
             <span className="truncate">{c.name}</span>
-            {!c.touched && <span className="truncate font-mono text-[11.5px] text-faint">{c.type}</span>}
+            {!c.touched && <span className="truncate font-mono text-[11.5px] text-tertiary">{c.type}</span>}
           </span>
         ))}
       </div>
@@ -212,7 +212,7 @@ function Grid({ table, scan }: { table: MigrationTable; scan: (Scan & { p: numbe
           const fresh = !!scan && passed && from && JSON.stringify(from) !== JSON.stringify(table.rows[i]);
           return (
             <div key={i} className={`grid h-[40px] items-center border-b border-[var(--bd-line)] text-[15px] last:border-0 ${fresh ? "bg-[var(--mig-green-bg)]" : ""}`} style={{ gridTemplateColumns: tmpl }}>
-              <span className="pl-4 font-mono text-[12px] text-faint">{row ? i + 1 : ""}</span>
+              <span className="pl-4 font-mono text-[12px] text-tertiary">{row ? i + 1 : ""}</span>
               {cols.map((c) => (
                 <span key={c.name} className={`flex h-full min-w-0 items-center px-2 ${c.touched ? "bg-[var(--mig-green-bg)]" : ""}`}>
                   {row && <Cell col={c} value={row[c.name]} labels={table.labels[c.name]} />}
@@ -267,7 +267,7 @@ export function MigrationCard({ view: latest, live }: { view: MigrationView; liv
         </span>
         <div className="min-w-0 flex-1">
           <div className="truncate text-[16px] font-semibold tracking-[-0.015em]">{v.name}</div>
-          <div className="truncate text-[14px] text-muted">
+          <div className="truncate text-[14px] text-muted-foreground">
             {v.project.name} · {v.tables.length} table{v.tables.length === 1 ? "" : "s"}
           </div>
         </div>
@@ -277,7 +277,7 @@ export function MigrationCard({ view: latest, live }: { view: MigrationView; liv
             initial={{ opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
-            className={`flex shrink-0 items-center gap-1.5 text-[15px] tabular-nums ${v.status === "applied" ? "text-[var(--mig-green)]" : v.status === "failed" ? "text-[var(--err)]" : "text-muted"}`}
+            className={`flex shrink-0 items-center gap-1.5 text-[15px] tabular-nums ${v.status === "applied" ? "text-[var(--mig-green)]" : v.status === "failed" ? "text-[var(--destructive)]" : "text-muted-foreground"}`}
           >
             {v.status === "applied" ? (
               <>
@@ -289,7 +289,7 @@ export function MigrationCard({ view: latest, live }: { view: MigrationView; liv
               </>
             ) : (
               <>
-                <Ring /> {v.status === "checking" ? "Checking" : "Running"} <span className="font-medium text-text">{secs}s</span>
+                <Ring /> {v.status === "checking" ? "Checking" : "Running"} <span className="font-medium text-foreground">{secs}s</span>
               </>
             )}
           </motion.span>
@@ -310,10 +310,10 @@ export function MigrationCard({ view: latest, live }: { view: MigrationView; liv
                 animate={{ opacity: 1, x: 0 }}
                 disabled={!done}
                 onClick={() => setPicked(t.name)}
-                className={`relative flex shrink-0 items-center gap-2 rounded-t-[11px] px-3.5 py-2 text-[15px] transition-colors ${on ? "bg-[var(--bd-panel)] text-text" : "text-muted enabled:hover:text-text"}`}
+                className={`relative flex shrink-0 items-center gap-2 rounded-t-[11px] px-3.5 py-2 text-[15px] transition-colors ${on ? "bg-[var(--bd-panel)] text-foreground" : "text-muted-foreground enabled:hover:text-foreground"}`}
               >
-                {!on && i > 0 && visible[i - 1].name !== selected && <span className="absolute top-1/2 left-0 h-4 w-px -translate-y-1/2 bg-[var(--line-2)]" />}
-                <Table2 size={15} className={on ? "text-text-2" : "text-faint"} />
+                {!on && i > 0 && visible[i - 1].name !== selected && <span className="absolute top-1/2 left-0 h-4 w-px -translate-y-1/2 bg-[var(--border-strong)]" />}
+                <Table2 size={15} className={on ? "text-foreground-2" : "text-tertiary"} />
                 {t.name}
                 {t.status === "running" ? (
                   <span className="text-[var(--mig-green)]">
@@ -322,7 +322,7 @@ export function MigrationCard({ view: latest, live }: { view: MigrationView; liv
                 ) : t.status === "done" ? (
                   <Check size={14} strokeWidth={2.6} className="text-[var(--mig-green)]" />
                 ) : t.status === "failed" ? (
-                  <X size={14} strokeWidth={2.6} className="text-[var(--err)]" />
+                  <X size={14} strokeWidth={2.6} className="text-[var(--destructive)]" />
                 ) : null}
               </motion.button>
             );
@@ -330,26 +330,26 @@ export function MigrationCard({ view: latest, live }: { view: MigrationView; liv
         </div>
       )}
 
-      {table ? <Grid table={table} scan={scan} /> : v.status === "checking" ? <div className="px-4 py-6 text-[14px] text-muted">Dry-running the whole migration first…</div> : null}
+      {table ? <Grid table={table} scan={scan} /> : v.status === "checking" ? <div className="px-4 py-6 text-[14px] text-muted-foreground">Dry-running the whole migration first…</div> : null}
 
       <footer className="flex min-h-[52px] items-center gap-3 border-t border-[var(--bd-line)] px-4 py-3 text-[14px]">
         {!done && step ? (
           <>
             <span className="shrink-0 rounded-[6px] bg-[var(--mig-green-bg)] px-1.5 py-0.5 text-[12.5px] font-semibold text-[var(--mig-green)]">{step.kind}</span>
             <AnimatePresence mode="wait" initial={false}>
-              <motion.code key={step.index} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.18 }} className="truncate font-mono text-[13px] text-text-2">
+              <motion.code key={step.index} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.18 }} className="truncate font-mono text-[13px] text-foreground-2">
                 {sqlLine}
               </motion.code>
             </AnimatePresence>
           </>
         ) : v.status === "failed" ? (
-          <span className="flex min-w-0 items-start gap-1.5 text-[var(--err)]">
+          <span className="flex min-w-0 items-start gap-1.5 text-[var(--destructive)]">
             <X size={15} className="mt-0.5 shrink-0" />
             <span className="break-words">{v.error}</span>
           </span>
         ) : done ? (
           <>
-            <span className="flex min-w-0 items-center gap-1.5 text-muted">
+            <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
               <Check size={15} strokeWidth={2.4} className="shrink-0 text-[var(--mig-green)]" />
               <span className="truncate">{table?.summary ?? `${v.steps.length} statements applied`}</span>
             </span>
@@ -358,7 +358,7 @@ export function MigrationCard({ view: latest, live }: { view: MigrationView; liv
             </a>
           </>
         ) : (
-          <span className="text-muted">Starting…</span>
+          <span className="text-muted-foreground">Starting…</span>
         )}
       </footer>
     </div>

@@ -25,7 +25,7 @@ import {
   Webhook,
   Wrench,
   X,
-} from "lucide-react";
+} from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -35,7 +35,7 @@ import { api } from "../lib/api";
 import { ACCEPTED_IMAGES, prepareImage } from "../lib/images";
 import { actions, freshIds, toast, useStore } from "../lib/store";
 import { MigrationCard, SupabaseMark, SupabaseStatusLine } from "./MigrationCard";
-import { liquidSpring, materialize } from "../lib/liquid";
+import { liquidSpring, materialize } from "../lib/motion";
 import { Markdown } from "./Markdown";
 import { RunReceipt, WidgetActions, WidgetView } from "./widgets";
 import { Avatar, clock, LiquidButton, statusColor, statusLabel, Thinking } from "./ui";
@@ -121,20 +121,20 @@ function ToolChip({ call, result }: { call: ToolCall; result?: Entry }) {
   const pending = !result;
   return (
     <div>
-      <button onClick={() => setOpen((v) => !v)} className="group inline-flex max-w-full items-center gap-2 rounded-full bg-surface-2 py-1 pr-2.5 pl-1 text-left text-[13px] shadow-[inset_0_0_0_1px_var(--line)] transition-colors hover:bg-surface-3">
-        <span className={`flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full ${pending ? "bg-surface-3 text-text" : "bg-accent text-on-accent"}`}>
-          {pending ? <span className="spin block h-2.5 w-2.5 rounded-full border-[1.5px] border-[var(--text)] border-t-transparent" /> : meta.icon}
+      <button onClick={() => setOpen((v) => !v)} className="group inline-flex max-w-full items-center gap-2 rounded-full bg-muted py-1 pr-2.5 pl-1 text-left text-[13px] shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:bg-secondary">
+        <span className={`flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full ${pending ? "bg-secondary text-foreground" : "bg-primary text-primary-foreground"}`}>
+          {pending ? <span className="spin block h-2.5 w-2.5 rounded-full border-[1.5px] border-[var(--foreground)] border-t-transparent" /> : meta.icon}
         </span>
         <span className="shrink-0 font-medium tracking-[-0.015em]">{meta.label}</span>
-        <span className="truncate font-mono text-[12px] text-muted">{toolSummary(call)}</span>
-        <ChevronRight size={14} className={`shrink-0 text-faint transition-transform duration-300 ${open ? "rotate-90" : ""}`} />
+        <span className="truncate font-mono text-[12px] text-muted-foreground">{toolSummary(call)}</span>
+        <ChevronRight size={14} className={`shrink-0 text-tertiary transition-transform duration-300 ${open ? "rotate-90" : ""}`} />
       </button>
       <AnimatePresence initial={false}>
         {open && (
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
             <div className="grouped mt-2 mb-1 ml-1">
-              <pre className="max-h-48 overflow-auto p-3 font-mono text-[12px] whitespace-pre-wrap text-text-2">{JSON.stringify(args(call), null, 2)}</pre>
-              {result && <pre className="max-h-64 overflow-auto p-3 font-mono text-[12px] whitespace-pre-wrap text-muted">{result.text}</pre>}
+              <pre className="max-h-48 overflow-auto p-3 font-mono text-[12px] whitespace-pre-wrap text-foreground-2">{JSON.stringify(args(call), null, 2)}</pre>
+              {result && <pre className="max-h-64 overflow-auto p-3 font-mono text-[12px] whitespace-pre-wrap text-muted-foreground">{result.text}</pre>}
             </div>
           </motion.div>
         )}
@@ -157,10 +157,10 @@ export function ApprovalCard({ approval, compact }: { approval: Approval; compac
   };
   const meta = toolMeta(approval.tool);
   return (
-    <motion.div layout initial={{ opacity: 0, scale: 0.97, y: 6 }} animate={{ opacity: 1, scale: 1, y: 0 }} transition={spring} className="squircle overflow-hidden rounded-[var(--radius-xl)] bg-bg-2 shadow-[0_0_0_1px_var(--line-2),0_14px_36px_-16px_rgb(0_0_0/0.7)]">
+    <motion.div layout initial={{ opacity: 0, scale: 0.97, y: 6 }} animate={{ opacity: 1, scale: 1, y: 0 }} transition={spring} className="squircle overflow-hidden rounded-[var(--radius-xl)] bg-card shadow-[0_0_0_1px_var(--border-strong),0_14px_36px_-16px_rgb(0_0_0/0.7)]">
       <div className="flex items-start gap-3 p-4 pb-3">
         {compact || !bot ? (
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.35)]">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.35)]">
             <Bell size={17} strokeWidth={2.4} />
           </span>
         ) : (
@@ -168,17 +168,17 @@ export function ApprovalCard({ approval, compact }: { approval: Approval; compac
         )}
         <div className="min-w-0 flex-1">
           <div className="text-[16px] leading-tight font-semibold tracking-[-0.02em]">{compact ? `Allow ${bot?.name ?? "this bot"} to ${meta.verb}?` : `${bot?.name ?? "A bot"} wants to ${meta.verb}`}</div>
-          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[13px] text-muted">
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[13px] text-muted-foreground">
             <span className="chip h-5 font-mono text-[11px]">{approval.tool}</span>
             {approval.unattended && <span>Expires in {Math.ceil(remaining / 60000)} min</span>}
           </div>
-          <pre className="mt-3 max-h-40 overflow-auto rounded-[12px] bg-surface-2 p-3 font-mono text-[12.5px] whitespace-pre-wrap">
+          <pre className="mt-3 max-h-40 overflow-auto rounded-[12px] bg-muted p-3 font-mono text-[12.5px] whitespace-pre-wrap">
             {approval.tool === "shell" ? String(approval.args.command) : JSON.stringify(approval.args, null, 2)}
           </pre>
-          <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-muted">
-            <Sparkles size={13} className="mt-0.5 shrink-0 text-text-2" />
+          <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-muted-foreground">
+            <Sparkles size={13} className="mt-0.5 shrink-0 text-foreground-2" />
             <span>
-              <span className="font-semibold text-text-2">Auto Review</span> · {approval.reason}
+              <span className="font-semibold text-foreground-2">Auto Review</span> · {approval.reason}
             </span>
           </p>
         </div>
@@ -207,7 +207,7 @@ function BotHeader({ bot, onTogglePanel, panelOpen }: { bot: BotSummary; onToggl
         <Avatar emoji={bot.emoji} color={bot.color} size={32} />
         <div className="relative min-w-0">
           <h1 className="truncate text-[15px] leading-tight font-semibold tracking-[-0.02em]">{bot.name}</h1>
-          <div className="flex items-center gap-1.5 text-[12px] leading-tight text-muted">
+          <div className="flex items-center gap-1.5 text-[12px] leading-tight text-muted-foreground">
             <span className={`h-1.5 w-1.5 rounded-full ${bot.status === "working" ? "orb-pulse" : ""}`} style={{ background: statusColor(bot.status), color: statusColor(bot.status) }} />
             {statusLabel(bot.status)}
             {run?.usage?.cost ? <span className="hidden sm:inline">· ${run.usage.cost.toFixed(4)}</span> : null}
@@ -378,7 +378,7 @@ function WithMentions({ text }: { text: string }) {
     <>
       {parts.map((p, i) =>
         i % 2 ? (
-          <span key={i} className={`rounded-[7px] px-1.5 py-[1px] font-medium ${MENTION_STYLE[p.slice(1)] ?? "bg-surface-3"}`}>
+          <span key={i} className={`rounded-[7px] px-1.5 py-[1px] font-medium ${MENTION_STYLE[p.slice(1)] ?? "bg-secondary"}`}>
             {p.slice(1)}
           </span>
         ) : (
@@ -401,7 +401,7 @@ function RowView({ row }: { row: Row }) {
                 <WithMentions text={row.entry.text} />
               </div>
             )}
-            <div className="mt-1 pr-2 text-[11px] font-medium text-muted">
+            <div className="mt-1 pr-2 text-[11px] font-medium text-muted-foreground">
               {row.entry.surface && SURFACE_LABEL[row.entry.surface] ? `via ${SURFACE_LABEL[row.entry.surface]} · ` : ""}
               {clock(row.entry.createdAt)}
             </div>
@@ -412,11 +412,11 @@ function RowView({ row }: { row: Row }) {
       const w = WAKE[row.entry.wake!.kind] ?? WAKE.heartbeat;
       return (
         <div className="flex justify-center">
-          <div className="inline-flex max-w-full items-center gap-2 rounded-full bg-surface-2 py-1 pr-3 pl-1 text-[12.5px] shadow-[inset_0_0_0_1px_var(--line)]">
-            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent">{w.icon}</span>
+          <div className="inline-flex max-w-full items-center gap-2 rounded-full bg-muted py-1 pr-3 pl-1 text-[12.5px] shadow-[inset_0_0_0_1px_var(--border)]">
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">{w.icon}</span>
             <span className="shrink-0 font-semibold">{w.label(row.entry)}</span>
-            <span className="truncate text-muted">{row.entry.text.replace(/^Routine "[^"]+" fired\.\s*/, "").replace(/^Task: /, "").split("\n")[0]}</span>
-            <span className="shrink-0 text-faint">{clock(row.entry.createdAt)}</span>
+            <span className="truncate text-muted-foreground">{row.entry.text.replace(/^Routine "[^"]+" fired\.\s*/, "").replace(/^Task: /, "").split("\n")[0]}</span>
+            <span className="shrink-0 text-tertiary">{clock(row.entry.createdAt)}</span>
           </div>
         </div>
       );
@@ -430,11 +430,11 @@ function RowView({ row }: { row: Row }) {
             <div className="mb-1 flex items-center gap-2 text-[13px]">
               <span className="font-semibold tracking-[-0.015em]">{row.bot.name}</span>
               {row.kind === "send" && (
-                <span className="inline-flex h-5 items-center gap-1 rounded-full px-2 font-mono text-[10px] font-medium tracking-[0.04em] text-text-2 uppercase shadow-[inset_0_0_0_1px_var(--line-2)]">
+                <span className="inline-flex h-5 items-center gap-1 rounded-full px-2 font-mono text-[10px] font-medium tracking-[0.04em] text-foreground-2 uppercase shadow-[inset_0_0_0_1px_var(--border-strong)]">
                   <Send size={9} strokeWidth={2.6} /> Sent to you
                 </span>
               )}
-              <span className="text-[12px] text-faint">{clock(row.entry.createdAt)}</span>
+              <span className="text-[12px] text-tertiary">{clock(row.entry.createdAt)}</span>
             </div>
             {row.kind === "send" ? (
               <div className="bubble-them inline-block max-w-full px-4 py-2.5">
@@ -477,7 +477,7 @@ function RowView({ row }: { row: Row }) {
       return (
         <div className="min-w-0 space-y-2 pl-[42px] max-sm:pl-0">
           {row.label && row.data.reason !== "asked" && (
-            <div className="flex items-center gap-1.5 text-[12.5px] text-muted">
+            <div className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
               {row.data.reason === "compaction" ? <Archive size={12} /> : <Layers size={12} />} {row.label}
             </div>
           )}
@@ -485,7 +485,7 @@ function RowView({ row }: { row: Row }) {
         </div>
       );
     case "note":
-      return <div className="mx-auto max-w-md rounded-[16px] bg-surface-2 px-4 py-2.5 text-center text-[13px] text-muted">{row.entry.text}</div>;
+      return <div className="mx-auto max-w-md rounded-[16px] bg-muted px-4 py-2.5 text-center text-[13px] text-muted-foreground">{row.entry.text}</div>;
   }
 }
 
@@ -597,7 +597,7 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
             <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="flex flex-col items-center pt-[6vh] text-center">
               <Avatar emoji={bot.emoji} color={bot.color} size={88} />
               <h2 className="mt-6 text-[34px] leading-[41px] font-bold tracking-[-0.03em]">{bot.name}</h2>
-              <p className="mt-2 max-w-md text-[17px] leading-[22px] text-muted">{bot.role.split("\n")[0] || "Your always-on teammate. Give it a job and it keeps working after you close the tab."}</p>
+              <p className="mt-2 max-w-md text-[17px] leading-[22px] text-muted-foreground">{bot.role.split("\n")[0] || "Your always-on teammate. Give it a job and it keeps working after you close the tab."}</p>
               <div className="mt-9 grid w-full max-w-xl gap-2.5 sm:grid-cols-2">
                 {SUGGESTIONS.map((s) => (
                   <motion.button
@@ -608,7 +608,7 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
                     onClick={() => actions.send(bot.id, s.text)}
                     className="glass flex items-start gap-3 rounded-[20px] p-3.5 text-left text-[15px] leading-snug tracking-[-0.015em]"
                   >
-                    <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent">
+                    <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
                       {s.icon}
                     </span>
                     <span className="relative pt-1">{s.text}</span>
@@ -661,7 +661,7 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
         placeholder={mentions.length ? "Ask anything, @ for connectors, / for views" : `Message ${bot.name}, or / for views`}
         chip={
           project && (
-            <Link to={`/app/project/${project.id}`} className="inline-flex items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-1 text-[12.5px] text-text-2 shadow-[inset_0_0_0_1px_var(--line)] hover:text-text">
+            <Link to={`/app/project/${project.id}`} className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-[12.5px] text-foreground-2 shadow-[inset_0_0_0_1px_var(--border)] hover:text-foreground">
               <FolderOpen size={13} /> {project.name}
             </Link>
           )
@@ -670,8 +670,8 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
         hint={working ? "Working — new messages join the current run" : undefined}
         notice={
           needsKey && (
-            <Link to="/app/connect" className="glass flex items-center justify-between gap-3 rounded-[18px] px-4 py-2.5 text-[13px] hover:text-text">
-              <span className="text-text-2">Connect your OpenRouter key so {bot.name} can reply.</span>
+            <Link to="/app/connect" className="glass flex items-center justify-between gap-3 rounded-[18px] px-4 py-2.5 text-[13px] hover:text-foreground">
+              <span className="text-foreground-2">Connect your OpenRouter key so {bot.name} can reply.</span>
               <span className="shrink-0 font-medium">Connect →</span>
             </Link>
           )
@@ -717,7 +717,7 @@ function AttachmentGrid({ attachments }: { attachments: Attachment[] }) {
   return (
     <div className={`mb-1 grid gap-1.5 ${attachments.length > 1 ? "grid-cols-2" : ""}`}>
       {attachments.map((a) => (
-        <a key={a.id} href={a.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-[18px] bg-surface-2 shadow-[0_0_0_0.5px_var(--line)]">
+        <a key={a.id} href={a.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-[18px] bg-muted shadow-[0_0_0_0.5px_var(--border)]">
           <img src={a.url} alt={a.name} loading="lazy" width={a.width} height={a.height} className="max-h-[280px] w-full object-cover" />
         </a>
       ))}
@@ -834,7 +834,7 @@ export function Composer({
         <AnimatePresence>
           {hint && (
             <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} className="mb-2 flex justify-center">
-              <span className="glass rounded-full px-3 py-1 text-[12px] font-medium text-text-2">{hint}</span>
+              <span className="glass rounded-full px-3 py-1 text-[12px] font-medium text-foreground-2">{hint}</span>
             </motion.div>
           )}
         </AnimatePresence>
@@ -859,12 +859,12 @@ export function Composer({
                     accept(m);
                   }}
                   onMouseEnter={() => setPick(i)}
-                  className={`flex w-full items-start gap-2.5 rounded-[14px] px-3 py-2 text-left ${m === choice ? "bg-surface-3" : ""}`}
+                  className={`flex w-full items-start gap-2.5 rounded-[14px] px-3 py-2 text-left ${m === choice ? "bg-secondary" : ""}`}
                 >
                   <span className="mt-0.5">{m.icon}</span>
                   <span className="min-w-0">
                     <span className="block text-[15px] font-medium tracking-[-0.015em]">{m.name}</span>
-                    <span className="block truncate text-[13px] text-muted">{m.description}</span>
+                    <span className="block truncate text-[13px] text-muted-foreground">{m.description}</span>
                   </span>
                 </button>
               ))}
@@ -886,7 +886,7 @@ export function Composer({
           {pending.length > 0 && (
             <div className="flex flex-wrap gap-2 px-2 pt-1.5 pb-1">
               {pending.map((p) => (
-                <div key={p.key} className="relative h-16 w-16 overflow-hidden rounded-[14px] bg-surface-2">
+                <div key={p.key} className="relative h-16 w-16 overflow-hidden rounded-[14px] bg-muted">
                   <img src={p.preview} alt="" className={`h-full w-full object-cover ${p.attachment ? "" : "opacity-50"}`} />
                   {!p.attachment && <span className="absolute inset-0 flex items-center justify-center text-[11px] font-medium">Uploading…</span>}
                   <button type="button" onClick={() => remove(p.key)} aria-label="Remove image" className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/70 text-white">
@@ -900,7 +900,7 @@ export function Composer({
           <div className="flex items-end gap-2">
           {allowImages && (
             <>
-              <button type="button" className="btn btn-ghost btn-icon h-10 w-10 shrink-0 text-text-2" onClick={() => fileInput.current?.click()} aria-label="Attach images">
+              <button type="button" className="btn btn-ghost btn-icon h-10 w-10 shrink-0 text-foreground-2" onClick={() => fileInput.current?.click()} aria-label="Attach images">
                 <ImagePlus size={19} strokeWidth={2.2} />
               </button>
               <input
@@ -968,7 +968,7 @@ export function Composer({
             }}
             placeholder={placeholder}
             aria-label={placeholder}
-            className={`relative block max-h-[220px] w-full resize-none bg-transparent py-2.5 text-[16px] leading-[1.38] tracking-[-0.018em] outline-none placeholder:truncate placeholder:text-faint focus-visible:outline-none ${mentions.length ? "text-transparent caret-[var(--text)]" : ""}`}
+            className={`relative block max-h-[220px] w-full resize-none bg-transparent py-2.5 text-[16px] leading-[1.38] tracking-[-0.018em] outline-none placeholder:truncate placeholder:text-tertiary focus-visible:outline-none ${mentions.length ? "text-transparent caret-[var(--foreground)]" : ""}`}
           />
           </div>
           <motion.span animate={{ scale: ready ? 1 : 0.86, opacity: ready ? 1 : 0.4 }} transition={liquidSpring} className="relative shrink-0">

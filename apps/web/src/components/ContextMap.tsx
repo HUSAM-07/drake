@@ -2,7 +2,7 @@
 // sized by its tokens (system prompt, tools, memory, files, chat, tool results), the unused window
 // is hatched on the right. Hover a tile for its share and what it is. Pure view: no fetching here.
 import type { ContextItem, ContextMapData } from "@shipwith/core";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Roll, ServiceIcon } from "./TraceWaterfall";

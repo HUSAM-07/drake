@@ -1,12 +1,12 @@
 // A project: its Delegate board, its agents and its settings.
-import { Activity, CheckCircle2, ChevronDown, CircleSlash, FolderKanban, MessageCircle, Trash2, UserMinus, UserPlus, XCircle } from "lucide-react";
+import { Activity, CheckCircle2, ChevronDown, CircleSlash, FolderKanban, MessageCircle, Trash2, UserMinus, UserPlus, XCircle } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { modelLabel, type BotSummary, type Project, type Task } from "@shipwith/core";
 import { ModelMark, ServiceIcon } from "../components/Brand";
 import { DelegateBoard, hhmm, rateOf, usd } from "../components/DelegateBoard";
-import { Modal } from "../components/aria";
+import { Modal } from "../components/controls";
 import { Field, Segmented, timeAgo } from "../components/ui";
 import { api } from "../lib/api";
 import { actions, board, toast, useStore } from "../lib/store";
@@ -33,10 +33,10 @@ export function ProjectPage({ onNewAgent }: { onNewAgent: (projectId: string) =>
     <div className="flex h-full min-w-0 flex-1 flex-col">
       <header className="shrink-0 px-5 pt-16 pb-3 sm:px-8 md:pt-8">
         <div className="mx-auto flex max-w-[1040px] flex-wrap items-end gap-3">
-          <span className="squircle mb-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-[13px] bg-surface-3 text-[24px] shadow-[inset_0_1px_0_rgb(255_255_255/0.14),0_0_0_1px_var(--line)]">{project.emoji}</span>
+          <span className="squircle mb-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-[13px] bg-secondary text-[24px] shadow-[inset_0_1px_0_rgb(255_255_255/0.14),0_0_0_1px_var(--border)]">{project.emoji}</span>
           <div className="min-w-[180px] flex-1">
             <h1 className="truncate text-[28px] leading-[34px] font-semibold tracking-[-0.045em] sm:text-[34px] sm:leading-[41px]">{project.name}</h1>
-            <div className="truncate text-[15px] text-muted">{project.description || `/${project.slug}`}</div>
+            <div className="truncate text-[15px] text-muted-foreground">{project.description || `/${project.slug}`}</div>
           </div>
           <Segmented value={tab} options={TABS} onChange={setTab} className="w-full sm:w-[340px]" />
         </div>
@@ -49,7 +49,7 @@ export function ProjectPage({ onNewAgent }: { onNewAgent: (projectId: string) =>
               <DoneToday projectId={id} onOpen={(t) => setOpen(t.id)} />
             </>
           ) : (
-            <div className="h-[360px] animate-pulse rounded-[18px] bg-surface-2" />
+            <div className="h-[360px] animate-pulse rounded-[18px] bg-muted" />
           ))}
         {tab === "Ship" && <ShipTab project={project} />}
         {tab === "Agents" && <Agents project={project} onNewAgent={() => onNewAgent(id)} />}
@@ -71,9 +71,9 @@ function DoneToday({ projectId, onOpen }: { projectId: string; onOpen: (t: Task)
   const spent = done.reduce((s, t) => s + (t.cost ?? 0), 0);
   return (
     <section className="mt-6">
-      <button className="flex w-full items-center gap-2 px-1 pb-2 text-[15px] text-muted hover:text-text" onClick={() => setShow((v) => !v)}>
+      <button className="flex w-full items-center gap-2 px-1 pb-2 text-[15px] text-muted-foreground hover:text-foreground" onClick={() => setShow((v) => !v)}>
         <ChevronDown size={16} className={`transition-transform ${show ? "" : "-rotate-90"}`} />
-        Done today <span className="text-faint">· {done.length}</span>
+        Done today <span className="text-tertiary">· {done.length}</span>
         <span className="ml-auto tabular-nums">{usd(spent)} spent</span>
       </button>
       <AnimatePresence initial={false}>
@@ -83,18 +83,18 @@ function DoneToday({ projectId, onOpen }: { projectId: string; onOpen: (t: Task)
               {done.map((t) => {
                 const took = t.startedAt && t.finishedAt ? (t.finishedAt - t.startedAt) / 60_000 : null;
                 return (
-                  <button key={t.id} onClick={() => onOpen(t)} className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-2">
+                  <button key={t.id} onClick={() => onOpen(t)} className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted">
                     <StatusIcon status={t.status} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[15px] font-medium">{t.title}</span>
-                      <span className="block truncate text-[13px] text-muted">
+                      <span className="block truncate text-[13px] text-muted-foreground">
                         {t.botId && bots[t.botId] ? bots[t.botId].name : "Removed agent"} · {timeAgo(t.finishedAt!)}
                       </span>
                     </span>
-                    <span className="shrink-0 text-right text-[13px] text-muted tabular-nums">
+                    <span className="shrink-0 text-right text-[13px] text-muted-foreground tabular-nums">
                       {took != null && (
-                        <span className={took > t.estimateMin ? "text-text-2" : ""}>
-                          {took < 1 ? "<1" : Math.round(took)}m <span className="text-faint">/ ~{t.estimateMin}m</span>
+                        <span className={took > t.estimateMin ? "text-foreground-2" : ""}>
+                          {took < 1 ? "<1" : Math.round(took)}m <span className="text-tertiary">/ ~{t.estimateMin}m</span>
                         </span>
                       )}
                       <span className="block">{usd(t.cost ?? 0)}</span>
@@ -112,8 +112,8 @@ function DoneToday({ projectId, onOpen }: { projectId: string; onOpen: (t: Task)
 
 function StatusIcon({ status }: { status: Task["status"] }) {
   if (status === "done") return <CheckCircle2 size={18} className="shrink-0 text-[var(--bd-green)]" />;
-  if (status === "failed") return <XCircle size={18} className="shrink-0 text-[var(--err)]" />;
-  return <CircleSlash size={18} className="shrink-0 text-faint" />;
+  if (status === "failed") return <XCircle size={18} className="shrink-0 text-[var(--destructive)]" />;
+  return <CircleSlash size={18} className="shrink-0 text-tertiary" />;
 }
 
 const STATUS_LABEL: Record<Task["status"], string> = { unassigned: "Unassigned", queued: "Queued", running: "Running", done: "Done", failed: "Failed", cancelled: "Cancelled" };
@@ -151,13 +151,13 @@ function TaskDrawer({ projectId, taskId, onClose }: { projectId: string; taskId:
   return (
     <Modal open={!!taskId} onClose={onClose} title={STATUS_LABEL[task.status]} width={560}>
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
+        <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
           {task.services.map((s) => (
             <ServiceIcon key={s} name={s} size={15} />
           ))}
           {agent ? (
             <span>
-              {task.status === "running" ? "Running on" : task.status === "queued" ? "Queued on" : "Done by"} <span className="font-medium text-text">{agent.name}</span>
+              {task.status === "running" ? "Running on" : task.status === "queued" ? "Queued on" : "Done by"} <span className="font-medium text-foreground">{agent.name}</span>
             </span>
           ) : (
             <span>Not assigned</span>
@@ -173,7 +173,7 @@ function TaskDrawer({ projectId, taskId, onClose }: { projectId: string; taskId:
           </div>
         )}
 
-        {task.summary && <div className="rounded-[14px] bg-surface-2 px-4 py-3 text-[14px] leading-relaxed whitespace-pre-wrap text-text-2 shadow-[inset_0_0_0_1px_var(--line)]">{task.summary}</div>}
+        {task.summary && <div className="rounded-[14px] bg-muted px-4 py-3 text-[14px] leading-relaxed whitespace-pre-wrap text-foreground-2 shadow-[inset_0_0_0_1px_var(--border)]">{task.summary}</div>}
 
         {open && agents.length > 0 && (
           // The same as dragging the card onto an agent, for touch screens and keyboards.
@@ -185,7 +185,7 @@ function TaskDrawer({ projectId, taskId, onClose }: { projectId: string; taskId:
                   key={a.id}
                   disabled={a.id === task.botId}
                   onClick={() => board.assign(projectId, task, a.id).then(onClose)}
-                  className="flex items-center gap-2 rounded-[12px] bg-surface-2 py-1.5 pr-3 pl-1.5 text-[14px] shadow-[inset_0_0_0_1px_var(--line)] transition-colors hover:bg-surface-3 disabled:opacity-50"
+                  className="flex items-center gap-2 rounded-[12px] bg-muted py-1.5 pr-3 pl-1.5 text-[14px] shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:bg-secondary disabled:opacity-50"
                 >
                   <ModelMark model={a.model} emoji={a.emoji} size={24} />
                   {a.name}
@@ -210,11 +210,11 @@ function TaskDrawer({ projectId, taskId, onClose }: { projectId: string; taskId:
         ) : (
           <div>
             <div className="text-[18px] font-semibold tracking-[-0.02em]">{task.title}</div>
-            {task.body && <p className="mt-1 text-[14px] whitespace-pre-wrap text-muted">{task.body}</p>}
+            {task.body && <p className="mt-1 text-[14px] whitespace-pre-wrap text-muted-foreground">{task.body}</p>}
           </div>
         )}
 
-        <div className="flex flex-wrap gap-2 border-t border-line pt-4">
+        <div className="flex flex-wrap gap-2 border-t border-border pt-4">
           {agent && task.status !== "unassigned" && task.status !== "queued" && (
             <button className="btn btn-outline" onClick={() => navigate(`/app/bot/${agent.id}`)}>
               <MessageCircle size={15} /> Open {agent.name}'s chat
@@ -231,7 +231,7 @@ function TaskDrawer({ projectId, taskId, onClose }: { projectId: string; taskId:
             </button>
           )}
           <button
-            className="btn btn-ghost text-[var(--err)]"
+            className="btn btn-ghost text-[var(--destructive)]"
             onClick={async () => {
               if (task.status === "running" && !confirm("Stop the agent and delete this task?")) return;
               await board.deleteTask(projectId, task.id);
@@ -253,10 +253,10 @@ function TaskDrawer({ projectId, taskId, onClose }: { projectId: string; taskId:
 
 function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
   return (
-    <div className="rounded-[14px] bg-surface-2 px-3 py-2.5 shadow-[inset_0_0_0_1px_var(--line)]">
-      <div className="text-[12px] text-muted">{label}</div>
+    <div className="rounded-[14px] bg-muted px-3 py-2.5 shadow-[inset_0_0_0_1px_var(--border)]">
+      <div className="text-[12px] text-muted-foreground">{label}</div>
       <div className="text-[18px] font-semibold tabular-nums">{value}</div>
-      <div className="text-[12px] text-faint">{sub}</div>
+      <div className="text-[12px] text-tertiary">{sub}</div>
     </div>
   );
 }
@@ -279,13 +279,13 @@ function Agents({ project, onNewAgent }: { project: Project; onNewAgent: () => v
   return (
     <div className="space-y-6">
       <div className="overflow-hidden rounded-[18px] bg-[var(--bd-panel)] shadow-[0_0_0_1px_var(--bd-line)]">
-        {mine.length === 0 && <div className="px-5 py-8 text-center text-[15px] text-muted">No agents yet. Add one below, or move an existing one here.</div>}
+        {mine.length === 0 && <div className="px-5 py-8 text-center text-[15px] text-muted-foreground">No agents yet. Add one below, or move an existing one here.</div>}
         {mine.map((b) => (
           <div key={b.id} className="flex items-center gap-3 border-b border-[var(--bd-line)] px-4 py-3 last:border-0">
             <ModelMark model={b.model} emoji={b.emoji} size={36} />
             <button className="min-w-0 flex-1 text-left" onClick={() => navigate(`/app/bot/${b.id}`)}>
               <span className="block truncate text-[15px] font-medium">{b.name}</span>
-              <span className="block truncate text-[13px] text-muted">
+              <span className="block truncate text-[13px] text-muted-foreground">
                 {modelLabel(b.model)} · {usd(rateOf(b))}/min · {b.role.split("\n")[0] || `@${b.handle}`}
               </span>
             </button>
@@ -318,7 +318,7 @@ function Agents({ project, onNewAgent }: { project: Project; onNewAgent: () => v
           </select>
         )}
       </div>
-      <p className="text-[13px] text-muted">An agent belongs to one project at a time. Moving it sends its queued tasks back to Unassigned; a task it's running finishes first.</p>
+      <p className="text-[13px] text-muted-foreground">An agent belongs to one project at a time. Moving it sends its queued tasks back to Unassigned; a task it's running finishes first.</p>
     </div>
   );
 }
@@ -353,7 +353,7 @@ function Settings({ project }: { project: Project }) {
       <Field label="Icon">
         <div className="flex flex-wrap gap-1.5">
           {EMOJIS.map((e) => (
-            <button key={e} onClick={() => setForm({ ...form, emoji: e })} className={`flex h-10 w-10 items-center justify-center rounded-[12px] text-[20px] transition-colors ${form.emoji === e ? "bg-surface-3 shadow-[0_0_0_2px_var(--text)]" : "bg-surface-2 hover:bg-surface-3"}`}>
+            <button key={e} onClick={() => setForm({ ...form, emoji: e })} className={`flex h-10 w-10 items-center justify-center rounded-[12px] text-[20px] transition-colors ${form.emoji === e ? "bg-secondary shadow-[0_0_0_2px_var(--foreground)]" : "bg-muted hover:bg-secondary"}`}>
               {e}
             </button>
           ))}
@@ -393,7 +393,7 @@ function Settings({ project }: { project: Project }) {
         <button className="btn btn-primary" onClick={save}>
           Save changes
         </button>
-        <button className="btn btn-ghost ml-auto text-[var(--err)]" onClick={remove}>
+        <button className="btn btn-ghost ml-auto text-[var(--destructive)]" onClick={remove}>
           <Trash2 size={15} /> Delete project
         </button>
       </div>
@@ -428,7 +428,7 @@ export function NewProjectDialog({ open, onClose }: { open: boolean; onClose: ()
       <div className="space-y-4">
         <div className="flex flex-wrap gap-1.5">
           {EMOJIS.map((e) => (
-            <button key={e} onClick={() => setForm({ ...form, emoji: e })} className={`flex h-10 w-10 items-center justify-center rounded-[12px] text-[20px] transition-colors ${form.emoji === e ? "bg-surface-3 shadow-[0_0_0_2px_var(--text)]" : "bg-surface-2 hover:bg-surface-3"}`}>
+            <button key={e} onClick={() => setForm({ ...form, emoji: e })} className={`flex h-10 w-10 items-center justify-center rounded-[12px] text-[20px] transition-colors ${form.emoji === e ? "bg-secondary shadow-[0_0_0_2px_var(--foreground)]" : "bg-muted hover:bg-secondary"}`}>
               {e}
             </button>
           ))}
@@ -439,7 +439,7 @@ export function NewProjectDialog({ open, onClose }: { open: boolean; onClose: ()
         <Field label="What it's about" hint="Optional. Every agent in the project sees this.">
           <textarea className="input min-h-20 text-[14px]" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
         </Field>
-        <p className="flex items-center gap-1.5 text-[13px] text-muted">
+        <p className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
           <FolderKanban size={14} /> Projects group agents and give them a shared board of tasks.
         </p>
         <div className="flex justify-end gap-2">

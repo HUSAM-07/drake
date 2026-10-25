@@ -1,4 +1,4 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft } from "@/components/icons";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Logo } from "../components/ui";
@@ -8,14 +8,14 @@ const CONTACT = "uni.husam@gmail.com";
 
 function LegalPage({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="min-h-dvh bg-bg text-text">
+    <div className="min-h-dvh bg-background text-foreground">
       <div className="mx-auto max-w-[720px] px-5 py-12 sm:px-8">
-        <Link to="/" className="mb-10 inline-flex items-center gap-2 text-[14px] text-muted hover:text-text">
+        <Link to="/" className="mb-10 inline-flex items-center gap-2 text-[14px] text-muted-foreground hover:text-foreground">
           <ArrowLeft size={15} /> <Logo size={20} /> shipwith
         </Link>
         <h1 className="text-[34px] leading-[41px] font-semibold tracking-[-0.045em]">{title}</h1>
-        <p className="mt-2 text-[14px] text-muted">Last updated {UPDATED}</p>
-        <div className="legal mt-8 space-y-6 text-[15px] leading-[1.6] text-text-2 [&_h2]:mt-10 [&_h2]:text-[19px] [&_h2]:font-semibold [&_h2]:text-text [&_li]:ml-5 [&_li]:list-disc [&_a]:underline">{children}</div>
+        <p className="mt-2 text-[14px] text-muted-foreground">Last updated {UPDATED}</p>
+        <div className="legal mt-8 space-y-6 text-[15px] leading-[1.6] text-foreground-2 [&_h2]:mt-10 [&_h2]:text-[19px] [&_h2]:font-semibold [&_h2]:text-foreground [&_li]:ml-5 [&_li]:list-disc [&_a]:underline">{children}</div>
       </div>
     </div>
   );

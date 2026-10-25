@@ -5,7 +5,7 @@
 //
 // Widgets can offer follow-up questions ("ask"): they post a chat message, only from a click.
 import { WIDGETS, type ContextMapData, type RunRecord, type Span, type WidgetData, type WidgetName } from "@shipwith/core";
-import { Activity, AlertTriangle, ChevronDown, Layers, Maximize2, MessageCircleQuestion } from "lucide-react";
+import { Activity, AlertTriangle, ChevronDown, Layers, Maximize2, MessageCircleQuestion } from "@/components/icons";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
@@ -59,8 +59,8 @@ function WidgetCard({ icon, caption, href, asks = [], right, children }: { icon:
   return (
     <section className="w-full min-w-0 space-y-2">
       {(caption || right) && (
-        <div className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted">
-          {caption && <span className="shrink-0 text-text-2">{icon}</span>}
+        <div className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted-foreground">
+          {caption && <span className="shrink-0 text-foreground-2">{icon}</span>}
           <span className="min-w-0 flex-1 truncate">{caption}</span>
           {right}
         </div>
@@ -79,13 +79,13 @@ function WidgetCard({ icon, caption, href, asks = [], right, children }: { icon:
                   setAsked(true);
                   actions.ask(q.slice(0, ASK_MAX));
                 }}
-                className="chip cursor-pointer text-[12px] transition-colors hover:bg-surface-3 disabled:cursor-default disabled:opacity-50"
+                className="chip cursor-pointer text-[12px] transition-colors hover:bg-secondary disabled:cursor-default disabled:opacity-50"
               >
                 <MessageCircleQuestion size={12} /> {q}
               </button>
             ))}
           {href && (
-            <Link to={href} className="chip ml-auto text-[12px] text-muted hover:text-text">
+            <Link to={href} className="chip ml-auto text-[12px] text-muted-foreground hover:text-foreground">
               <Maximize2 size={11} /> Full view
             </Link>
           )}
@@ -100,11 +100,11 @@ function WidgetCard({ icon, caption, href, asks = [], right, children }: { icon:
 export function TraceWidget({ botId, runId, compact = false }: { botId: string; runId: string; compact?: boolean }) {
   const t = useTrace(botId, runId);
   const body = t.missing ? (
-    <p className="px-1 py-2 text-[13px] text-muted">This run's trace isn't available any more.</p>
+    <p className="px-1 py-2 text-[13px] text-muted-foreground">This run's trace isn't available any more.</p>
   ) : t.loading ? (
-    <div className="h-[120px] animate-pulse rounded-[12px] bg-surface-2" />
+    <div className="h-[120px] animate-pulse rounded-[12px] bg-muted" />
   ) : t.spans.length === 0 ? (
-    <p className="px-1 py-2 text-[13px] text-muted">This run finished before traces were recorded.</p>
+    <p className="px-1 py-2 text-[13px] text-muted-foreground">This run finished before traces were recorded.</p>
   ) : (
     <TraceWaterfall title={t.title || "Run"} status={t.status} spans={t.spans} now={t.now} />
   );
@@ -141,10 +141,10 @@ export function ContextWidget({ botId, snapshot, tokens }: { botId: string; snap
       asks={["What do you remember about me?", "What could you forget to free up space?"]}
       right={
         snapshot ? (
-          <span className="flex shrink-0 rounded-[9px] bg-surface-2 p-0.5 text-[11.5px] shadow-[inset_0_0_0_1px_var(--line)]" role="tablist" aria-label="Which context">
+          <span className="flex shrink-0 rounded-[9px] bg-muted p-0.5 text-[11.5px] shadow-[inset_0_0_0_1px_var(--border)]" role="tablist" aria-label="Which context">
             {(["Then", "Now"] as const).map((label) => (
               // Then: the snapshot taken when this was shown. Now: the context as it is.
-              <button key={label} role="tab" aria-selected={(label === "Now") === showNow} onClick={() => setShowNow(label === "Now")} className={`rounded-[7px] px-2 py-0.5 ${(label === "Now") === showNow ? "bg-surface text-text shadow-[0_0_0_0.5px_var(--line)]" : "text-muted"}`}>
+              <button key={label} role="tab" aria-selected={(label === "Now") === showNow} onClick={() => setShowNow(label === "Now")} className={`rounded-[7px] px-2 py-0.5 ${(label === "Now") === showNow ? "bg-card text-foreground shadow-[0_0_0_0.5px_var(--border)]" : "text-muted-foreground"}`}>
                 {label}
               </button>
             ))}
@@ -152,7 +152,7 @@ export function ContextWidget({ botId, snapshot, tokens }: { botId: string; snap
         ) : null
       }
     >
-      {data && agent ? <ContextMap data={data} agents={[agent]} agentId={botId} onSelectAgent={() => {}} /> : <div className="h-[200px] animate-pulse rounded-[12px] bg-surface-2" />}
+      {data && agent ? <ContextMap data={data} agents={[agent]} agentId={botId} onSelectAgent={() => {}} /> : <div className="h-[200px] animate-pulse rounded-[12px] bg-muted" />}
     </WidgetCard>
   );
 }
@@ -167,7 +167,7 @@ const REGISTRY: Record<WidgetName, (p: { botId: string; data: WidgetData }) => R
 /** A widget entry, drawn by name; anything the app doesn't know shows a quiet placeholder. */
 export function WidgetView({ botId, data }: { botId: string; data: WidgetData }) {
   const draw = REGISTRY[data.widget as WidgetName];
-  if (!draw || !(data.widget in WIDGETS)) return <span className="chip text-[12px] text-muted">This widget can't be shown here.</span>;
+  if (!draw || !(data.widget in WIDGETS)) return <span className="chip text-[12px] text-muted-foreground">This widget can't be shown here.</span>;
   return <>{draw({ botId, data })}</>;
 }
 
@@ -185,7 +185,7 @@ export function RunReceipt({ botId, run }: { botId: string; run: RunRecord }) {
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11.5px] tabular-nums transition-colors hover:bg-surface-2 ${failed ? "text-err" : "text-faint hover:text-text-2"}`}
+        className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11.5px] tabular-nums transition-colors hover:bg-muted ${failed ? "text-destructive" : "text-tertiary hover:text-foreground-2"}`}
       >
         {failed ? <AlertTriangle size={11} /> : <Activity size={11} />}
         {secs}

@@ -1,7 +1,7 @@
 // The Delegate board: a project's Unassigned tasks on the left, its agents and their queues on the
 // right. Drag a card onto an agent (or press its number) to queue it there; the agent works through
 // its queue one task at a time. With Auto on, new tasks go to whoever will be free first.
-import { GripVertical, Plus, UserPlus } from "lucide-react";
+import { GripVertical, Plus, UserPlus } from "@/components/icons";
 import { AnimatePresence, motion, useMotionValue } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
@@ -57,7 +57,7 @@ function Services({ task, size = 15 }: { task: Task; size?: number }) {
 }
 
 function Estimate({ task }: { task: Task }) {
-  return task.estimating ? <span className="animate-pulse text-faint">Estimating…</span> : <span>~{task.estimateMin} min</span>;
+  return task.estimating ? <span className="animate-pulse text-tertiary">Estimating…</span> : <span>~{task.estimateMin} min</span>;
 }
 
 function Spinner() {
@@ -72,10 +72,10 @@ function Spinner() {
 function CardBody({ task }: { task: Task }) {
   return (
     <>
-      <GripVertical size={14} className="mt-[3px] shrink-0 text-faint" />
+      <GripVertical size={14} className="mt-[3px] shrink-0 text-tertiary" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[15px] font-medium tracking-[-0.012em] text-text">{task.title}</span>
-        <span className="mt-1 flex items-center gap-1.5 text-[13px] text-muted">
+        <span className="block truncate text-[15px] font-medium tracking-[-0.012em] text-foreground">{task.title}</span>
+        <span className="mt-1 flex items-center gap-1.5 text-[13px] text-muted-foreground">
           <Services task={task} />
           <Estimate task={task} />
         </span>
@@ -288,13 +288,13 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
               animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
               exit={{ opacity: 0, y: -6, filter: "blur(4px)" }}
               transition={{ duration: 0.22 }}
-              className="block truncate text-[15px] text-muted"
+              className="block truncate text-[15px] text-muted-foreground"
             >
               {auto ? "New tasks go to whoever is free first" : "Drag a task onto an agent"}
             </motion.span>
           </AnimatePresence>
         </div>
-        <span className={`text-[15px] transition-colors ${auto ? "text-text" : "text-muted"}`}>Auto</span>
+        <span className={`text-[15px] transition-colors ${auto ? "text-foreground" : "text-muted-foreground"}`}>Auto</span>
         <Switch on={auto} onChange={(v) => board.updateProject(projectId, { autoAssign: v })} />
       </header>
 
@@ -305,9 +305,9 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
           data-drop="unassigned"
           className={`flex min-h-[220px] flex-col rounded-[14px] bg-[var(--bd-col)] p-2 transition-shadow duration-200 ${drag?.chip && over === "unassigned" ? "shadow-[inset_0_0_0_1.5px_var(--bd-blue-line)]" : ""}`}
         >
-          <div className="flex items-center gap-2 px-2 pt-1.5 pb-2.5 text-[15px] text-muted">
+          <div className="flex items-center gap-2 px-2 pt-1.5 pb-2.5 text-[15px] text-muted-foreground">
             Unassigned
-            <span className="flex h-[20px] min-w-[20px] items-center justify-center rounded-[6px] bg-[var(--bd-card)] px-1 text-[12px] font-medium text-text-2 shadow-[0_0_0_1px_var(--bd-line)]">{unassigned.length}</span>
+            <span className="flex h-[20px] min-w-[20px] items-center justify-center rounded-[6px] bg-[var(--bd-card)] px-1 text-[12px] font-medium text-foreground-2 shadow-[0_0_0_1px_var(--bd-line)]">{unassigned.length}</span>
           </div>
           <div className="flex flex-col gap-2" onPointerEnter={() => setHint(true)} onPointerLeave={() => setHint(false)}>
             {unassigned.map((t) => {
@@ -356,10 +356,10 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
                 }}
                 onBlur={() => !draft.trim() && setAdding(false)}
                 placeholder="What needs doing?"
-                className="w-full rounded-[12px] bg-[var(--bd-card)] px-3 py-2.5 text-[15px] shadow-[0_0_0_1.5px_var(--bd-blue-line)] outline-none placeholder:text-faint"
+                className="w-full rounded-[12px] bg-[var(--bd-card)] px-3 py-2.5 text-[15px] shadow-[0_0_0_1.5px_var(--bd-blue-line)] outline-none placeholder:text-tertiary"
               />
             ) : (
-              <button onClick={() => setAdding(true)} className="flex w-full items-center gap-1.5 rounded-[12px] px-3 py-2 text-[14px] text-muted transition-colors hover:bg-[var(--bd-card)] hover:text-text">
+              <button onClick={() => setAdding(true)} className="flex w-full items-center gap-1.5 rounded-[12px] px-3 py-2 text-[14px] text-muted-foreground transition-colors hover:bg-[var(--bd-card)] hover:text-foreground">
                 <Plus size={15} /> Add a task
               </button>
             )}
@@ -368,13 +368,13 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
 
         {/* Agents */}
         <div className="min-w-0">
-          <div className="flex items-center justify-between px-1 pt-1.5 pb-2 text-[15px] text-muted">
+          <div className="flex items-center justify-between px-1 pt-1.5 pb-2 text-[15px] text-muted-foreground">
             <span>Agents</span>
             <span className="tabular-nums">{usd(inQueues)} in queues</span>
           </div>
           {agents.length === 0 ? (
             <div className="flex flex-col items-center gap-3 rounded-[14px] border border-dashed border-[var(--bd-line)] px-6 py-10 text-center">
-              <span className="text-[15px] text-muted">No agents in this project yet.</span>
+              <span className="text-[15px] text-muted-foreground">No agents in this project yet.</span>
               <button className="btn btn-primary" onClick={onAddAgent}>
                 <UserPlus size={16} /> Add an agent
               </button>
@@ -407,7 +407,7 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
                               animate={{ opacity: 1, scale: 1 }}
                               exit={{ opacity: 0, scale: 0.6 }}
                               transition={{ duration: 0.15, delay: i * 0.025 }}
-                              className="flex h-[20px] min-w-[20px] items-center justify-center rounded-[6px] bg-[var(--bd-card)] text-[12px] font-medium text-text-2 shadow-[0_0_0_1px_var(--bd-line)]"
+                              className="flex h-[20px] min-w-[20px] items-center justify-center rounded-[6px] bg-[var(--bd-card)] text-[12px] font-medium text-foreground-2 shadow-[0_0_0_1px_var(--bd-line)]"
                             >
                               {i + 1}
                             </motion.span>
@@ -422,14 +422,14 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
                               </span>
                             </>
                           ) : queue.length ? (
-                            <span className="rounded-[7px] bg-[var(--bd-pill)] px-2 py-0.5 text-[13.5px] font-medium text-text-2 tabular-nums">Busy until {hhmm(busyUntil(queue, now))}</span>
+                            <span className="rounded-[7px] bg-[var(--bd-pill)] px-2 py-0.5 text-[13.5px] font-medium text-foreground-2 tabular-nums">Busy until {hhmm(busyUntil(queue, now))}</span>
                           ) : (
                             <span className="rounded-[7px] bg-[var(--bd-green-bg)] px-2 py-0.5 text-[13.5px] font-medium text-[var(--bd-green)]">Free</span>
                           )}
                         </span>
                       </div>
                       <div className="text-[14.5px]">
-                        <span className="text-muted">{modelLabel(a.model)}</span> <span className="text-faint">{usd(rateOf(a))}/min</span>
+                        <span className="text-muted-foreground">{modelLabel(a.model)}</span> <span className="text-tertiary">{usd(rateOf(a))}/min</span>
                       </div>
                       {queue.length > 0 && (
                         <motion.div layout className="mt-2 flex flex-wrap gap-1.5">
@@ -444,7 +444,7 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
                               className={`flex max-w-full items-center gap-1.5 rounded-[8px] px-2 py-1 text-[14.5px] select-none [-webkit-touch-callout:none] ${
                                 t.status === "running"
                                   ? "bg-[var(--bd-blue-bg)] font-medium text-[var(--bd-blue)]"
-                                  : `cursor-grab bg-[var(--bd-card)] text-text-2 shadow-[0_0_0_1px_var(--bd-line)] dark:bg-transparent dark:shadow-none dark:hover:bg-[var(--bd-card)]`
+                                  : `cursor-grab bg-[var(--bd-card)] text-foreground-2 shadow-[0_0_0_1px_var(--bd-line)] dark:bg-transparent dark:shadow-none dark:hover:bg-[var(--bd-card)]`
                               }`}
                             >
                               {t.status === "running" ? <Spinner /> : <Services task={t} size={14} />}
@@ -452,7 +452,7 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
                             </motion.button>
                           ))}
                           {queue.length > MAX_CHIPS && (
-                            <span className="flex items-center rounded-[8px] bg-[var(--bd-card)] px-2 py-1 text-[14px] text-muted shadow-[0_0_0_1px_var(--bd-line)]">+{queue.length - MAX_CHIPS}</span>
+                            <span className="flex items-center rounded-[8px] bg-[var(--bd-card)] px-2 py-1 text-[14px] text-muted-foreground shadow-[0_0_0_1px_var(--bd-line)]">+{queue.length - MAX_CHIPS}</span>
                           )}
                         </motion.div>
                       )}

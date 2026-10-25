@@ -1,12 +1,12 @@
-import { Blocks, Check, Cpu, Hash, Inbox, Plus, Search, Settings, Sparkles } from "lucide-react";
+import { Blocks, Check, Cpu, Hash, Inbox, Plus, Search, Settings, Sparkles } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { BOT_EMOJIS } from "@shipwith/core";
 import { api } from "../lib/api";
 import { actions, toast, useStore } from "../lib/store";
-import { materialize, morphSpring } from "../lib/liquid";
-import { Modal } from "./aria";
+import { materialize, morphSpring } from "../lib/motion";
+import { Modal } from "./controls";
 import { Avatar, Field } from "./ui";
 
 const TEMPLATES = [
@@ -49,7 +49,7 @@ export function NewBotDialog({ open, onClose, projectId = null }: { open: boolea
               <button
                 key={t.name}
                 onClick={() => setForm({ ...form, name: t.name, role: t.role, emoji: t.emoji })}
-                className={`squircle flex items-center gap-3 rounded-[18px] px-3 py-3 text-left text-[15px] transition-all duration-300 ${form.name === t.name ? "bg-surface-3 shadow-[0_0_0_2px_var(--text)]" : "bg-surface-2 shadow-[inset_0_0_0_1px_var(--line)] hover:bg-surface-3"}`}
+                className={`squircle flex items-center gap-3 rounded-[18px] px-3 py-3 text-left text-[15px] transition-all duration-300 ${form.name === t.name ? "bg-secondary shadow-[0_0_0_2px_var(--foreground)]" : "bg-muted shadow-[inset_0_0_0_1px_var(--border)] hover:bg-secondary"}`}
               >
                 <Avatar emoji={t.emoji} color={t.color} size={34} />
                 <span className="font-semibold tracking-[-0.015em]">{t.name}</span>
@@ -133,17 +133,17 @@ export function NewGroupDialog({ open, onClose }: { open: boolean; onClose: () =
             {bots.map((b) => {
               const on = picked.includes(b.id);
               return (
-                <button key={b.id} onClick={() => setPicked(on ? picked.filter((x) => x !== b.id) : picked.length < 6 ? [...picked, b.id] : picked)} className={`flex w-full items-center gap-3 rounded-[16px] px-3 py-2.5 text-left text-[15px] transition-colors ${on ? "bg-surface-3" : "hover:bg-surface-2"}`}>
+                <button key={b.id} onClick={() => setPicked(on ? picked.filter((x) => x !== b.id) : picked.length < 6 ? [...picked, b.id] : picked)} className={`flex w-full items-center gap-3 rounded-[16px] px-3 py-2.5 text-left text-[15px] transition-colors ${on ? "bg-secondary" : "hover:bg-muted"}`}>
                   <Avatar emoji={b.emoji} color={b.color} size={24} />
                   <span className="flex-1">{b.name}</span>
-                  <span className={`flex h-[22px] w-[22px] items-center justify-center rounded-full border-2 transition-colors ${on ? "border-[var(--text)] bg-accent text-on-accent" : "border-line-2"}`}>{on && <Check size={13} strokeWidth={3.2} />}</span>
+                  <span className={`flex h-[22px] w-[22px] items-center justify-center rounded-full border-2 transition-colors ${on ? "border-[var(--foreground)] bg-primary text-primary-foreground" : "border-strong"}`}>{on && <Check size={13} strokeWidth={3.2} />}</span>
                 </button>
               );
             })}
           </div>
-          {bots.length < 2 && <p className="mt-2 text-xs text-muted">Create at least two bots first.</p>}
+          {bots.length < 2 && <p className="mt-2 text-xs text-muted-foreground">Create at least two bots first.</p>}
         </div>
-        <p className="text-xs text-muted">Your messages wake every member. Bots wake each other only when they @mention one another.</p>
+        <p className="text-xs text-muted-foreground">Your messages wake every member. Bots wake each other only when they @mention one another.</p>
         <div className="flex justify-end gap-2">
           <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
           <button className="btn btn-primary" disabled={!name.trim() || picked.length < 2} onClick={create}>Create group</button>
@@ -203,10 +203,10 @@ export function CommandPalette({ open, onClose, onNewBot }: { open: boolean; onC
             aria-label="Search"
           >
             <div className="glass glass-strong lens flex items-center gap-3 rounded-full px-5">
-              <Search size={22} strokeWidth={2.2} className="relative text-muted" />
+              <Search size={22} strokeWidth={2.2} className="relative text-muted-foreground" />
               <input
                 autoFocus
-                className="relative h-[60px] flex-1 bg-transparent text-[22px] font-normal tracking-[-0.02em] outline-none placeholder:text-faint focus-visible:outline-none"
+                className="relative h-[60px] flex-1 bg-transparent text-[22px] font-normal tracking-[-0.02em] outline-none placeholder:text-tertiary focus-visible:outline-none"
                 placeholder="shipwith Search"
                 value={q}
                 onChange={(e) => {
@@ -223,14 +223,14 @@ export function CommandPalette({ open, onClose, onNewBot }: { open: boolean; onC
             </div>
             <motion.div initial={{ opacity: 0, y: -12, scaleY: 0.92 }} animate={{ opacity: 1, y: 0, scaleY: 1 }} transition={{ ...morphSpring, delay: 0.04 }} className="glass glass-strong mt-2.5 max-h-[50vh] origin-top overflow-y-auto rounded-[var(--radius-2xl)] p-2">
               {items.map((it, k) => (
-                <button key={it.id} onMouseEnter={() => setI(k)} onClick={() => run(k)} className={`relative isolate flex w-full items-center gap-3 rounded-[16px] px-3 py-2.5 text-left text-[15px] transition-colors duration-150 ${k === i ? "text-on-accent" : ""}`}>
-                  {k === i && <motion.span layoutId="palette-selection" transition={morphSpring} className="absolute inset-0 -z-[1] rounded-[16px] bg-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.4)]" />}
-                  <span className={`flex w-7 justify-center ${k === i ? "" : "text-muted"}`}>{it.icon}</span>
+                <button key={it.id} onMouseEnter={() => setI(k)} onClick={() => run(k)} className={`relative isolate flex w-full items-center gap-3 rounded-[16px] px-3 py-2.5 text-left text-[15px] transition-colors duration-150 ${k === i ? "text-primary-foreground" : ""}`}>
+                  {k === i && <motion.span layoutId="palette-selection" transition={morphSpring} className="absolute inset-0 -z-[1] rounded-[16px] bg-primary shadow-[inset_0_1px_0_rgb(255_255_255/0.4)]" />}
+                  <span className={`flex w-7 justify-center ${k === i ? "" : "text-muted-foreground"}`}>{it.icon}</span>
                   <span className="flex-1 font-medium tracking-[-0.015em]">{it.label}</span>
-                  <span className={`text-[13px] ${k === i ? "opacity-60" : "text-muted"}`}>{it.sub}</span>
+                  <span className={`text-[13px] ${k === i ? "opacity-60" : "text-muted-foreground"}`}>{it.sub}</span>
                 </button>
               ))}
-              {items.length === 0 && <div className="relative px-3 py-8 text-center text-[15px] text-muted">No results</div>}
+              {items.length === 0 && <div className="relative px-3 py-8 text-center text-[15px] text-muted-foreground">No results</div>}
             </motion.div>
           </motion.div>
         </motion.div>
