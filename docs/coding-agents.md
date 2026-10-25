@@ -130,7 +130,12 @@ Then:
 ### 3. Computer image
 
 `apps/server/computer/Dockerfile` installs `@anthropic-ai/claude-code`. The next `scripts/deploy.sh`
-rebuilds the image (with Podman).
+rebuilds the image (with Podman). Things to know:
+
+- **Bump `IMAGE_REV` in `src/do/computer.ts` whenever the Dockerfile changes.** A container snapshot restores the whole disk of the image it was taken on, so without the bump an account's Computer keeps waking on the old image. With it, the next wake starts clean and restores `/workspace` from R2.
+- **Cloudflare rolls a new image out gradually.** A running instance can stay on the old image for a while after the deploy.
+- **Don't run `claude` in a `RUN` step.** It's an x86-64 Bun binary, and on an arm64 build machine it runs under emulation and aborts. It runs natively on Cloudflare.
+- **Diagnosing:** `GET /api/computer/claude` returns `detail` when the binary isn't usable there (PATH, the binary's own output, and the architecture).
 
 ### 4. Migration
 
