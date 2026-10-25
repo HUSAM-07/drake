@@ -27,6 +27,8 @@ export type ThinkingLoaderProps = {
   size?: "sm" | "md";
   /** "pill" = bordered capsule, "plain" = just the spinner and the label, e.g. inside a chat bubble */
   variant?: "pill" | "plain";
+  /** shipwith: false hides the spinner/check, leaving the shimmering label. */
+  icon?: boolean;
   className?: string;
 };
 
@@ -42,6 +44,7 @@ export function ThinkingLoader({
   doneLabel = (s) => `Thought for ${s}s`,
   size = "md",
   variant = "pill",
+  icon = true,
   className,
 }: ThinkingLoaderProps) {
   const [step, setStep] = useState(0);
@@ -109,6 +112,7 @@ export function ThinkingLoader({
         {css}
       </style>
 
+      {icon && (
       <span className="ui-tl__icon" aria-hidden="true">
         <svg className="ui-tl__spinner" viewBox="0 0 16 16">
           {RAYS.map((i) => (
@@ -127,6 +131,7 @@ export function ThinkingLoader({
           <path d="M3.5 8.4 6.6 11.3 12.5 4.9" pathLength={1} />
         </svg>
       </span>
+      )}
 
       <span ref={box} className="ui-tl__text">
         {leaving && (
@@ -164,7 +169,7 @@ const css = /* css */ `
   --ui-tl-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --ui-tl-h: 34px;
   --ui-tl-font: 14px;
-  --ui-tl-icon: var(--muted-foreground);
+  --ui-tl-icon: 15px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -186,7 +191,7 @@ const css = /* css */ `
 .ui-tl[data-size="sm"] {
   --ui-tl-h: 28px;
   --ui-tl-font: 13px;
-  --ui-tl-icon: var(--muted-foreground);
+  --ui-tl-icon: 13px;
   gap: 7px;
   padding: 0 12px 0 10px;
 }

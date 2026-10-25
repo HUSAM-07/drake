@@ -139,8 +139,9 @@ way, and the build won't pass until it is:
 1. **Colours become tokens.** Hex values and palette classes become semantic utilities.
    Components with their own variable layer (AffectUI's `--ui-edc-*`, `--ui-tl-*`) get each
    variable pointed at a semantic token, and their dark-mode block deleted, because our tokens
-   already switch with the theme. The mapping: card → `card`, ink/strong → `foreground`,
-   text/muted/icon → `muted-foreground`, faint → `text-tertiary`, line → `border`, fill →
+   already switch with the theme. Map only the colour variables: check how each one is used
+   first (AffectUI's `--ui-tl-icon` is a size, not a colour). The mapping: card → `card`, ink/strong → `foreground`,
+   text/muted/icon colour → `muted-foreground`, faint → `text-tertiary`, line → `border`, fill →
    `muted`, solid → `primary`, accent → `brand`, ok/warn/err → `success`/`warning`/`destructive`,
    shadows → `shadow-card`/`shadow-flyout`.
 2. **Icons become Phosphor** from `components/icons.tsx`.
