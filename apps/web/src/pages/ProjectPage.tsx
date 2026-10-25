@@ -6,7 +6,8 @@ import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { modelLabel, type BotSummary, type Project, type Task } from "@shipwith/core";
 import { ModelMark, ServiceIcon } from "../components/Brand";
 import { DelegateBoard, hhmm, rateOf, usd } from "../components/DelegateBoard";
-import { Field, Modal, Segmented, timeAgo } from "../components/ui";
+import { Modal } from "../components/aria";
+import { Field, Segmented, timeAgo } from "../components/ui";
 import { api } from "../lib/api";
 import { actions, board, toast, useStore } from "../lib/store";
 import { Page } from "./AppPages";
@@ -33,7 +34,7 @@ export function ProjectPage({ onNewAgent }: { onNewAgent: (projectId: string) =>
         <div className="mx-auto flex max-w-[1040px] flex-wrap items-end gap-3">
           <span className="squircle mb-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-[13px] bg-surface-3 text-[24px] shadow-[inset_0_1px_0_rgb(255_255_255/0.14),0_0_0_1px_var(--line)]">{project.emoji}</span>
           <div className="min-w-[180px] flex-1">
-            <h1 className="truncate text-[34px] leading-[41px] font-semibold tracking-[-0.045em]">{project.name}</h1>
+            <h1 className="truncate text-[28px] leading-[34px] font-semibold tracking-[-0.045em] sm:text-[34px] sm:leading-[41px]">{project.name}</h1>
             <div className="truncate text-[15px] text-muted">{project.description || `/${project.slug}`}</div>
           </div>
           <Segmented value={tab} options={TABS} onChange={setTab} className="w-full sm:w-[260px]" />

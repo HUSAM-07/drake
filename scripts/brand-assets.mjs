@@ -145,8 +145,9 @@ write("shipwith-icon-light.svg", svg(iconLayout(512), BLACK, WHITE));
   fs.writeFileSync(path.join(out, "../favicon.svg"), favicon);
   console.log("../favicon.svg");
 }
-// Raster. 120×120 is the size Google's OAuth consent screen asks for.
-for (const size of [120, 512, 1024]) write(`shipwith-icon-${size}.png`, raster(iconLayout(size), WHITE, BLACK, size > 512 ? 4 : 6));
+// Raster. 120×120 is the size Google's OAuth consent screen asks for; 180 is the iOS home screen
+// icon; 192 and 512 are the PWA manifest's icons (the mark sits inside the maskable safe zone).
+for (const size of [120, 180, 192, 512, 1024]) write(`shipwith-icon-${size}.png`, raster(iconLayout(size), WHITE, BLACK, size > 512 ? 4 : 6));
 write("shipwith-icon-light-512.png", raster(iconLayout(512), BLACK, WHITE));
 write("shipwith-mark-white-1024.png", raster(markLayout(1024), WHITE, null, 4));
 write("shipwith-mark-black-1024.png", raster(markLayout(1024), BLACK, null, 4));

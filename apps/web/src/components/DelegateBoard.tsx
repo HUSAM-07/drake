@@ -84,7 +84,7 @@ function CardBody({ task }: { task: Task }) {
   );
 }
 
-const cardClass = "flex w-full items-start gap-2 rounded-[12px] bg-[var(--bd-card)] px-3 py-2.5 text-left shadow-[0_0_0_1px_var(--bd-line),0_1px_2px_rgb(0_0_0/0.05)]";
+const cardClass = "flex w-full items-start gap-2 rounded-[12px] select-none [-webkit-touch-callout:none] bg-[var(--bd-card)] px-3 py-2.5 text-left shadow-[0_0_0_1px_var(--bd-line),0_1px_2px_rgb(0_0_0/0.05)]";
 
 function Switch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -107,7 +107,10 @@ function Switch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void 
 // ---------------------------------------------------------------- board
 
 type Drag = { task: Task; ox: number; oy: number; w: number; chip: boolean };
-type Pending = { task: Task; sx: number; sy: number; el: HTMLElement; chip: boolean };
+type Pending = { task: Task; sx: number; sy: number; el: HTMLElement; chip: boolean; timer?: number };
+
+/** Touch picks a card up on a long press, so a plain swipe still scrolls the page. */
+const LONG_PRESS_MS = 280;
 
 export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId: string; onOpenTask: (t: Task) => void; onAddAgent: () => void }) {
   const data = useStore((s) => s.boards[projectId]);
@@ -154,7 +157,20 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
     return null;
   };
 
+  /** The card under the pointer becomes the drag ghost, held where it was grabbed. */
+  const lift = (p: Pending) => {
+    const r = p.el.getBoundingClientRect();
+    const d: Drag = { task: p.task, ox: p.sx - r.left, oy: p.sy - r.top, w: Math.max(r.width, 260), chip: p.chip };
+    dragRef.current = d;
+    document.body.style.cursor = "grabbing";
+    document.body.style.userSelect = "none";
+    mx.set(p.sx - d.ox);
+    my.set(p.sy - d.oy);
+    setDrag(d);
+  };
+
   const endDrag = () => {
+    clearTimeout(pending.current?.timer);
     pending.current = null;
     dragRef.current = null;
     document.body.style.cursor = "";
@@ -168,15 +184,13 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
       const p = pending.current;
       if (!p) return;
       if (!dragRef.current) {
-        if (Math.hypot(e.clientX - p.sx, e.clientY - p.sy) < 5) return;
-        const r = p.el.getBoundingClientRect();
-        const d: Drag = { task: p.task, ox: p.sx - r.left, oy: p.sy - r.top, w: Math.max(r.width, 260), chip: p.chip };
-        dragRef.current = d;
-        document.body.style.cursor = "grabbing";
-        document.body.style.userSelect = "none";
-        setDrag(d);
+        const moved = Math.hypot(e.clientX - p.sx, e.clientY - p.sy);
+        // A touch that moves before the long press fires is a scroll, not a drag.
+        if (p.timer !== undefined) return moved > 8 ? endDrag() : undefined;
+        if (moved < 5) return;
+        lift(p);
       }
-      const d = dragRef.current;
+      const d = dragRef.current!;
       mx.set(e.clientX - d.ox);
       my.set(e.clientY - d.oy);
       setOver(hitTest(e.clientX, e.clientY));
@@ -186,6 +200,7 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
       const d = dragRef.current;
       if (!p) return;
       if (!d) {
+        clearTimeout(p.timer);
         pending.current = null;
         latest.current.onOpenTask(p.task); // a click, not a drag
         return;
@@ -208,11 +223,15 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
       latest.current.drop(task, agent.id);
       if (d) endDrag();
     };
+    // Once a card is lifted by touch, finger movement drags it instead of scrolling the page.
+    const holdScroll = (e: TouchEvent) => dragRef.current && e.preventDefault();
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", endDrag);
     window.addEventListener("keydown", key);
+    window.addEventListener("touchmove", holdScroll, { passive: false });
     return () => {
+      window.removeEventListener("touchmove", holdScroll);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", endDrag);
@@ -224,7 +243,15 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
 
   const grab = (task: Task, chip: boolean) => (e: ReactPointerEvent<HTMLElement>) => {
     if (e.button !== 0 || task.id.startsWith("tmp_")) return;
-    pending.current = { task, sx: e.clientX, sy: e.clientY, el: e.currentTarget, chip };
+    const p: Pending = { task, sx: e.clientX, sy: e.clientY, el: e.currentTarget, chip };
+    if (e.pointerType === "touch") {
+      p.timer = window.setTimeout(() => {
+        p.timer = undefined;
+        navigator.vibrate?.(8);
+        lift(p);
+      }, LONG_PRESS_MS);
+    }
+    pending.current = p;
   };
   const onCardKey = (task: Task) => (e: ReactKeyboardEvent) => {
     if (e.key === "Enter" || e.key === " ") {
@@ -249,7 +276,7 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
   const badges = hint || !!drag;
 
   return (
-    <section className="overflow-hidden rounded-[18px] bg-[var(--bd-panel)] shadow-[0_0_0_1px_var(--bd-line),0_12px_32px_-20px_rgb(0_0_0/0.25)]">
+    <section className="@container overflow-hidden rounded-[18px] bg-[var(--bd-panel)] shadow-[0_0_0_1px_var(--bd-line),0_12px_32px_-20px_rgb(0_0_0/0.25)]">
       <header className="flex items-center gap-2.5 border-b border-[var(--bd-line)] px-5 py-4">
         <Sparkle size={15} id="delegate-spark" />
         <h2 className="text-[16px] font-semibold tracking-[-0.015em]">Delegate</h2>
@@ -271,7 +298,8 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
         <Switch on={auto} onChange={(v) => board.updateProject(projectId, { autoAssign: v })} />
       </header>
 
-      <div className="grid gap-5 p-4 md:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
+      {/* Side by side once the board itself is wide enough, whatever the viewport. */}
+      <div className="grid gap-5 p-4 @2xl:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
         {/* Unassigned */}
         <div
           data-drop="unassigned"
@@ -413,7 +441,7 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
                               transition={spring}
                               onPointerDown={t.status === "queued" ? grab(t, true) : undefined}
                               onClick={t.status === "running" ? () => onOpenTask(t) : undefined}
-                              className={`flex max-w-full items-center gap-1.5 rounded-[8px] px-2 py-1 text-[14.5px] ${
+                              className={`flex max-w-full items-center gap-1.5 rounded-[8px] px-2 py-1 text-[14.5px] select-none [-webkit-touch-callout:none] ${
                                 t.status === "running"
                                   ? "bg-[var(--bd-blue-bg)] font-medium text-[var(--bd-blue)]"
                                   : `cursor-grab bg-[var(--bd-card)] text-text-2 shadow-[0_0_0_1px_var(--bd-line)] dark:bg-transparent dark:shadow-none dark:hover:bg-[var(--bd-card)]`

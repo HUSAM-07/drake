@@ -1,43 +1,12 @@
-import { marked } from "marked";
 import { Check, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useId, useMemo, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
-import { Button as AriaButton, Dialog, Modal as AriaModal, ModalOverlay, Switch as AriaSwitch } from "react-aria-components";
 import type { BotStatus } from "@shipwith/core";
 import { installSpecular, morphSpring, useElastic } from "../lib/liquid";
 import { FrostCloud } from "./illustrations/frost-cloud";
 import { GlowCloud } from "./illustrations/glow-cloud";
 import { useStore } from "../lib/store";
-
-// ---------------------------------------------------------------- markdown (sanitised)
-
-const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-
-marked.use({
-  gfm: true,
-  breaks: true,
-  renderer: {
-    // Bot output is untrusted: never pass raw HTML through.
-    html({ text }) {
-      return escapeHtml(text);
-    },
-    link({ href, title, tokens }) {
-      const safe = /^(https?:|mailto:|\/|#)/i.test(href) ? href : "#";
-      const label = this.parser.parseInline(tokens);
-      return `<a href="${escapeHtml(safe)}" target="_blank" rel="noopener noreferrer"${title ? ` title="${escapeHtml(title)}"` : ""}>${label}</a>`;
-    },
-    image({ href, text }) {
-      const safe = /^https?:/i.test(href) ? href : "";
-      return safe ? `<a href="${escapeHtml(safe)}" target="_blank" rel="noopener noreferrer">🖼 ${escapeHtml(text || "image")}</a>` : escapeHtml(text);
-    },
-  },
-});
-
-export function Markdown({ text, className = "" }: { text: string; className?: string }) {
-  const html = useMemo(() => marked.parse(text, { async: false }) as string, [text]);
-  return <div className={`prose-shipwith ${className}`} dangerouslySetInnerHTML={{ __html: html }} />;
-}
 
 // ---------------------------------------------------------------- avatar & status
 
@@ -113,38 +82,6 @@ export function Thinking({ label }: { label?: string }) {
   );
 }
 
-// ---------------------------------------------------------------- sheet (React Aria modal, glass that materializes)
-
-export function Modal({ open, onClose, title, children, width = 520 }: { open: boolean; onClose: () => void; title: string; children: ReactNode; width?: number }) {
-  return (
-    <ModalOverlay
-      isOpen={open}
-      onOpenChange={(o) => !o && onClose()}
-      isDismissable
-      className={({ isEntering, isExiting }) =>
-        `fixed inset-0 z-50 flex items-start justify-center bg-black/45 p-4 pt-[9vh] transition-opacity duration-300 ${isEntering ? "opacity-0" : ""} ${isExiting ? "opacity-0" : ""}`
-      }
-    >
-      <AriaModal
-        className={({ isEntering, isExiting }) =>
-          `glass glass-strong w-full overflow-hidden rounded-[var(--radius-2xl)] transition-[transform,opacity,filter] duration-500 ease-[var(--ease-bounce)] ${isEntering || isExiting ? "translate-y-2 scale-[0.9] opacity-0 blur-md" : ""}`
-        }
-        style={{ maxWidth: width }}
-      >
-        <Dialog aria-label={title} className="outline-none">
-          <div className="relative flex items-center justify-between px-6 pt-5 pb-2">
-            <h2 className="text-[20px] font-semibold tracking-tight">{title}</h2>
-            <AriaButton className="btn btn-outline btn-icon h-8 w-8" onPress={onClose} aria-label="Close">
-              <X size={16} strokeWidth={2.4} />
-            </AriaButton>
-          </div>
-          <div className="relative max-h-[72vh] overflow-y-auto px-6 pt-2 pb-6">{children}</div>
-        </Dialog>
-      </AriaModal>
-    </ModalOverlay>
-  );
-}
-
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
     <label className="block space-y-1.5">
@@ -152,18 +89,6 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
       {children}
       {hint && <span className="block pl-1 text-[12.5px] text-muted">{hint}</span>}
     </label>
-  );
-}
-
-/** iOS switch (React Aria), monochrome: the track fills with the accent, the knob inverts. */
-export function Toggle({ checked, onChange, label, ariaLabel }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode; ariaLabel?: string }) {
-  return (
-    <AriaSwitch isSelected={checked} onChange={onChange} className="group inline-flex cursor-pointer items-center gap-3 text-[15px]" aria-label={ariaLabel}>
-      <span className="relative h-[31px] w-[51px] shrink-0 rounded-full bg-surface-3 shadow-[inset_0_0_0_1px_var(--line)] transition-colors duration-300 group-data-[selected]:bg-accent">
-        <span className="absolute top-[2px] left-[2px] h-[27px] w-[27px] rounded-full bg-white shadow-[0_3px_8px_rgb(0_0_0/0.25),0_3px_1px_rgb(0_0_0/0.06)] transition-[transform,width,background] duration-[450ms] ease-[var(--ease-bounce)] group-data-[pressed]:w-[33px] group-data-[selected]:translate-x-[20px] group-data-[selected]:bg-[var(--bg)] group-data-[selected]:group-data-[pressed]:translate-x-[14px]" />
-      </span>
-      {label && <span>{label}</span>}
-    </AriaSwitch>
   );
 }
 

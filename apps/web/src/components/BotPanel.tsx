@@ -4,7 +4,8 @@ import { Link, useNavigate } from "react-router-dom";
 import { describeCron, isValidCron, type BotSummary, type MemoryItem, type Routine, type RunRecord } from "@shipwith/core";
 import { api } from "../lib/api";
 import { actions, toast, useStore } from "../lib/store";
-import { Avatar, Field, Segmented, timeAgo, Toggle } from "./ui";
+import { Toggle } from "./aria";
+import { Avatar, Field, Segmented, timeAgo } from "./ui";
 
 const TABS = ["About", "Memory", "Routines", "Runs"] as const;
 type Tab = (typeof TABS)[number];
@@ -163,7 +164,7 @@ function Memory({ bot }: { bot: BotSummary }) {
             {grouped[s].map((m) => (
               <div key={m.id} className="group flex items-start gap-2 squircle rounded-[18px] bg-surface shadow-[0_0_0_0.5px_var(--line)] px-3 py-2.5 text-[13px]">
                 <span className="flex-1">{m.content}</span>
-                <button className="opacity-0 transition-opacity group-hover:opacity-100" onClick={async () => { await api.deleteMemory(bot.id, m.id); load(); }} aria-label="Forget">
+                <button className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" onClick={async () => { await api.deleteMemory(bot.id, m.id); load(); }} aria-label="Forget">
                   <Trash2 size={13} className="text-muted hover:text-err" />
                 </button>
               </div>

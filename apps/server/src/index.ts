@@ -7,6 +7,17 @@ export { AccountHub } from "./do/hub";
 export { Computer } from "./do/computer";
 export { AgentRunWorkflow } from "./engine/workflows";
 
+/**
+ * Build output under /assets/ is content-hashed, so browsers may keep it for a year without
+ * asking again. Everything else (the page, sw.js, the manifest) keeps the default revalidation.
+ */
+function withCacheHeaders(path: string, res: Response): Response {
+  if (!path.startsWith("/assets/") || !res.ok) return res;
+  const out = new Response(res.body, res);
+  out.headers.set("cache-control", "public, max-age=31536000, immutable");
+  return out;
+}
+
 /** Hostnames from before the rename to shipwith. */
 const LEGACY_HOSTS = new Set(["drake.ihusam.tech", "drake.morrow-invitations.workers.dev"]);
 
@@ -21,7 +32,7 @@ export default {
     if (LEGACY_HOSTS.has(url.hostname) && url.hostname !== home.hostname) {
       return Response.redirect(`${home.origin}${url.pathname}${url.search}`, 301);
     }
-    if (env.ASSETS) return env.ASSETS.fetch(request);
+    if (env.ASSETS) return withCacheHeaders(url.pathname, await env.ASSETS.fetch(request));
     return new Response("shipwith API server. Build the web app (pnpm --filter @shipwith/web build) to serve the UI.", { status: 200 });
   },
 } satisfies ExportedHandler<Env>;

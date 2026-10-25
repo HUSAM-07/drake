@@ -257,146 +257,149 @@ export function TraceWaterfall({ title, status, spans, now, className = "" }: { 
         </span>
       </div>
 
-      <div className="mx-2 mb-2 overflow-x-auto rounded-[14px] tw-panel">
-        <div className="min-w-[720px]" ref={wrap}>
-          {/* Metrics */}
-          <div className="grid grid-cols-6 border-b border-[var(--tw-line)] py-3">
-            {(
-              [
-                ["Duration", fmtDur(elapsed)],
-                ["Cost", fmtCost(totals.cost)],
-                ["Tokens", fmtTokens(totals.tokens)],
-                ["LLM calls", String(totals.llm)],
-                ["Tool calls", String(totals.tools)],
-                ["Errors", String(totals.errors)],
-              ] as const
-            ).map(([label, value], i) => (
-              <div key={label} className={`px-4 ${i ? "border-l border-[var(--tw-line)]" : ""}`}>
-                <div className="text-[11.5px] text-[var(--tw-muted)]">{label}</div>
-                <Roll text={value} className={`mt-0.5 text-[15px] font-semibold ${label === "Errors" && totals.errors ? "text-[var(--tw-err-b)]" : "text-[var(--tw-text)]"}`} />
+      <div className="mx-2 mb-2 overflow-hidden rounded-[14px] tw-panel">
+        {/* Metrics: two rows of three on phones, one row of six from sm up */}
+        <div className="grid grid-cols-3 gap-y-3 border-b border-[var(--tw-line)] py-3 sm:grid-cols-6">
+          {(
+            [
+              ["Duration", fmtDur(elapsed)],
+              ["Cost", fmtCost(totals.cost)],
+              ["Tokens", fmtTokens(totals.tokens)],
+              ["LLM calls", String(totals.llm)],
+              ["Tool calls", String(totals.tools)],
+              ["Errors", String(totals.errors)],
+            ] as const
+          ).map(([label, value], i) => (
+            <div key={label} className={`border-[var(--tw-line)] px-3 sm:px-4 ${i % 3 ? "border-l" : ""} ${i === 3 ? "sm:border-l" : ""}`}>
+              <div className="text-[11.5px] text-[var(--tw-muted)]">{label}</div>
+              <Roll text={value} className={`mt-0.5 text-[15px] font-semibold ${label === "Errors" && totals.errors ? "text-[var(--tw-err-b)]" : "text-[var(--tw-text)]"}`} />
+            </div>
+          ))}
+        </div>
+
+        {/* The waterfall scrolls sideways on narrow screens rather than squashing the timeline. */}
+        <div className="overflow-x-auto">
+          <div className="min-w-[600px] sm:min-w-[720px]" ref={wrap}>
+            {/* Table. --tw-name is the span column's minimum width. */}
+            <div className="relative grid grid-cols-[minmax(var(--tw-name),34%)_1fr] pb-1.5 [--tw-name:180px] sm:[--tw-name:240px]">
+              {/* Axis */}
+              <div className="flex h-[30px] items-center border-b border-r border-[var(--tw-line)] px-4 text-[11.5px] text-[var(--tw-muted)]">Span</div>
+              <div className="relative h-[30px] border-b border-[var(--tw-line)]">
+                {ticks.map((t) => (
+                  <span key={t} className="absolute top-1/2 -translate-y-1/2 pl-1.5 text-[11px] text-[var(--tw-muted)] tabular-nums transition-[left] duration-500" style={{ left: `${pct(t0 + t * 1000)}%` }}>
+                    {fmtTick(t)}
+                  </span>
+                ))}
               </div>
-            ))}
-          </div>
 
-          {/* Table */}
-          <div className="relative grid grid-cols-[minmax(240px,34%)_1fr] pb-1.5">
-            {/* Axis */}
-            <div className="flex h-[30px] items-center border-b border-r border-[var(--tw-line)] px-4 text-[11.5px] text-[var(--tw-muted)]">Span</div>
-            <div className="relative h-[30px] border-b border-[var(--tw-line)]">
-              {ticks.map((t) => (
-                <span key={t} className="absolute top-1/2 -translate-y-1/2 pl-1.5 text-[11px] text-[var(--tw-muted)] tabular-nums transition-[left] duration-500" style={{ left: `${pct(t0 + t * 1000)}%` }}>
-                  {fmtTick(t)}
-                </span>
-              ))}
+              {/* Grid lines and the live "now" line, behind the bars */}
+              <div className="pointer-events-none absolute top-0 right-0 bottom-0 left-[max(var(--tw-name),34%)]">
+                {ticks.map((t) => (
+                  <span key={t} className="absolute top-[30px] bottom-0 w-px bg-[var(--tw-grid)] transition-[left] duration-500" style={{ left: `${pct(t0 + t * 1000)}%` }} />
+                ))}
+                {live && (
+                  <span className="absolute top-[22px] bottom-0 w-px bg-[var(--tw-blue)]" style={{ left: `${pct(now)}%` }}>
+                    <span className="absolute -top-[3px] -left-[3px] h-[7px] w-[7px] rounded-full bg-[var(--tw-blue)]" />
+                  </span>
+                )}
+              </div>
+
+              {/* Rows */}
+              {rows.map((n) => {
+                const s = n.span;
+                const open = n.children.length > 0 && !collapsed.has(s.id);
+                const isCollapsed = n.children.length > 0 && collapsed.has(s.id);
+                const running = s.endedAt === null && live;
+                const failed = s.status === "failed";
+                const hot = hover === s.id || selected === s.id;
+                const dur = n.end - n.start;
+                const label = `${fmtDur(dur)}${n.cost > 0 ? ` · ${fmtCost(n.cost)}` : ""}`;
+                const rowEvents = {
+                  onMouseEnter: () => setHover(s.id),
+                  onMouseLeave: () => setHover((h) => (h === s.id ? null : h)),
+                  onClick: () => setSelected((x) => (x === s.id ? null : s.id)),
+                };
+                return (
+                  <Fragment key={s.id}>
+                    {/* Left: tree */}
+                    <div {...rowEvents} className={`tw-in relative flex cursor-pointer items-center gap-2 border-r border-[var(--tw-line)] pr-3 ${hot ? "bg-[var(--tw-hover)]" : ""}`} style={{ height: ROW, paddingLeft: 12 + n.depth * INDENT }}>
+                      {Array.from({ length: n.depth }, (_, d) => (
+                        <span key={d} className="absolute top-0 bottom-0 w-px bg-[var(--tw-guide)]" style={{ left: 12 + d * INDENT + 6 }} />
+                      ))}
+                      {n.children.length ? (
+                        <button
+                          className="grid h-4 w-4 shrink-0 place-items-center rounded text-[var(--tw-faint)] hover:text-[var(--tw-text)]"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggle(s.id);
+                          }}
+                          aria-label={open ? "Collapse" : "Expand"}
+                        >
+                          <ChevronRight size={13} className={`transition-transform duration-200 ${open ? "rotate-90" : ""}`} />
+                        </button>
+                      ) : (
+                        <span className="w-4 shrink-0" />
+                      )}
+                      <span className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-[6px] tw-tile">
+                        <SpanIcon span={s} />
+                      </span>
+                      <span className="min-w-0 truncate text-[13px]">
+                        <span className="font-medium text-[var(--tw-text)]">{s.name}</span>
+                        {s.detail && <span className="ml-1.5 text-[var(--tw-muted)]">{s.detail}</span>}
+                      </span>
+                      {running && <Spinner />}
+                      {failed && <TriangleAlert size={12} className="shrink-0 text-[var(--tw-err-b)]" />}
+                      {isCollapsed && <span className="ml-auto shrink-0 rounded-[5px] bg-[var(--tw-chip)] px-1.5 py-px text-[11px] text-[var(--tw-muted)] tabular-nums">+{n.descendants}</span>}
+                    </div>
+
+                    {/* Right: bar */}
+                    <div {...rowEvents} className={`tw-in relative cursor-pointer ${hot ? "bg-[var(--tw-hover)]" : ""}`} style={{ height: ROW }}>
+                      {isCollapsed ? (
+                        <div className="absolute top-1/2 h-[5px] -translate-y-1/2" style={{ left: `${pct(n.start)}%`, width: `${Math.max(0.3, pct(n.end) - pct(n.start))}%` }}>
+                          {n.leaves.map((l) => (
+                            <span
+                              key={l.span.id}
+                              className="absolute top-0 h-full rounded-full transition-[left,width] duration-300"
+                              style={{
+                                left: `${((l.start - n.start) / Math.max(1, n.end - n.start)) * 100}%`,
+                                width: `max(3px, ${((l.end - l.start) / Math.max(1, n.end - n.start)) * 100}%)`,
+                                background: l.span.status === "failed" ? "var(--tw-seg-err)" : l.span.kind === "llm" ? "var(--tw-seg-llm)" : "var(--tw-seg-tool)",
+                              }}
+                            />
+                          ))}
+                        </div>
+                      ) : (
+                        <span
+                          className={`absolute top-1/2 h-[14px] -translate-y-1/2 rounded-[5px] border transition-[left,width] duration-300 ease-linear ${failed ? "tw-bar-err" : s.kind === "llm" ? "tw-bar-llm" : s.kind === "tool" ? "tw-bar-tool" : "tw-bar-agent"} ${running ? "tw-running" : ""} ${hot ? "tw-hot" : ""}`}
+                          style={{ left: `${pct(n.start)}%`, width: `max(4px, ${pct(n.end) - pct(n.start)}%)` }}
+                        />
+                      )}
+                      <span className="absolute top-1/2 flex -translate-y-1/2 items-center gap-2 pl-2 text-[12px] whitespace-nowrap text-[var(--tw-muted)] tabular-nums transition-[left] duration-300 ease-linear" style={{ left: `${pct(n.end)}%` }}>
+                        {label}
+                        {slowest?.span.id === s.id && <span className="rounded-[6px] bg-[var(--tw-warn-bg)] px-1.5 py-px text-[11px] font-medium text-[var(--tw-warn)]">Slowest</span>}
+                      </span>
+                    </div>
+                  </Fragment>
+                );
+              })}
+
+              {/* Detail card, under the selected row */}
+              <AnimatePresence>
+                {sel && (
+                  <Detail
+                    key={sel.span.id}
+                    node={sel}
+                    t0={t0}
+                    top={30 + (selIndex + 1) * ROW + 6}
+                    leftPct={pct(sel.start)}
+                    onClose={() => setSelected(null)}
+                  />
+                )}
+              </AnimatePresence>
             </div>
-
-            {/* Grid lines and the live "now" line, behind the bars */}
-            <div className="pointer-events-none absolute top-0 right-0 bottom-0 left-[max(240px,34%)]">
-              {ticks.map((t) => (
-                <span key={t} className="absolute top-[30px] bottom-0 w-px bg-[var(--tw-grid)] transition-[left] duration-500" style={{ left: `${pct(t0 + t * 1000)}%` }} />
-              ))}
-              {live && (
-                <span className="absolute top-[22px] bottom-0 w-px bg-[var(--tw-blue)]" style={{ left: `${pct(now)}%` }}>
-                  <span className="absolute -top-[3px] -left-[3px] h-[7px] w-[7px] rounded-full bg-[var(--tw-blue)]" />
-                </span>
-              )}
-            </div>
-
-            {/* Rows */}
-            {rows.map((n) => {
-              const s = n.span;
-              const open = n.children.length > 0 && !collapsed.has(s.id);
-              const isCollapsed = n.children.length > 0 && collapsed.has(s.id);
-              const running = s.endedAt === null && live;
-              const failed = s.status === "failed";
-              const hot = hover === s.id || selected === s.id;
-              const dur = n.end - n.start;
-              const label = `${fmtDur(dur)}${n.cost > 0 ? ` · ${fmtCost(n.cost)}` : ""}`;
-              const rowEvents = {
-                onMouseEnter: () => setHover(s.id),
-                onMouseLeave: () => setHover((h) => (h === s.id ? null : h)),
-                onClick: () => setSelected((x) => (x === s.id ? null : s.id)),
-              };
-              return (
-                <Fragment key={s.id}>
-                  {/* Left: tree */}
-                  <div {...rowEvents} className={`tw-in relative flex cursor-pointer items-center gap-2 border-r border-[var(--tw-line)] pr-3 ${hot ? "bg-[var(--tw-hover)]" : ""}`} style={{ height: ROW, paddingLeft: 12 + n.depth * INDENT }}>
-                    {Array.from({ length: n.depth }, (_, d) => (
-                      <span key={d} className="absolute top-0 bottom-0 w-px bg-[var(--tw-guide)]" style={{ left: 12 + d * INDENT + 6 }} />
-                    ))}
-                    {n.children.length ? (
-                      <button
-                        className="grid h-4 w-4 shrink-0 place-items-center rounded text-[var(--tw-faint)] hover:text-[var(--tw-text)]"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggle(s.id);
-                        }}
-                        aria-label={open ? "Collapse" : "Expand"}
-                      >
-                        <ChevronRight size={13} className={`transition-transform duration-200 ${open ? "rotate-90" : ""}`} />
-                      </button>
-                    ) : (
-                      <span className="w-4 shrink-0" />
-                    )}
-                    <span className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-[6px] tw-tile">
-                      <SpanIcon span={s} />
-                    </span>
-                    <span className="min-w-0 truncate text-[13px]">
-                      <span className="font-medium text-[var(--tw-text)]">{s.name}</span>
-                      {s.detail && <span className="ml-1.5 text-[var(--tw-muted)]">{s.detail}</span>}
-                    </span>
-                    {running && <Spinner />}
-                    {failed && <TriangleAlert size={12} className="shrink-0 text-[var(--tw-err-b)]" />}
-                    {isCollapsed && <span className="ml-auto shrink-0 rounded-[5px] bg-[var(--tw-chip)] px-1.5 py-px text-[11px] text-[var(--tw-muted)] tabular-nums">+{n.descendants}</span>}
-                  </div>
-
-                  {/* Right: bar */}
-                  <div {...rowEvents} className={`tw-in relative cursor-pointer ${hot ? "bg-[var(--tw-hover)]" : ""}`} style={{ height: ROW }}>
-                    {isCollapsed ? (
-                      <div className="absolute top-1/2 h-[5px] -translate-y-1/2" style={{ left: `${pct(n.start)}%`, width: `${Math.max(0.3, pct(n.end) - pct(n.start))}%` }}>
-                        {n.leaves.map((l) => (
-                          <span
-                            key={l.span.id}
-                            className="absolute top-0 h-full rounded-full transition-[left,width] duration-300"
-                            style={{
-                              left: `${((l.start - n.start) / Math.max(1, n.end - n.start)) * 100}%`,
-                              width: `max(3px, ${((l.end - l.start) / Math.max(1, n.end - n.start)) * 100}%)`,
-                              background: l.span.status === "failed" ? "var(--tw-seg-err)" : l.span.kind === "llm" ? "var(--tw-seg-llm)" : "var(--tw-seg-tool)",
-                            }}
-                          />
-                        ))}
-                      </div>
-                    ) : (
-                      <span
-                        className={`absolute top-1/2 h-[14px] -translate-y-1/2 rounded-[5px] border transition-[left,width] duration-300 ease-linear ${failed ? "tw-bar-err" : s.kind === "llm" ? "tw-bar-llm" : s.kind === "tool" ? "tw-bar-tool" : "tw-bar-agent"} ${running ? "tw-running" : ""} ${hot ? "tw-hot" : ""}`}
-                        style={{ left: `${pct(n.start)}%`, width: `max(4px, ${pct(n.end) - pct(n.start)}%)` }}
-                      />
-                    )}
-                    <span className="absolute top-1/2 flex -translate-y-1/2 items-center gap-2 pl-2 text-[12px] whitespace-nowrap text-[var(--tw-muted)] tabular-nums transition-[left] duration-300 ease-linear" style={{ left: `${pct(n.end)}%` }}>
-                      {label}
-                      {slowest?.span.id === s.id && <span className="rounded-[6px] bg-[var(--tw-warn-bg)] px-1.5 py-px text-[11px] font-medium text-[var(--tw-warn)]">Slowest</span>}
-                    </span>
-                  </div>
-                </Fragment>
-              );
-            })}
-
-            {/* Detail card, under the selected row */}
-            <AnimatePresence>
-              {sel && (
-                <Detail
-                  key={sel.span.id}
-                  node={sel}
-                  t0={t0}
-                  top={30 + (selIndex + 1) * ROW + 6}
-                  leftPct={pct(sel.start)}
-                  onClose={() => setSelected(null)}
-                />
-              )}
-            </AnimatePresence>
+            {/* Room for the detail card under the last rows */}
+            {sel && <div style={{ height: Math.max(0, 300 - (rows.length - selIndex - 1) * ROW) }} />}
           </div>
-          {/* Room for the detail card under the last rows */}
-          {sel && <div style={{ height: Math.max(0, 300 - (rows.length - selIndex - 1) * ROW) }} />}
         </div>
       </div>
     </div>
@@ -421,8 +424,8 @@ function Detail({ node, t0, top, leftPct, onClose }: { node: Node; t0: number; t
       exit={{ opacity: 0, y: -4, scale: 0.98 }}
       transition={{ type: "spring", stiffness: 420, damping: 32 }}
       className="tw-detail absolute z-10 w-[300px] rounded-[14px] p-3"
-      // Under the span's bar: the timeline column starts at max(240px, 34%) and takes the rest.
-      style={{ top, left: `clamp(8px, calc(max(240px, 34%) + (100% - max(240px, 34%)) * ${(leftPct / 100).toFixed(4)} - 12px), calc(100% - 308px))` }}
+      // Under the span's bar: the timeline column starts at max(--tw-name, 34%) and takes the rest.
+      style={{ top, left: `clamp(8px, calc(max(var(--tw-name), 34%) + (100% - max(var(--tw-name), 34%)) * ${(leftPct / 100).toFixed(4)} - 12px), calc(100% - 308px))` }}
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex items-start gap-2.5">
