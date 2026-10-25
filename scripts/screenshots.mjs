@@ -48,11 +48,9 @@ await idle(token, engineer.id);
 await api(token, "POST", "/api/groups", { name: "Launch room", botIds: [primary.id, researcher.id, engineer.id] });
 
 // ---- capture
-// GPU rasterization (SwiftShader): the default software path barely blurs backdrop-filter,
-// which would make Liquid Glass look see-through in the captures.
+// Playwright's own Chromium unless CHROMIUM_PATH points at another build.
 const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium-1194/chrome-linux/chrome",
-  args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--enable-gpu-rasterization", "--ignore-gpu-blocklist"],
+  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
 });
 // `scale` < 2 keeps very tall full-page captures under the GPU's 16k texture limit.
 async function shoot(name, url, { width = 1440, height = 900, full = false, theme = "dark", auth = true, before, scale = 2 } = {}) {

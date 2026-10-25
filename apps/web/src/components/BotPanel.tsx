@@ -13,7 +13,7 @@ type Tab = (typeof TABS)[number];
 export function BotPanel({ bot, onClose }: { bot: BotSummary; onClose: () => void }) {
   const [tab, setTab] = useState<Tab>("About");
   return (
-    <aside className="glass glass-strong flex h-full w-full flex-col overflow-hidden rounded-[var(--radius-2xl)]">
+    <aside className="glass glass-strong flex h-full w-full flex-col overflow-hidden rounded-2xl xl:rounded-none xl:border-0 xl:border-l xl:border-border xl:bg-card xl:shadow-none">
       <div className="relative flex shrink-0 items-center gap-2 px-4 pt-4 pb-3">
         <Avatar emoji={bot.emoji} color={bot.color} size={28} />
         <span className="flex-1 truncate text-[17px] font-semibold tracking-[-0.02em]">{bot.name}</span>
@@ -162,7 +162,7 @@ function Memory({ bot }: { bot: BotSummary }) {
           <div className="section-label mb-2 pl-1">{s === "core" ? "Core" : "Long-term"} · {grouped[s].length}</div>
           <div className="space-y-1.5">
             {grouped[s].map((m) => (
-              <div key={m.id} className="group flex items-start gap-2 squircle rounded-[18px] bg-card shadow-[0_0_0_0.5px_var(--border)] px-3 py-2.5 text-[13px]">
+              <div key={m.id} className="group flex items-start gap-2 rounded-2xl bg-card shadow-card px-3 py-2.5 text-[13px]">
                 <span className="flex-1">{m.content}</span>
                 <button className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" onClick={async () => { await api.deleteMemory(bot.id, m.id); load(); }} aria-label="Forget">
                   <Trash2 size={13} className="text-muted-foreground hover:text-destructive" />
@@ -217,7 +217,7 @@ function Routines({ bot }: { bot: BotSummary }) {
     <div className="space-y-3">
       <p className="text-[12.5px] text-muted-foreground">Routines wake {bot.name} on a schedule, even when you're offline. Bots can also schedule their own.</p>
       {list?.map((r) => (
-        <div key={r.id} className="squircle rounded-[18px] bg-card shadow-[0_0_0_0.5px_var(--border)] p-3">
+        <div key={r.id} className="rounded-2xl bg-card shadow-card p-3">
           <div className="flex items-center gap-2">
             <span className="flex-1 truncate text-[13.5px] font-medium">{r.name}</span>
             <Toggle checked={r.enabled} onChange={async () => { await api.updateRoutine(bot.id, r.id, { enabled: !r.enabled }); load(); }} ariaLabel={`${r.name} enabled`} />
@@ -237,9 +237,9 @@ function Routines({ bot }: { bot: BotSummary }) {
           </div>
         </div>
       ))}
-      {list?.length === 0 && !adding && <div className="rounded-[18px] border border-dashed border-strong p-4 text-center text-[12.5px] text-muted-foreground">No routines yet.</div>}
+      {list?.length === 0 && !adding && <div className="rounded-2xl border border-dashed border-strong p-4 text-center text-[12.5px] text-muted-foreground">No routines yet.</div>}
       {adding ? (
-        <div className="space-y-3 squircle rounded-[18px] bg-card shadow-[0_0_0_0.5px_var(--border)] p-3">
+        <div className="space-y-3 rounded-2xl bg-card shadow-card p-3">
           <Field label="Name">
             <input className="input" placeholder="Morning briefing" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           </Field>
@@ -288,7 +288,7 @@ function Runs({ bot }: { bot: BotSummary }) {
         <Link
           key={r.id}
           to={`/app/bot/${bot.id}/run/${r.id}`}
-          className="squircle group block rounded-[18px] bg-card p-3 text-[12.5px] shadow-[0_0_0_0.5px_var(--border)] transition-shadow hover:shadow-[0_0_0_1px_var(--border-strong)]"
+          className="group block rounded-2xl bg-card p-3 text-[12.5px] shadow-card transition-shadow hover:ring-1 hover:ring-strong"
         >
           <div className="flex items-center gap-2">
             <span className="h-2 w-2 rounded-full" style={{ background: RUN_TONE[r.status] }} />

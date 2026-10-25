@@ -10,10 +10,10 @@ import { Modal } from "./controls";
 import { Avatar, Field } from "./ui";
 
 const TEMPLATES = [
-  { name: "Researcher", emoji: "🦉", color: "#af52de", role: "Deep research specialist. Investigate questions thoroughly using the web and your computer, cite sources, and deliver crisp written briefs. Delegate parallel threads to sub-agents." },
-  { name: "Inbox Triage", emoji: "🐝", color: "#ffcc00", role: "Watch incoming events and webhooks. Ignore noise. When something needs the human, send one short message with the decision they need to make." },
-  { name: "Engineer", emoji: "🦖", color: "#34c759", role: "Software engineer with a Linux computer. Clone repos, write and run code, run tests, and report what changed. Ask before pushing or deploying." },
-  { name: "Chief of Staff", emoji: "🦊", color: "#ff9500", role: "Keep the human organised: daily briefings, follow-ups on open loops, reminders, and coordination with the other bots on the team." },
+  { name: "Researcher", emoji: "🦉", role: "Deep research specialist. Investigate questions thoroughly using the web and your computer, cite sources, and deliver crisp written briefs. Delegate parallel threads to sub-agents." },
+  { name: "Inbox Triage", emoji: "🐝", role: "Watch incoming events and webhooks. Ignore noise. When something needs the human, send one short message with the decision they need to make." },
+  { name: "Engineer", emoji: "🦖", role: "Software engineer with a Linux computer. Clone repos, write and run code, run tests, and report what changed. Ask before pushing or deploying." },
+  { name: "Chief of Staff", emoji: "🦊", role: "Keep the human organised: daily briefings, follow-ups on open loops, reminders, and coordination with the other bots on the team." },
 ];
 
 export function NewBotDialog({ open, onClose, projectId = null }: { open: boolean; onClose: () => void; projectId?: string | null }) {
@@ -49,9 +49,9 @@ export function NewBotDialog({ open, onClose, projectId = null }: { open: boolea
               <button
                 key={t.name}
                 onClick={() => setForm({ ...form, name: t.name, role: t.role, emoji: t.emoji })}
-                className={`squircle flex items-center gap-3 rounded-[18px] px-3 py-3 text-left text-[15px] transition-all duration-300 ${form.name === t.name ? "bg-secondary shadow-[0_0_0_2px_var(--foreground)]" : "bg-muted shadow-[inset_0_0_0_1px_var(--border)] hover:bg-secondary"}`}
+                className={`flex items-center gap-3 rounded-2xl px-3 py-3 text-left text-[15px] transition-all duration-300 ${form.name === t.name ? "bg-secondary ring-2 ring-foreground" : "bg-muted inset-ring inset-ring-border hover:bg-secondary"}`}
               >
-                <Avatar emoji={t.emoji} color={t.color} size={34} />
+                <Avatar emoji={t.emoji} size={34} />
                 <span className="font-semibold tracking-[-0.015em]">{t.name}</span>
               </button>
             ))}
@@ -133,10 +133,10 @@ export function NewGroupDialog({ open, onClose }: { open: boolean; onClose: () =
             {bots.map((b) => {
               const on = picked.includes(b.id);
               return (
-                <button key={b.id} onClick={() => setPicked(on ? picked.filter((x) => x !== b.id) : picked.length < 6 ? [...picked, b.id] : picked)} className={`flex w-full items-center gap-3 rounded-[16px] px-3 py-2.5 text-left text-[15px] transition-colors ${on ? "bg-secondary" : "hover:bg-muted"}`}>
+                <button key={b.id} onClick={() => setPicked(on ? picked.filter((x) => x !== b.id) : picked.length < 6 ? [...picked, b.id] : picked)} className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-[15px] transition-colors ${on ? "bg-secondary" : "hover:bg-muted"}`}>
                   <Avatar emoji={b.emoji} color={b.color} size={24} />
                   <span className="flex-1">{b.name}</span>
-                  <span className={`flex h-[22px] w-[22px] items-center justify-center rounded-full border-2 transition-colors ${on ? "border-[var(--foreground)] bg-primary text-primary-foreground" : "border-strong"}`}>{on && <Check size={13} strokeWidth={3.2} />}</span>
+                  <span className={`flex h-[22px] w-[22px] items-center justify-center rounded-full border-2 transition-colors ${on ? "border-foreground bg-primary text-primary-foreground" : "border-strong"}`}>{on && <Check size={13} strokeWidth={3.2} />}</span>
                 </button>
               );
             })}
@@ -192,7 +192,7 @@ export function CommandPalette({ open, onClose, onNewBot }: { open: boolean; onC
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[16vh]"
+          className="fixed inset-0 z-50 flex items-start justify-center bg-overlay p-4 pt-[16vh]"
           onMouseDown={onClose}
         >
           <motion.div
@@ -221,10 +221,10 @@ export function CommandPalette({ open, onClose, onNewBot }: { open: boolean; onC
                 }}
               />
             </div>
-            <motion.div initial={{ opacity: 0, y: -12, scaleY: 0.92 }} animate={{ opacity: 1, y: 0, scaleY: 1 }} transition={{ ...morphSpring, delay: 0.04 }} className="glass glass-strong mt-2.5 max-h-[50vh] origin-top overflow-y-auto rounded-[var(--radius-2xl)] p-2">
+            <motion.div initial={{ opacity: 0, y: -12, scaleY: 0.92 }} animate={{ opacity: 1, y: 0, scaleY: 1 }} transition={{ ...morphSpring, delay: 0.04 }} className="glass glass-strong mt-2.5 max-h-[50vh] origin-top overflow-y-auto rounded-2xl p-2">
               {items.map((it, k) => (
-                <button key={it.id} onMouseEnter={() => setI(k)} onClick={() => run(k)} className={`relative isolate flex w-full items-center gap-3 rounded-[16px] px-3 py-2.5 text-left text-[15px] transition-colors duration-150 ${k === i ? "text-primary-foreground" : ""}`}>
-                  {k === i && <motion.span layoutId="palette-selection" transition={morphSpring} className="absolute inset-0 -z-[1] rounded-[16px] bg-primary shadow-[inset_0_1px_0_rgb(255_255_255/0.4)]" />}
+                <button key={it.id} onMouseEnter={() => setI(k)} onClick={() => run(k)} className={`relative isolate flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-[15px] transition-colors duration-150 ${k === i ? "text-primary-foreground" : ""}`}>
+                  {k === i && <motion.span layoutId="palette-selection" transition={morphSpring} className="absolute inset-0 -z-[1] rounded-2xl bg-primary shadow-[inset_0_1px_0_rgb(255_255_255/0.4)]" />}
                   <span className={`flex w-7 justify-center ${k === i ? "" : "text-muted-foreground"}`}>{it.icon}</span>
                   <span className="flex-1 font-medium tracking-[-0.015em]">{it.label}</span>
                   <span className={`text-[13px] ${k === i ? "opacity-60" : "text-muted-foreground"}`}>{it.sub}</span>

@@ -42,7 +42,7 @@ export function ContextDemoPage() {
   };
 
   return (
-    <div className="flex min-h-full w-full items-start justify-center bg-[var(--background)] px-4 pt-[calc(env(safe-area-inset-top)+4.5rem)] pb-10 sm:py-16">
+    <div className="flex min-h-full w-full items-start justify-center bg-background px-4 pt-[calc(env(safe-area-inset-top)+4.5rem)] pb-10 sm:py-16">
       <div className="w-full max-w-[900px]">
         <ContextMap data={demoContext(agent, t)} agents={DEMO_AGENTS} agentId={agent} onSelectAgent={setAgent} />
       </div>

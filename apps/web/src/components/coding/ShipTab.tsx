@@ -12,7 +12,7 @@ import { Markdown } from "../Markdown";
 import { Field, Segmented, timeAgo } from "../ui";
 import { GithubIcon } from "@/components/Brand";
 
-const CARD = "squircle rounded-[var(--radius-xl)] bg-card shadow-[0_0_0_0.5px_var(--border),0_10px_30px_-18px_rgb(0_0_0/0.25)]";
+const CARD = "rounded-xl bg-card shadow-card";
 const ACTIVE: CodingStage[] = ["drafting_spec", "implementing", "deploying", "merged"];
 
 /** The four lanes the stages fall into. */
@@ -59,7 +59,7 @@ export function ShipTab({ project }: { project: Project }) {
     });
   }, [project.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!coding || !setup) return <div className="h-[360px] animate-pulse rounded-[18px] bg-muted" />;
+  if (!coding || !setup) return <div className="h-[360px] animate-pulse rounded-2xl bg-muted" />;
   const ready = !!(coding.repo && coding.agent);
   const stopped = tasks.filter((t) => t.stage === "failed" || t.stage === "cancelled");
 
@@ -73,7 +73,7 @@ export function ShipTab({ project }: { project: Project }) {
             {LANES.map((lane) => {
               const items = tasks.filter((t) => lane.stages.includes(t.stage));
               return (
-                <section key={lane.key} className="min-w-0 rounded-[18px] bg-muted/70 p-2.5 shadow-[inset_0_0_0_1px_var(--border)]">
+                <section key={lane.key} className="min-w-0 rounded-2xl bg-muted/70 p-2.5 inset-ring inset-ring-border">
                   <h3 className="flex items-center gap-1.5 px-1.5 pb-2 text-[13px] font-semibold text-foreground-2">
                     <lane.icon size={14} strokeWidth={2.3} /> {lane.label}
                     <span className="ml-auto text-[12px] font-medium text-muted-foreground tabular-nums">{items.length}</span>
@@ -158,9 +158,9 @@ function SetupSummary({ coding, setup, onEdit }: { coding: ProjectCoding; setup:
 
 function RunnerHint() {
   return (
-    <div className="w-full rounded-[14px] bg-muted px-4 py-3 text-[13px] text-foreground-2 shadow-[inset_0_0_0_1px_var(--border)]">
+    <div className="w-full rounded-xl bg-muted px-4 py-3 text-[13px] text-foreground-2 inset-ring inset-ring-border">
       Start the runner on the machine where you're signed in to Claude Code or Codex. It uses your own plan; your credentials never leave that machine:
-      <pre className="mt-2 overflow-x-auto rounded-[10px] bg-card p-2 font-mono text-[12.5px]">{`npx shipwith login${location.origin === "https://app.shipwith.si" ? "" : ` --server ${location.origin}`}\nnpx shipwith runner`}</pre>
+      <pre className="mt-2 overflow-x-auto rounded-lg bg-card p-2 font-mono text-[12.5px]">{`npx shipwith login${location.origin === "https://app.shipwith.si" ? "" : ` --server ${location.origin}`}\nnpx shipwith runner`}</pre>
     </div>
   );
 }
@@ -256,9 +256,9 @@ function SetupDialog({ open, project, coding, setup, onClose, onSaved }: { open:
                   type="button"
                   disabled={!!why}
                   onClick={() => setDeploy(o.kind)}
-                  className={`flex w-full items-start gap-3 rounded-[14px] px-3.5 py-3 text-left shadow-[inset_0_0_0_1px_var(--border)] transition-colors disabled:opacity-50 ${deploy === o.kind ? "bg-secondary shadow-[inset_0_0_0_1.5px_var(--foreground)]" : "bg-muted hover:bg-secondary"}`}
+                  className={`flex w-full items-start gap-3 rounded-xl px-3.5 py-3 text-left inset-ring inset-ring-border transition-colors disabled:opacity-50 ${deploy === o.kind ? "bg-secondary inset-ring-[1.5px] inset-ring-foreground" : "bg-muted hover:bg-secondary"}`}
                 >
-                  <span className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${deploy === o.kind ? "bg-primary text-primary-foreground" : "shadow-[inset_0_0_0_1.5px_var(--line-strong,var(--border))]"}`}>{deploy === o.kind && <Check size={10} strokeWidth={3} />}</span>
+                  <span className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${deploy === o.kind ? "bg-primary text-primary-foreground" : "inset-ring-[1.5px] inset-ring-strong"}`}>{deploy === o.kind && <Check size={10} strokeWidth={3} />}</span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2 text-[14px] font-medium">
                       {o.title} {why && <span className="chip text-[11px]">{why}</span>}
@@ -350,7 +350,7 @@ function StageChip({ stage }: { stage: CodingStage }) {
 
 function TaskCard({ task, onOpen }: { task: CodingTask; onOpen: () => void }) {
   return (
-    <button onClick={onOpen} className="block w-full min-w-0 rounded-[14px] bg-card px-3 py-2.5 text-left shadow-[0_0_0_0.5px_var(--border),0_4px_14px_-10px_rgb(0_0_0/0.3)] transition-transform active:scale-[0.99]">
+    <button onClick={onOpen} className="block w-full min-w-0 rounded-xl bg-card px-3 py-2.5 text-left shadow-card transition-transform active:scale-[0.99]">
       <div className="truncate text-[14px] font-medium">{task.title}</div>
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
         <StageChip stage={task.stage} />
@@ -375,7 +375,7 @@ function Stepper({ stage }: { stage: CodingStage }) {
     <ol className="flex items-center gap-1">
       {STEPS.map((s, i) => (
         <li key={s.label} className="flex min-w-0 flex-1 items-center gap-1">
-          <span className={`h-1.5 flex-1 rounded-full ${at === -1 ? "bg-secondary" : i < at || stage === "deployed" ? "bg-[var(--foreground)]" : i === at ? "animate-pulse bg-[var(--foreground)]/60" : "bg-secondary"}`} />
+          <span className={`h-1.5 flex-1 rounded-full ${at === -1 ? "bg-secondary" : i < at || stage === "deployed" ? "bg-foreground" : i === at ? "animate-pulse bg-foreground/60" : "bg-secondary"}`} />
           <span className={`text-[11.5px] ${i === at ? "font-semibold text-foreground" : "text-muted-foreground"}`}>{s.label}</span>
         </li>
       ))}
@@ -411,9 +411,9 @@ function Activity({ events }: { events: CodingEvent[] }) {
           </span>
         ))}
       </div>
-      <ul className="max-h-[300px] space-y-1 overflow-y-auto rounded-[14px] bg-muted p-2 text-[13px] shadow-[inset_0_0_0_1px_var(--border)]">
+      <ul className="max-h-[300px] space-y-1 overflow-y-auto rounded-xl bg-muted p-2 text-[13px] inset-ring inset-ring-border">
         {rows.map(({ e, seq }) => (
-          <li key={seq} className="flex min-w-0 items-start gap-2 rounded-[10px] px-2 py-1.5">
+          <li key={seq} className="flex min-w-0 items-start gap-2 rounded-lg px-2 py-1.5">
             {e.type === "message.updated" ? (
               <span className="line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap text-foreground-2" title={e.text.length > 2000 ? undefined : e.text}>
                 {e.text}
@@ -464,7 +464,7 @@ function TaskModal({ taskId, coding, onClose }: { taskId: string | null; coding:
   return (
     <Modal open={!!taskId} onClose={onClose} title={t?.title ?? "Task"} width={720}>
       {!t ? (
-        <div className="h-48 animate-pulse rounded-[14px] bg-muted" />
+        <div className="h-48 animate-pulse rounded-xl bg-muted" />
       ) : (
         <div className="space-y-4">
           <Stepper stage={t.stage} />
@@ -488,9 +488,9 @@ function TaskModal({ taskId, coding, onClose }: { taskId: string | null; coding:
             )}
             <span className="ml-auto text-[12px] text-muted-foreground">{timeAgo(t.createdAt)}</span>
           </div>
-          {t.waiting && <div className="rounded-[14px] bg-muted px-4 py-3 text-[13px] text-foreground-2 shadow-[inset_0_0_0_1px_var(--border)]">{t.waiting}</div>}
+          {t.waiting && <div className="rounded-xl bg-muted px-4 py-3 text-[13px] text-foreground-2 inset-ring inset-ring-border">{t.waiting}</div>}
           {t.error && (
-            <div className="flex items-start gap-2 rounded-[14px] bg-[color-mix(in_oklab,var(--destructive)_10%,transparent)] px-4 py-3 text-[13px] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--destructive)_30%,transparent)]">
+            <div className="flex items-start gap-2 rounded-xl bg-destructive-subtle px-4 py-3 text-[13px] inset-ring inset-ring-destructive/30">
               <AlertTriangle size={15} className="mt-0.5 shrink-0 text-destructive" />
               <span className="min-w-0 flex-1 font-mono text-[12px] break-words whitespace-pre-wrap">{t.error}</span>
               {t.stage === "failed" && (
@@ -502,12 +502,12 @@ function TaskModal({ taskId, coding, onClose }: { taskId: string | null; coding:
           )}
 
           {t.stage === "spec_review" && (
-            <div className="rounded-[14px] bg-muted px-4 py-3 text-[13px] text-foreground-2 shadow-[inset_0_0_0_1px_var(--border)]">
+            <div className="rounded-xl bg-muted px-4 py-3 text-[13px] text-foreground-2 inset-ring inset-ring-border">
               Read the spec. Approve it and the agent implements it on <span className="font-mono">{t.branch}</span>, or ask for changes and it rewrites it.
             </div>
           )}
           {t.stage === "pr_review" && (
-            <div className="rounded-[14px] bg-muted px-4 py-3 text-[13px] text-foreground-2 shadow-[inset_0_0_0_1px_var(--border)]">
+            <div className="rounded-xl bg-muted px-4 py-3 text-[13px] text-foreground-2 inset-ring inset-ring-border">
               Review the PR on GitHub and merge it there; {coding.deploy.kind === "none" ? "that's the end of the line." : "shipwith deploys it to production after the merge."} Ask for changes here (or request changes in a GitHub review) for another pass.
             </div>
           )}
@@ -535,7 +535,7 @@ function TaskModal({ taskId, coding, onClose }: { taskId: string | null; coding:
                   </div>
                 </>
               ) : (
-                <div className="max-h-[360px] overflow-y-auto rounded-[14px] bg-muted px-4 py-3 text-[14px] shadow-[inset_0_0_0_1px_var(--border)]">
+                <div className="max-h-[360px] overflow-y-auto rounded-xl bg-muted px-4 py-3 text-[14px] inset-ring inset-ring-border">
                   <Markdown text={t.spec} />
                 </div>
               )}

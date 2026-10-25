@@ -5,10 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -p tsconfig.json && vite build",
+    "build": "node ../../scripts/check-design.mjs && tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "echo 'web is covered by scripts/screenshots.mjs'"
+    "test": "echo 'web is covered by scripts/screenshots.mjs'",
+    "check:design": "node ../../scripts/check-design.mjs"
   },
   "dependencies": {
     "@phosphor-icons/react": "2.1.10",

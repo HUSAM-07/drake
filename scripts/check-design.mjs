@@ -19,10 +19,10 @@ const ICON_REGISTRY = /components\/icons\.tsx$/;
 const PALETTE = "slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";
 const UTIL = "bg|text|border|ring|fill|stroke|from|to|via|shadow|outline|divide|decoration|placeholder|caret|accent|ring-offset";
 const rules = [
-  { name: "raw colour", re: /#[0-9a-fA-F]{3,8}\b(?![-\w])|\b(?:rgba?|hsla?|oklch|oklab)\(\s*[\d.]/g, skip: (f) => COLOR_OK.some((r) => r.test(f)) },
+  { name: "raw colour", re: /#(?!\d{4}\b)[0-9a-fA-F]{3,8}\b(?![-\w])|\b(?:rgba?|hsla?|oklch|oklab)\(\s*[\d.]/g, skip: (f) => COLOR_OK.some((r) => r.test(f)) },
   { name: "palette class", re: new RegExp(`(?<![\\w-])(?:${UTIL})-(?:(?:${PALETTE})-\\d{2,3}|black|white)(?![\\w-])`, "g") },
   // Any var() inside an arbitrary value ([var(--x)], shadow-[0_0_0_1px_var(--x)], bg-(--x)), except Radix's own.
-  { name: "arbitrary var()", re: /\[[^\]\s"'`]*var\(--(?!radix-)[\w-]+\)[^\]\s"'`]*\]|[\w-]\(--(?!radix-)[\w-]+\)(?=[\s"'`])/g },
+  { name: "arbitrary var()", re: /\[[^\]\s"'`]*var\(--(?!radix-)[\w-]+\)[^\]\s"'`]*\]|(?<![\w-])(?:bg|text|border|ring|fill|stroke|shadow|outline|from|to|via|divide|rounded|w|h|size|origin|inset-ring)-\(--(?!radix-)[\w-]+\)/g },
   { name: "icon import", re: /from\s+["'](?:lucide-react|@phosphor-icons\/react|@remixicon\/react|@tabler\/icons-react|react-icons[^"']*|@heroicons\/react[^"']*|@radix-ui\/react-icons)["']/g, skip: (f) => ICON_REGISTRY.test(f) },
 ];
 

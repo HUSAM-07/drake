@@ -117,11 +117,11 @@ function AgentPicker({ agents, selected, onSelect }: { agents: ContextAgent[]; s
   }, [open]);
   return (
     <div ref={box} className="relative">
-      <button className="cm-chip flex h-[28px] items-center gap-1.5 rounded-[8px] pr-1.5 pl-2 text-[13px]" onClick={() => setOpen((o) => !o)} aria-haspopup="listbox" aria-expanded={open}>
+      <button className="cm-chip flex h-[28px] items-center gap-1.5 rounded-md pr-1.5 pl-2 text-[13px]" onClick={() => setOpen((o) => !o)} aria-haspopup="listbox" aria-expanded={open}>
         <ServiceIcon service={selected.vendor} model size={13} />
-        <span className="font-medium text-[var(--cm-text)]">{selected.name}</span>
-        <span className="cm-pill rounded-[5px] px-1.5 text-[11px] tabular-nums">{fmtWindow(selected.window)}</span>
-        <ChevronDown size={13} className={`text-[var(--cm-muted)] transition-transform ${open ? "rotate-180" : ""}`} />
+        <span className="font-medium text-foreground">{selected.name}</span>
+        <span className="cm-pill rounded-sm px-1.5 text-[11px] tabular-nums">{fmtWindow(selected.window)}</span>
+        <ChevronDown size={13} className={`text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       <AnimatePresence>
         {open && (
@@ -131,28 +131,28 @@ function AgentPicker({ agents, selected, onSelect }: { agents: ContextAgent[]; s
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -4, scale: 0.98 }}
             transition={{ duration: 0.14 }}
-            className="cm-menu absolute top-[34px] left-0 z-20 w-[230px] rounded-[12px] p-1"
+            className="cm-menu absolute top-[34px] left-0 z-20 w-[230px] rounded-xl p-1"
           >
             {agents.map((a) => (
               <li key={a.id}>
                 <button
                   role="option"
                   aria-selected={a.id === selected.id}
-                  className={`flex w-full items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-left ${a.id === selected.id ? "bg-[var(--cm-hover)]" : "hover:bg-[var(--cm-hover)]"}`}
+                  className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left ${a.id === selected.id ? "bg-accent" : "hover:bg-accent"}`}
                   onClick={() => {
                     setOpen(false);
                     onSelect(a.id);
                   }}
                 >
-                  <span className="cm-tile grid h-6 w-6 shrink-0 place-items-center rounded-[6px]">
+                  <span className="cm-tile grid h-6 w-6 shrink-0 place-items-center rounded-sm">
                     <ServiceIcon service={a.vendor} model size={12} />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-medium text-[var(--cm-text)]">{a.name}</span>
-                    <span className="block truncate text-[11.5px] text-[var(--cm-muted)]">{a.modelLabel}</span>
+                    <span className="block truncate text-[13px] font-medium text-foreground">{a.name}</span>
+                    <span className="block truncate text-[11.5px] text-muted-foreground">{a.modelLabel}</span>
                   </span>
-                  <span className="cm-pill rounded-[5px] px-1.5 text-[11px] tabular-nums">{fmtWindow(a.window)}</span>
-                  {a.id === selected.id && <Check size={12} className="text-[var(--cm-muted)]" />}
+                  <span className="cm-pill rounded-sm px-1.5 text-[11px] tabular-nums">{fmtWindow(a.window)}</span>
+                  {a.id === selected.id && <Check size={12} className="text-muted-foreground" />}
                 </button>
               </li>
             ))}
@@ -219,23 +219,23 @@ export function ContextMap({
   return (
     <div className={`cmap w-full ${className}`}>
       <div className="mb-2.5 flex flex-wrap items-center gap-2">
-        <span className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--cm-text)]">
+        <span className="flex items-center gap-1.5 text-[13px] font-semibold text-foreground">
           <ContextIcon /> Context
         </span>
         <AgentPicker agents={agents.length ? agents : [selected]} selected={selected} onSelect={onSelectAgent} />
         <span className="ml-auto flex items-center gap-2 text-[13px] tabular-nums">
           <span>
-            <Roll text={fmtK(used)} className="font-semibold text-[var(--cm-text)]" />
-            <span className="text-[var(--cm-muted)]"> / {fmtWindow(data.window)}</span>
+            <Roll text={fmtK(used)} className="font-semibold text-foreground" />
+            <span className="text-muted-foreground"> / {fmtWindow(data.window)}</span>
           </span>
-          <span className="cm-pill rounded-[6px] px-1.5 py-px text-[12px]">
+          <span className="cm-pill rounded-sm px-1.5 py-px text-[12px]">
             <Roll text={`${pct}%`} />
           </span>
         </span>
       </div>
 
-      <div className="cm-frame relative rounded-[12px] p-[3px]">
-        <div ref={ref} className="relative overflow-hidden rounded-[9px]" style={{ height: HEIGHT }} onMouseLeave={() => setHover(null)}>
+      <div className="cm-frame relative rounded-xl p-[3px]">
+        <div ref={ref} className="relative overflow-hidden rounded-md" style={{ height: HEIGHT }} onMouseLeave={() => setHover(null)}>
           {/* Tiles mount once the width is known, at their size, instead of growing out of 0. */}
           {width > 0 &&
             data.items.map((it, i) => {
@@ -247,7 +247,7 @@ export function ContextMap({
               return (
                 <div
                   key={it.id}
-                  className={`cm-t cm-${it.kind} absolute overflow-hidden rounded-[6px] px-2 py-1.5 transition-[left,top,width,height,opacity] duration-500 ease-[cubic-bezier(.2,.8,.2,1)]`}
+                  className={`cm-t cm-${it.kind} absolute overflow-hidden rounded-sm px-2 py-1.5 transition-[left,top,width,height,opacity] duration-500 ease-[cubic-bezier(.2,.8,.2,1)]`}
                   style={{
                     left: r.x,
                     top: r.y,
@@ -266,7 +266,7 @@ export function ContextMap({
                 >
                   {w > 26 && h > 16 && (
                     <>
-                      <div className="flex items-center gap-1 text-[12px] leading-[16px] font-medium whitespace-nowrap text-[var(--k-fg)]">
+                      <div className="flex items-center gap-1 text-[12px] leading-[16px] font-medium whitespace-nowrap text-kind">
                         {it.service && it.kind !== "tools" && it.kind !== "result" && it.kind !== "system" && it.service !== "files" && it.service !== "memory" && it.service !== "terminal" && (
                           <span className="shrink-0">
                             <ServiceIcon service={it.service} size={11} />
@@ -275,7 +275,7 @@ export function ContextMap({
                         {it.name}
                       </div>
                       {h > 32 && (
-                        <div className="text-[11.5px] leading-[16px] whitespace-nowrap text-[var(--k-sub)] tabular-nums">
+                        <div className="text-[11.5px] leading-[16px] whitespace-nowrap text-kind-sub tabular-nums">
                           {fmtK(it.tokens)}
                           {w > 96 && ` · ${it.label}`}
                         </div>
@@ -289,7 +289,7 @@ export function ContextMap({
           {/* The unused window */}
           {width > 0 && (
             <div
-              className="cm-free absolute rounded-[6px] px-2 py-1.5 transition-[left,width,opacity] duration-500 ease-[cubic-bezier(.2,.8,.2,1)]"
+              className="cm-free absolute rounded-sm px-2 py-1.5 transition-[left,width,opacity] duration-500 ease-[cubic-bezier(.2,.8,.2,1)]"
               style={{
                 left: usedW,
                 top: 0,
@@ -306,8 +306,8 @@ export function ContextMap({
                 });
               }}
             >
-              <div className="text-[12px] leading-[16px] text-[var(--cm-muted)]">Free</div>
-              <div className="text-[11.5px] leading-[16px] text-[var(--cm-faint)] tabular-nums">{fmtK(free)}</div>
+              <div className="text-[12px] leading-[16px] text-muted-foreground">Free</div>
+              <div className="text-[11.5px] leading-[16px] text-tertiary tabular-nums">{fmtK(free)}</div>
             </div>
           )}
 
@@ -349,40 +349,40 @@ function HoverCard({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.12 }}
-      className="cm-card pointer-events-none absolute z-10 rounded-[11px] px-3 py-2.5"
+      className="cm-card pointer-events-none absolute z-10 rounded-lg px-3 py-2.5"
       style={{ left, top, width: cardW }}
     >
       {item ? (
         <>
-          <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--cm-text)]">
-            <span className={`cm-${item.kind} h-[10px] w-[10px] shrink-0 rounded-[3px] border`} />
+          <div className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
+            <span className={`cm-${item.kind} h-[10px] w-[10px] shrink-0 rounded-xs border`} />
             <span className="truncate">{item.name}</span>
           </div>
-          <div className="mt-0.5 text-[12px] text-[var(--cm-muted)] tabular-nums">
+          <div className="mt-0.5 text-[12px] text-muted-foreground tabular-nums">
             {item.label} · {fmtK(item.tokens)} tokens · {((item.tokens / window) * 100).toFixed(1)}%
           </div>
-          {item.detail && <div className="mt-1 text-[12px] text-[var(--cm-text-2)]">{item.detail}</div>}
+          {item.detail && <div className="mt-1 text-[12px] text-foreground-2">{item.detail}</div>}
           {item.tools && (
             <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
               {item.tools.slice(0, 24).map((t) => (
-                <span key={t.name} className="flex min-w-0 items-center gap-1.5 text-[12px] text-[var(--cm-text-2)]">
+                <span key={t.name} className="flex min-w-0 items-center gap-1.5 text-[12px] text-foreground-2">
                   <span className="grid w-3.5 shrink-0 place-items-center">
                     <ServiceIcon service={t.service} size={11} />
                   </span>
                   <span className="truncate">{toolName(t.name)}</span>
                 </span>
               ))}
-              {item.tools.length > 24 && <span className="text-[12px] text-[var(--cm-muted)]">+{item.tools.length - 24} more</span>}
+              {item.tools.length > 24 && <span className="text-[12px] text-muted-foreground">+{item.tools.length - 24} more</span>}
             </div>
           )}
         </>
       ) : (
         <>
-          <div className="text-[13px] font-semibold text-[var(--cm-text)]">Free</div>
-          <div className="mt-0.5 text-[12px] text-[var(--cm-muted)] tabular-nums">
+          <div className="text-[13px] font-semibold text-foreground">Free</div>
+          <div className="mt-0.5 text-[12px] text-muted-foreground tabular-nums">
             {fmtK(free!)} tokens · {((free! / window) * 100).toFixed(1)}% of the window
           </div>
-          <div className="mt-1 text-[12px] text-[var(--cm-text-2)]">Older messages are summarised once the conversation passes {fmtK(compactAt)}.</div>
+          <div className="mt-1 text-[12px] text-foreground-2">Older messages are summarised once the conversation passes {fmtK(compactAt)}.</div>
         </>
       )}
     </motion.div>

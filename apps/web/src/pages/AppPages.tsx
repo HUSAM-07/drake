@@ -17,7 +17,7 @@ export function PageHeader({ title, sub, icon, actions: right }: { title: string
   return (
     <header className="shrink-0 px-5 pt-16 pb-2 sm:px-8 md:pt-8">
       <div className="mx-auto flex max-w-[860px] items-end gap-3">
-        <span className="squircle mb-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-[13px] bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.4),0_6px_16px_-8px_rgb(255_255_255/0.25)]">{icon}</span>
+        <span className="mb-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.4),0_6px_16px_-8px_rgb(255_255_255/0.25)]">{icon}</span>
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-[28px] leading-[34px] font-semibold tracking-[-0.045em] sm:text-[34px] sm:leading-[41px]">{title}</h1>
           {sub && <div className="truncate text-[15px] text-muted-foreground">{sub}</div>}
@@ -54,12 +54,12 @@ export function InboxPage() {
           {approvals.map((a) => (
             <ApprovalCard key={a.id} approval={a} />
           ))}
-          {approvals.length === 0 && <div className="rounded-[var(--radius-xl)] border border-dashed border-strong p-6 text-center text-sm text-muted-foreground">Nothing waiting. Sensitive actions that Auto Review flags show up here, and on Telegram or Slack if they're connected.</div>}
+          {approvals.length === 0 && <div className="rounded-xl border border-dashed border-strong p-6 text-center text-sm text-muted-foreground">Nothing waiting. Sensitive actions that Auto Review flags show up here, and on Telegram or Slack if they're connected.</div>}
         </div>
         <h2 className="section-label mt-8 mb-2 pl-4">Unread</h2>
         <div className="space-y-1.5">
           {unread.map((b) => (
-            <button key={b.id} onClick={() => navigate(`/app/bot/${b.id}`)} className="flex w-full items-center gap-3 rounded-[16px] bg-card shadow-[0_0_0_0.5px_var(--border)] px-3 py-2.5 text-left hover:border-strong">
+            <button key={b.id} onClick={() => navigate(`/app/bot/${b.id}`)} className="flex w-full items-center gap-3 rounded-2xl bg-card shadow-card px-3 py-2.5 text-left hover:border-strong">
               <Avatar emoji={b.emoji} color={b.color} size={28} />
               <span className="min-w-0 flex-1">
                 <span className="block text-[13.5px] font-medium">{b.name}</span>
@@ -194,7 +194,7 @@ export function ComputerPage() {
         }
       />
       <Page width={960}>
-        <div className="squircle rounded-[var(--radius-xl)] bg-card shadow-[0_0_0_0.5px_var(--border),0_10px_30px_-18px_rgb(0_0_0/0.25)] mb-5 flex flex-wrap items-center gap-4 p-4">
+        <div className="rounded-xl bg-card shadow-card mb-5 flex flex-wrap items-center gap-4 p-4">
           <span className={`h-2.5 w-2.5 rounded-full ${status?.state === "running" ? "bg-success" : "bg-muted"}`} />
           <div className="min-w-0 flex-1">
             <div className="text-[14px] font-medium capitalize">{status ? `${status.state} · ${status.provider}` : "Checking…"}</div>
@@ -206,7 +206,7 @@ export function ComputerPage() {
             </button>
           )}
         </div>
-        <div className="squircle rounded-[var(--radius-xl)] bg-card shadow-[0_0_0_0.5px_var(--border),0_10px_30px_-18px_rgb(0_0_0/0.25)] overflow-hidden">
+        <div className="rounded-xl bg-card shadow-card overflow-hidden">
           <div className="flex items-center gap-1 border-b border-border px-3 py-2 font-mono text-[12.5px]">
             <button className="rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => setPath("/")}>/</button>
             {crumbs.map((c, i) => (
@@ -272,7 +272,7 @@ export function SkillsPage() {
       <PageHeader title="Skills & memory" sub="Reusable playbooks and facts every bot on your account can use" icon={<Sparkles size={21} strokeWidth={2.2} />} actions={<button className="btn btn-primary h-8" onClick={() => setForm({ name: "", description: "", body: "" })}><Plus size={14} /> Skill</button>} />
       <Page>
         {form && (
-          <div className="squircle rounded-[var(--radius-xl)] bg-card shadow-[0_0_0_0.5px_var(--border),0_10px_30px_-18px_rgb(0_0_0/0.25)] mb-5 space-y-3 p-4">
+          <div className="rounded-xl bg-card shadow-card mb-5 space-y-3 p-4">
             <Field label="Name"><input className="input font-mono" placeholder="weekly-report" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
             <Field label="When to use it"><input className="input" placeholder="Compile the weekly metrics report" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field>
             <Field label="Instructions (Markdown)"><textarea className="input min-h-40 font-mono text-[12.5px]" value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} /></Field>
@@ -285,7 +285,7 @@ export function SkillsPage() {
         <h2 className="section-label mb-2 pl-4">Skills · {skills?.length ?? 0}</h2>
         <div className="space-y-2">
           {skills?.map((s) => (
-            <div key={s.id} className="squircle rounded-[var(--radius-xl)] bg-card shadow-[0_0_0_0.5px_var(--border),0_10px_30px_-18px_rgb(0_0_0/0.25)] overflow-hidden">
+            <div key={s.id} className="rounded-xl bg-card shadow-card overflow-hidden">
               <button className="flex w-full items-center gap-3 px-4 py-3 text-left" onClick={() => setOpen(open === s.id ? null : s.id)}>
                 <Sparkles size={15} className="text-primary" />
                 <span className="min-w-0 flex-1">
@@ -302,12 +302,12 @@ export function SkillsPage() {
               )}
             </div>
           ))}
-          {skills?.length === 0 && <div className="rounded-[var(--radius-xl)] border border-dashed border-strong p-6 text-center text-sm text-muted-foreground">No skills yet. After a bot finishes a task you'll want again, ask it to "save that as a skill".</div>}
+          {skills?.length === 0 && <div className="rounded-xl border border-dashed border-strong p-6 text-center text-sm text-muted-foreground">No skills yet. After a bot finishes a task you'll want again, ask it to "save that as a skill".</div>}
         </div>
         <h2 className="section-label mt-8 mb-2 pl-4">Shared memory · {shared?.length ?? 0}</h2>
         <div className="space-y-1.5">
           {shared?.map((m) => (
-            <div key={m.id} className="group flex items-start gap-2 rounded-[16px] bg-card shadow-[0_0_0_0.5px_var(--border)] px-3 py-2.5 text-[13px]">
+            <div key={m.id} className="group flex items-start gap-2 rounded-2xl bg-card shadow-card px-3 py-2.5 text-[13px]">
               <span className="flex-1">{m.content}</span>
               <button className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" onClick={async () => { await api.deleteShared(m.id); load(); }} aria-label="Forget"><Trash2 size={13} className="text-muted-foreground hover:text-destructive" /></button>
             </div>
@@ -339,7 +339,7 @@ function Links({ info, kind, onChange }: { info: ConnectorInfo; kind: string; on
     <div className="space-y-1.5">
       <span className="label">{kind === "telegram" ? "Linked chats" : "Channels"}</span>
       {info.links.map((l) => (
-        <div key={l.id} className="flex flex-wrap items-center gap-2 rounded-[16px] bg-card shadow-[0_0_0_0.5px_var(--border)]-2 px-3 py-2 text-[13px]">
+        <div key={l.id} className="flex flex-wrap items-center gap-2 rounded-2xl bg-card shadow-card-2 px-3 py-2 text-[13px]">
           <span className="min-w-0 flex-1 truncate font-medium">{l.label || l.externalId}</span>
           <select className="input h-8 w-auto text-[12.5px]" value={l.activeBotId ?? ""} onChange={async (e) => { await api.updateLink(l.id, { activeBotId: e.target.value }); onChange(); }}>
             <option value="">Default bot</option>
@@ -388,7 +388,7 @@ function OpenRouterCard() {
       ? "Running on this server's shared key. Connect your own to use your OpenRouter credits."
       : "Required. Your bots run on your own OpenRouter key, so you pay model providers directly.";
   return (
-    <section className="squircle rounded-[var(--radius-xl)] bg-card shadow-[0_0_0_0.5px_var(--border),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
+    <section className="rounded-xl bg-card shadow-card space-y-4 p-5">
       <div className="flex items-center gap-3">
         <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.45)]"><Sparkles size={20} strokeWidth={2.3} /></span>
         <div className="flex-1">
@@ -450,7 +450,7 @@ function GoogleCard() {
   if (!s?.available) return null;
   const services = [s.gmail && "Gmail", s.drive && "Drive", s.docs && "Docs"].filter(Boolean).join(" · ");
   return (
-    <section className="squircle rounded-[var(--radius-xl)] bg-card shadow-[0_0_0_0.5px_var(--border),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
+    <section className="rounded-xl bg-card shadow-card space-y-4 p-5">
       <div className="flex items-center gap-3">
         <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.45)]"><Mail size={20} strokeWidth={2.3} /></span>
         <div className="flex-1">
@@ -491,9 +491,9 @@ function SupabaseCard() {
     }
   };
   return (
-    <section className="squircle rounded-[var(--radius-xl)] bg-card shadow-[0_0_0_0.5px_var(--border),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
+    <section className="rounded-xl bg-card shadow-card space-y-4 p-5">
       <div className="flex items-center gap-3">
-        <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-[var(--bd-card)] shadow-[inset_0_0_0_1px_var(--border)]">
+        <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-elevated inset-ring inset-ring-border">
           <SupabaseMark size={22} />
         </span>
         <div className="flex-1">
@@ -619,7 +619,7 @@ export function ConnectPage() {
           <GoogleCard />
           <SupabaseCard />
           <CodeAndDeployCards />
-          <section className="squircle rounded-[var(--radius-xl)] bg-card shadow-[0_0_0_0.5px_var(--border),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
+          <section className="rounded-xl bg-card shadow-card space-y-4 p-5">
             <div className="flex items-center gap-3">
               <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.45)]"><Send size={20} strokeWidth={2.3} /></span>
               <div className="flex-1">
@@ -654,7 +654,7 @@ export function ConnectPage() {
             )}
           </section>
 
-          <section className="squircle rounded-[var(--radius-xl)] bg-card shadow-[0_0_0_0.5px_var(--border),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
+          <section className="rounded-xl bg-card shadow-card space-y-4 p-5">
             <div className="flex items-center gap-3">
               <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.35)]"><SlackIcon size={20} /></span>
               <div className="flex-1">
@@ -689,7 +689,7 @@ export function ConnectPage() {
             )}
           </section>
 
-          <section className="squircle rounded-[var(--radius-xl)] bg-card shadow-[0_0_0_0.5px_var(--border),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-3 p-5">
+          <section className="rounded-xl bg-card shadow-card space-y-3 p-5">
             <div className="flex items-center gap-3">
               <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.3)]"><Terminal size={20} strokeWidth={2.3} /></span>
               <div>
@@ -697,7 +697,7 @@ export function ConnectPage() {
                 <p className="text-[12.5px] text-muted-foreground">The shipwith CLI: an interactive TUI plus scriptable commands.</p>
               </div>
             </div>
-            <pre className="rounded-[14px] bg-muted p-3 font-mono text-[12.5px]">{`npm i -g shipwith\nshipwith login${location.origin === "https://app.shipwith.si" ? "" : ` --server ${location.origin}`}\nshipwith         # interactive\nshipwith send primary "what's on today?"`}</pre>
+            <pre className="rounded-xl bg-muted p-3 font-mono text-[12.5px]">{`npm i -g shipwith\nshipwith login${location.origin === "https://app.shipwith.si" ? "" : ` --server ${location.origin}`}\nshipwith         # interactive\nshipwith send primary "what's on today?"`}</pre>
           </section>
         </div>
       </Page>
@@ -765,12 +765,12 @@ function SignInMethodsCard() {
   const lastOne = !data.password && data.identities.length <= 1;
   const offered = (["apple", "google"] as const).filter((p) => data.providers[p]);
   return (
-    <section className="squircle rounded-[var(--radius-xl)] bg-card shadow-[0_0_0_0.5px_var(--border),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
+    <section className="rounded-xl bg-card shadow-card space-y-4 p-5">
       <div>
         <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Sign-in methods</h2>
         <p className="text-[12.5px] text-muted-foreground">Every method here opens this account. Connect Apple to use it with Hide My Email.</p>
       </div>
-      <div className="grouped divide-y divide-[var(--border)] bg-muted shadow-[inset_0_0_0_1px_var(--border)]">
+      <div className="grouped divide-y divide-border bg-muted inset-ring inset-ring-border">
         <div className="flex items-center gap-3 px-4 py-3 text-[13.5px]">
           <KeyRound size={17} className="text-muted-foreground" />
           <span className="flex-1">Email and password</span>
@@ -789,7 +789,7 @@ function SignInMethodsCard() {
         ))}
       </div>
       {conflict && (
-        <div className="rounded-[14px] bg-muted p-4 text-[13px] shadow-[inset_0_0_0_1px_var(--border)]">
+        <div className="rounded-xl bg-muted p-4 text-[13px] inset-ring inset-ring-border">
           {conflict.movable ? (
             <>
               <p>
@@ -837,7 +837,7 @@ export function SettingsPage() {
       <Page>
         <div className="space-y-5">
           <SignInMethodsCard />
-          <section className="squircle rounded-[var(--radius-xl)] bg-card shadow-[0_0_0_0.5px_var(--border),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
+          <section className="rounded-xl bg-card shadow-card space-y-4 p-5">
             <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Notifications</h2>
             <Field label="Timezone"><input className="input" value={tz} onChange={(e) => setTz(e.target.value)} /></Field>
             <label className="flex items-center gap-2 text-[13.5px]">
@@ -851,7 +851,7 @@ export function SettingsPage() {
             )}
             <button className="btn btn-primary" onClick={save}>Save</button>
           </section>
-          <section className="squircle rounded-[var(--radius-xl)] bg-card shadow-[0_0_0_0.5px_var(--border),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-3 p-5">
+          <section className="rounded-xl bg-card shadow-card space-y-3 p-5">
             <h2 className="text-[17px] font-semibold tracking-[-0.02em]">API tokens</h2>
             <p className="text-[13px] text-muted-foreground">For scripts and integrations: <span className="font-mono">Authorization: Bearer drk_…</span></p>
             {token ? <CopyField label="New token (shown once)" value={token} /> : <button className="btn btn-outline" onClick={async () => setToken((await api.createToken("settings")).token)}>Create token</button>}
@@ -872,7 +872,7 @@ export function CliApprovePage() {
   const valid = useMemo(() => /^[A-Z0-9]{4}-[A-Z0-9]{4}$/i.test(code.trim()), [code]);
   return (
     <div className="flex h-full flex-1 items-center justify-center p-6">
-      <div className="squircle rounded-[var(--radius-xl)] bg-card shadow-[0_0_0_0.5px_var(--border),0_10px_30px_-18px_rgb(0_0_0/0.25)] w-full max-w-sm p-6 text-center">
+      <div className="rounded-xl bg-card shadow-card w-full max-w-sm p-6 text-center">
         <Terminal className="mx-auto text-primary" />
         <h1 className="mt-3 text-lg font-semibold">Sign in the shipwith CLI</h1>
         {done ? (

@@ -72,7 +72,7 @@ const STEPS = [
 // A static miniature of the real app, in monochrome Liquid Glass.
 function ProductShot() {
   const row = (e: string, n: string, s: string, st: "" | "working" | "waiting", active = false) => (
-    <div key={n} className={`relative flex items-center gap-2.5 rounded-[12px] px-2 py-1.5 ${active ? "bg-secondary shadow-[inset_0_1px_0_rgb(255_255_255/0.1)]" : ""}`}>
+    <div key={n} className={`relative flex items-center gap-2.5 rounded-xl px-2 py-1.5 ${active ? "bg-secondary shadow-[inset_0_1px_0_rgb(255_255_255/0.1)]" : ""}`}>
       <Avatar emoji={e} size={26} status={st || undefined} />
       <span className="min-w-0">
         <span className="block text-[12.5px] font-medium">{n}</span>
@@ -81,16 +81,16 @@ function ProductShot() {
     </div>
   );
   return (
-    <div className="glass overflow-hidden rounded-[var(--radius-2xl)] p-2 text-left">
+    <div className="glass overflow-hidden rounded-2xl p-2 text-left">
       <div className="relative grid grid-cols-[220px_1fr] gap-2 max-sm:grid-cols-1">
-        <div className="glass space-y-0.5 rounded-[26px] p-2.5 max-sm:hidden">
+        <div className="glass space-y-0.5 rounded-3xl p-2.5 max-sm:hidden">
           <div className="relative mb-2 flex items-center gap-2 px-1 pt-1 text-[14px] font-semibold tracking-tight"><Logo size={22} /> shipwith</div>
           {row("⛵", "Primary", "Briefing sent", "", true)}
           {row("🦉", "Researcher", "Using web_fetch…", "working")}
           {row("🦖", "Engineer", "Waiting for you", "waiting")}
           {row("🐝", "Inbox Triage", "Nothing urgent", "")}
         </div>
-        <div className="relative flex min-h-[400px] flex-col rounded-[26px] bg-background/60">
+        <div className="relative flex min-h-[400px] flex-col rounded-3xl bg-background/60">
           <div className="flex items-center gap-2 p-3">
             <span className="glass flex items-center gap-2 rounded-full py-1 pr-3 pl-1">
               <Avatar emoji="⛵" size={24} />
@@ -99,7 +99,7 @@ function ProductShot() {
           </div>
           <div className="flex-1 space-y-3 px-4 pb-3 text-[12.5px]">
             <div className="flex justify-center">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-muted py-0.5 pr-2.5 pl-0.5 text-[11px] shadow-[inset_0_0_0_1px_var(--border)]">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-muted py-0.5 pr-2.5 pl-0.5 text-[11px] inset-ring inset-ring-border">
                 <span className="flex h-4 w-4 items-center justify-center rounded-full bg-primary text-primary-foreground"><Clock size={9} strokeWidth={3} /></span>
                 <b className="font-medium">Routine fired</b> <span className="text-muted-foreground">Morning briefing · 8:00</span>
               </span>
@@ -107,17 +107,17 @@ function ProductShot() {
             <div className="flex gap-2.5">
               <Avatar emoji="⛵" size={24} />
               <div className="min-w-0">
-                <div className="mb-1 flex items-center gap-1.5 text-[11px]"><b className="font-medium">Primary</b><span className="rounded-full px-1.5 font-mono text-[9.5px] tracking-wide text-muted-foreground uppercase shadow-[inset_0_0_0_1px_var(--border-strong)]">Sent to you</span></div>
+                <div className="mb-1 flex items-center gap-1.5 text-[11px]"><b className="font-medium">Primary</b><span className="rounded-full px-1.5 font-mono text-[9.5px] tracking-wide text-muted-foreground uppercase inset-ring inset-ring-strong">Sent to you</span></div>
                 <div className="bubble-them px-3 py-2 text-[12.5px] leading-snug">Good morning. Your 10:00 moved to 10:30, last night's deploy is green, and the Q3 doc has 4 comments waiting on you.</div>
               </div>
             </div>
             <div className="flex justify-end"><div className="bubble-me px-3 py-2">Ship the fix to staging</div></div>
-            <div className="squircle ml-8 overflow-hidden rounded-[20px] bg-card p-3 shadow-[0_0_0_1px_var(--border-strong),0_10px_24px_-12px_rgb(0_0_0/0.5)]">
+            <div className="ml-8 overflow-hidden rounded-2xl bg-card p-3 shadow-flyout">
               <div className="flex items-center gap-2">
                 <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-primary-foreground"><Bell size={12} strokeWidth={2.6} /></span>
                 <b className="text-[12.5px] font-medium">Allow Engineer to run a command?</b>
               </div>
-              <div className="mt-2 rounded-[10px] bg-muted px-2.5 py-1.5 font-mono text-[11px]">wrangler deploy --env staging</div>
+              <div className="mt-2 rounded-lg bg-muted px-2.5 py-1.5 font-mono text-[11px]">wrangler deploy --env staging</div>
               <div className="mt-2 grid grid-cols-2 gap-1.5 text-[11.5px] font-medium">
                 <span className="rounded-full bg-secondary py-1.5 text-center">Don't Allow</span>
                 <span className="rounded-full bg-primary py-1.5 text-center text-primary-foreground">Allow</span>
@@ -140,7 +140,7 @@ function Notification({ icon, app, title, body, time, className = "", delay = 0 
       initial={{ opacity: 0, y: -16, scale: 0.9, filter: "blur(10px)" }}
       animate={{ opacity: 1, y: [0, -6, 0], scale: 1, filter: "blur(0px)", transitionEnd: { filter: "none" } }}
       transition={{ opacity: { delay, duration: 0.5 }, filter: { delay, duration: 0.5 }, scale: { delay, type: "spring", stiffness: 300, damping: 18 }, y: { delay: delay + 0.6, duration: 6, repeat: Infinity, ease: "easeInOut" } }}
-      className={`glass lens absolute w-[300px] rounded-[26px] p-3 ${className}`}
+      className={`glass lens absolute w-[300px] rounded-3xl p-3 ${className}`}
     >
       <div className="relative flex gap-3">
         <span className="avatar-shape flex h-[38px] w-[38px] shrink-0 items-center justify-center bg-primary text-primary-foreground">{icon}</span>
@@ -161,7 +161,7 @@ function Cell({ className = "", eyebrow, title, body, icon, children }: { classN
   return (
     <motion.div {...reveal} className={`group relative flex flex-col p-8 transition-colors hover:bg-card sm:p-10 ${className}`}>
       <div className="flex items-center gap-3 text-muted-foreground">
-        <span className="flex h-8 w-8 items-center justify-center rounded-full text-foreground shadow-[inset_0_0_0_1px_var(--border-strong)]">{icon}</span>
+        <span className="flex h-8 w-8 items-center justify-center rounded-full text-foreground inset-ring inset-ring-strong">{icon}</span>
         {eyebrow && <Eyebrow>{eyebrow}</Eyebrow>}
       </div>
       <h3 className="mt-6 text-[22px] leading-[1.2] font-semibold tracking-[-0.035em]">{title}</h3>
@@ -192,12 +192,12 @@ export function Landing() {
   return (
     <div className="min-h-full overflow-x-hidden bg-background text-foreground">
       {/* nav */}
-      <header className="sticky top-0 z-40 border-b border-border bg-[color-mix(in_oklab,var(--background)_72%,transparent)] pt-[env(safe-area-inset-top)] backdrop-blur-xl backdrop-saturate-150">
+      <header className="sticky top-0 z-40 border-b border-border bg-background/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl backdrop-saturate-150">
         <nav className="mx-auto flex h-16 max-w-[1200px] items-center gap-6 px-5 sm:px-6">
           <Link to="/" className="flex items-center gap-2.5">
             <Logo size={26} />
             <span className="text-[17px] font-semibold tracking-[-0.04em]">shipwith</span>
-            <span className="hidden rounded-full px-2 py-0.5 font-mono text-[11px] text-muted-foreground shadow-[inset_0_0_0_1px_var(--border-strong)] sm:inline">26</span>
+            <span className="hidden rounded-full px-2 py-0.5 font-mono text-[11px] text-muted-foreground inset-ring inset-ring-strong sm:inline">26</span>
           </Link>
           <div className="hidden items-center gap-1 text-[14px] text-muted-foreground md:flex">
             {[["#schedule", "Schedule"], ["#how", "How it works"], ["#features", "Features"], ["#surfaces", "Surfaces"], ["#architecture", "Architecture"]].map(([href, label]) => (
@@ -221,14 +221,14 @@ export function Landing() {
         {/* hero */}
         <section className="relative overflow-hidden border-b border-border">
           <div className="pointer-events-none absolute inset-0 grid-bg opacity-60 [mask-image:radial-gradient(80%_70%_at_70%_40%,#000_10%,transparent_75%)]" />
-          <div className="pointer-events-none absolute top-[-20%] right-[-10%] h-[620px] w-[620px] rounded-full bg-[var(--foreground)] opacity-[0.06] blur-[120px]" />
+          <div className="pointer-events-none absolute top-[-20%] right-[-10%] h-[620px] w-[620px] rounded-full bg-foreground opacity-[0.06] blur-[120px]" />
           <div className="relative grid grid-cols-1 lg:grid-cols-[1fr_1.05fr]">
             <div className="flex min-w-0 flex-col justify-center px-6 pt-16 pb-14 sm:px-12 lg:border-r lg:border-border lg:py-28">
               <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="flex items-center gap-3">
-                <span className="inline-flex items-center gap-2 rounded-full py-1 pr-3 pl-2 font-mono text-[12px] shadow-[inset_0_0_0_1px_var(--border-strong)]">
+                <span className="inline-flex items-center gap-2 rounded-full py-1 pr-3 pl-2 font-mono text-[12px] inset-ring inset-ring-strong">
                   <span className="relative flex h-2 w-2">
-                    <span className="absolute inset-0 animate-ping rounded-full bg-[var(--foreground)] opacity-50" />
-                    <span className="relative h-2 w-2 rounded-full bg-[var(--foreground)]" />
+                    <span className="absolute inset-0 animate-ping rounded-full bg-foreground opacity-50" />
+                    <span className="relative h-2 w-2 rounded-full bg-foreground" />
                   </span>
                   shipwith --status <span className="text-foreground">always on</span>
                 </span>
@@ -267,7 +267,7 @@ export function Landing() {
                 <span className="text-foreground-2">uptime</span>
                 <span>→</span>
                 <span className="min-w-0 truncate">24/7 · 0 naps · ships while you sleep</span>
-                <span className="cursor-blink inline-block h-[1.1em] w-[0.55em] shrink-0 bg-[var(--foreground)]" />
+                <span className="cursor-blink inline-block h-[1.1em] w-[0.55em] shrink-0 bg-foreground" />
               </div>
             </motion.div>
           </div>
@@ -309,7 +309,7 @@ export function Landing() {
                     </div>
                   </div>
                   <div className="col-start-2 mt-3 sm:col-start-auto sm:mt-0">
-                    <span className="inline-flex h-6 items-center rounded-full px-2.5 font-mono text-[11px] tracking-[0.04em] text-foreground-2 uppercase shadow-[inset_0_0_0_1px_var(--border-strong)] group-hover:bg-primary group-hover:text-primary-foreground group-hover:shadow-none">{s.tag}</span>
+                    <span className="inline-flex h-6 items-center rounded-full px-2.5 font-mono text-[11px] tracking-[0.04em] text-foreground-2 uppercase inset-ring inset-ring-strong group-hover:bg-primary group-hover:text-primary-foreground group-hover:shadow-none">{s.tag}</span>
                   </div>
                 </motion.div>
               ))}
@@ -324,7 +324,7 @@ export function Landing() {
             {STEPS.map((s, i) => (
               <motion.div key={s.n} {...reveal} transition={{ ...reveal.transition, delay: i * 0.05 }} className="relative p-8 transition-colors hover:bg-card">
                 <div className="flex items-center justify-between">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full shadow-[inset_0_0_0_1px_var(--border-strong)]">{s.icon}</span>
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full inset-ring inset-ring-strong">{s.icon}</span>
                   <span className="font-pixel text-[28px] text-tertiary">{s.n}</span>
                 </div>
                 <h3 className="mt-10 text-[19px] font-semibold tracking-[-0.03em]">{s.title}</h3>
@@ -354,7 +354,7 @@ export function Landing() {
           <SectionHead eyebrow="Features" title="Built like infrastructure. Feels like a teammate." />
           <div className="cells grid-cols-1 border-t border-border md:grid-cols-3">
             <Cell className="md:col-span-2" eyebrow="Computer" icon={<Terminal size={15} />} title="A computer to work on" body="A persistent Linux machine per account, shared by your bots: terminal, files and browser. It sleeps when idle and wakes on the next task, right where it left off.">
-              <pre className="overflow-x-auto rounded-[14px] bg-card p-5 font-mono text-[13px] leading-relaxed text-foreground-2 shadow-[inset_0_0_0_1px_var(--border)]">
+              <pre className="overflow-x-auto rounded-xl bg-card p-5 font-mono text-[13px] leading-relaxed text-foreground-2 inset-ring inset-ring-border">
                 <span className="text-tertiary">$</span> git clone github.com/acme/api && cd api{"\n"}
                 <span className="text-tertiary">$</span> npm test{"\n"}
                 {"  "}<span className="text-foreground">✓ 214 passed</span> <span className="text-tertiary">(3.1s)</span>{"\n"}
@@ -364,8 +364,8 @@ export function Landing() {
             <Cell eyebrow="Safety" icon={<ShieldCheck size={15} />} title="Auto Review" body="An independent model checks every sensitive action. Unattended approvals expire in 10 minutes.">
               <div className="flex flex-wrap gap-2 font-mono text-[12px] uppercase">
                 <span className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-primary-foreground"><Check size={12} strokeWidth={3} /> Allow</span>
-                <span className="inline-flex items-center gap-1 rounded-full px-3 py-1 shadow-[inset_0_0_0_1px_var(--border-strong)]">Ask</span>
-                <span className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)]"><X size={12} strokeWidth={3} /> Deny</span>
+                <span className="inline-flex items-center gap-1 rounded-full px-3 py-1 inset-ring inset-ring-strong">Ask</span>
+                <span className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-muted-foreground inset-ring inset-ring-border"><X size={12} strokeWidth={3} /> Deny</span>
               </div>
             </Cell>
             <Cell eyebrow="Memory" icon={<Brain size={15} />} title="Memory you can see" body="Core facts in every prompt, notes searched on demand, shared facts for the team. Every write shows up, and you can edit any of it.">
@@ -384,7 +384,7 @@ export function Landing() {
             <Cell eyebrow="Teams" icon={<Users size={15} />} title="Teams of bots" body="Named bots with jobs. They message each other, share skills, and work together in group rooms.">
               <div className="flex -space-x-2.5">
                 {["⛵", "🦉", "🦖", "🐝", "🦊"].map((e) => (
-                  <span key={e} className="rounded-full ring-4 ring-[var(--background)]"><Avatar emoji={e} size={44} /></span>
+                  <span key={e} className="rounded-full ring-4 ring-background"><Avatar emoji={e} size={44} /></span>
                 ))}
               </div>
             </Cell>
@@ -404,7 +404,7 @@ export function Landing() {
               { icon: <SlackIcon size={19} />, name: "Slack", body: "Team bots in channels and DMs. Bind a bot to a channel, approve in the thread." },
             ].map((s, i) => (
               <motion.div key={s.name} {...reveal} transition={{ ...reveal.transition, delay: i * 0.05 }} className="group p-8 transition-colors hover:bg-card">
-                <span className="avatar-shape flex h-12 w-12 items-center justify-center bg-secondary shadow-[inset_0_1px_0_rgb(255_255_255/0.12),0_0_0_1px_var(--border-strong)] transition-colors group-hover:bg-primary group-hover:text-primary-foreground">{s.icon}</span>
+                <span className="avatar-shape flex h-12 w-12 items-center justify-center bg-secondary inset-ring inset-ring-strong transition-colors group-hover:bg-primary group-hover:text-primary-foreground">{s.icon}</span>
                 <h3 className="mt-6 text-[19px] font-semibold tracking-[-0.03em]">{s.name}</h3>
                 <p className="mt-1.5 text-[14.5px] leading-[1.6] text-muted-foreground">{s.body}</p>
               </motion.div>
@@ -434,21 +434,21 @@ export function Landing() {
             <motion.div {...reveal} className="p-6 font-mono text-[12.5px] sm:p-12">
               <div className="grid grid-cols-4 gap-2 text-center">
                 {["Web", "CLI", "Telegram", "Slack"].map((s) => (
-                  <div key={s} className="rounded-full py-2 shadow-[inset_0_0_0_1px_var(--border-strong)]">{s}</div>
+                  <div key={s} className="rounded-full py-2 inset-ring inset-ring-strong">{s}</div>
                 ))}
               </div>
               <div className="my-3 text-center text-[11px] text-muted-foreground uppercase">↓ one tool: send message ↓</div>
-              <div className="rounded-[16px] bg-card p-4 text-center shadow-[inset_0_0_0_1px_var(--border-strong)]">
+              <div className="rounded-2xl bg-card p-4 text-center inset-ring inset-ring-strong">
                 <div className="font-sans text-[15px] font-semibold">App server · Worker</div>
                 <div className="mt-0.5 text-muted-foreground">auth · REST · realtime hub · connectors</div>
               </div>
               <div className="my-3 text-center text-muted-foreground">↓</div>
               <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-[16px] bg-primary p-4 text-primary-foreground">
+                <div className="rounded-2xl bg-primary p-4 text-primary-foreground">
                   <div className="font-sans text-[15px] font-semibold">BotAgent DO</div>
                   <div className="mt-0.5 opacity-70">router · inbox · memory · routines</div>
                 </div>
-                <div className="rounded-[16px] bg-card p-4 shadow-[inset_0_0_0_1px_var(--border-strong)]">
+                <div className="rounded-2xl bg-card p-4 inset-ring inset-ring-strong">
                   <div className="font-sans text-[15px] font-semibold">Run engine</div>
                   <div className="mt-0.5 text-muted-foreground">Workflows | Temporal</div>
                 </div>
@@ -456,7 +456,7 @@ export function Landing() {
               <div className="my-3 text-center text-[11px] text-muted-foreground uppercase">↓ harness: model ⇄ tools · Auto Review ↓</div>
               <div className="grid grid-cols-3 gap-2 text-center">
                 {["Computer", "OpenRouter", "D1 · R2"].map((s) => (
-                  <div key={s} className="rounded-full py-2 shadow-[inset_0_0_0_1px_var(--border-strong)]">{s}</div>
+                  <div key={s} className="rounded-full py-2 inset-ring inset-ring-strong">{s}</div>
                 ))}
               </div>
             </motion.div>
@@ -475,7 +475,7 @@ export function Landing() {
               [<Bot size={14} key="d" />, "Other bots"],
               [<ShieldCheck size={14} key="e" />, "Your approvals"],
             ].map(([icon, label]) => (
-              <span key={label as string} className="inline-flex h-9 items-center gap-2 rounded-full px-4 text-[14px] text-foreground-2 shadow-[inset_0_0_0_1px_var(--border-strong)]">
+              <span key={label as string} className="inline-flex h-9 items-center gap-2 rounded-full px-4 text-[14px] text-foreground-2 inset-ring inset-ring-strong">
                 {icon}
                 {label}
               </span>
@@ -487,7 +487,7 @@ export function Landing() {
         <section className="relative overflow-hidden border-b border-border px-6 py-28 text-center sm:px-12">
           {corners}
           <div className="pointer-events-none absolute inset-0 grid-bg [mask-image:radial-gradient(60%_70%_at_50%_100%,#000_10%,transparent_75%)]" />
-          <div className="pointer-events-none absolute bottom-[-40%] left-1/2 h-[520px] w-[820px] -translate-x-1/2 rounded-full bg-[var(--foreground)] opacity-[0.08] blur-[100px]" />
+          <div className="pointer-events-none absolute bottom-[-40%] left-1/2 h-[520px] w-[820px] -translate-x-1/2 rounded-full bg-foreground opacity-[0.08] blur-[100px]" />
           <motion.div {...reveal} className="relative mx-auto max-w-3xl">
             <Eyebrow>Your first bot is ready</Eyebrow>
             <h2 className="mt-5 text-[44px] leading-[1] font-semibold tracking-[-0.06em] sm:text-[72px]">
@@ -533,7 +533,7 @@ export function Landing() {
           </div>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-border px-6 py-5 text-[13px] text-muted-foreground sm:px-12">
             <span className="inline-flex items-center gap-2 text-foreground-2">
-              <span className="h-2 w-2 rounded-full bg-[var(--foreground)] shadow-[0_0_8px_var(--foreground)]" /> All bots always on
+              <span className="h-2 w-2 rounded-full bg-foreground " /> All bots always on
             </span>
             <span>© 2026 shipwith</span>
             <button onClick={toggleTheme} className="btn btn-secondary btn-icon ml-auto h-8 w-8" aria-label="Toggle appearance" title="Toggle appearance">

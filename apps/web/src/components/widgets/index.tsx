@@ -102,7 +102,7 @@ export function TraceWidget({ botId, runId, compact = false }: { botId: string; 
   const body = t.missing ? (
     <p className="px-1 py-2 text-[13px] text-muted-foreground">This run's trace isn't available any more.</p>
   ) : t.loading ? (
-    <div className="h-[120px] animate-pulse rounded-[12px] bg-muted" />
+    <div className="h-[120px] animate-pulse rounded-xl bg-muted" />
   ) : t.spans.length === 0 ? (
     <p className="px-1 py-2 text-[13px] text-muted-foreground">This run finished before traces were recorded.</p>
   ) : (
@@ -141,10 +141,10 @@ export function ContextWidget({ botId, snapshot, tokens }: { botId: string; snap
       asks={["What do you remember about me?", "What could you forget to free up space?"]}
       right={
         snapshot ? (
-          <span className="flex shrink-0 rounded-[9px] bg-muted p-0.5 text-[11.5px] shadow-[inset_0_0_0_1px_var(--border)]" role="tablist" aria-label="Which context">
+          <span className="flex shrink-0 rounded-md bg-muted p-0.5 text-[11.5px] inset-ring inset-ring-border" role="tablist" aria-label="Which context">
             {(["Then", "Now"] as const).map((label) => (
               // Then: the snapshot taken when this was shown. Now: the context as it is.
-              <button key={label} role="tab" aria-selected={(label === "Now") === showNow} onClick={() => setShowNow(label === "Now")} className={`rounded-[7px] px-2 py-0.5 ${(label === "Now") === showNow ? "bg-card text-foreground shadow-[0_0_0_0.5px_var(--border)]" : "text-muted-foreground"}`}>
+              <button key={label} role="tab" aria-selected={(label === "Now") === showNow} onClick={() => setShowNow(label === "Now")} className={`rounded-sm px-2 py-0.5 ${(label === "Now") === showNow ? "bg-card text-foreground shadow-card" : "text-muted-foreground"}`}>
                 {label}
               </button>
             ))}
@@ -152,7 +152,7 @@ export function ContextWidget({ botId, snapshot, tokens }: { botId: string; snap
         ) : null
       }
     >
-      {data && agent ? <ContextMap data={data} agents={[agent]} agentId={botId} onSelectAgent={() => {}} /> : <div className="h-[200px] animate-pulse rounded-[12px] bg-muted" />}
+      {data && agent ? <ContextMap data={data} agents={[agent]} agentId={botId} onSelectAgent={() => {}} /> : <div className="h-[200px] animate-pulse rounded-xl bg-muted" />}
     </WidgetCard>
   );
 }

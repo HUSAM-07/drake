@@ -10,7 +10,7 @@ import { useTheme } from "../lib/theme";
 import { Avatar, LiquidButton, Logo, timeAgo } from "./ui";
 
 
-const rowClass = (active: boolean) => `group relative isolate flex items-center gap-2.5 rounded-[14px] px-2 py-[7px] transition-colors duration-200 ${active ? "" : "hover:bg-muted"}`;
+const rowClass = (active: boolean) => `group relative isolate flex items-center gap-2.5 rounded-lg px-2 py-[7px] transition-colors duration-200 ${active ? "" : "hover:bg-muted"}`;
 
 /** The selection is one drop of glass that flows from row to row (shared layout). */
 function Selection({ active }: { active: boolean }) {
@@ -18,7 +18,7 @@ function Selection({ active }: { active: boolean }) {
     <motion.span
       layoutId="sidebar-selection"
       transition={morphSpring}
-      className="absolute inset-0 -z-[1] rounded-[14px] bg-secondary shadow-[inset_0_1px_0_rgb(255_255_255/0.14),0_0_0_1px_var(--border),0_6px_16px_-8px_rgb(0_0_0/0.6)]"
+      className="absolute inset-0 -z-[1] rounded-lg bg-accent"
     />
   ) : null;
 }
@@ -79,12 +79,12 @@ function ProjectGroup({ project, bots, onNavigate }: { project: Project; bots: B
     }
   };
   return (
-    <div {...drop.props} className={`rounded-[16px] transition-shadow ${drop.over ? "shadow-[0_0_0_1.5px_var(--foreground)]" : ""}`}>
+    <div {...drop.props} className={`rounded-2xl transition-shadow ${drop.over ? "ring-[1.5px] ring-foreground" : ""}`}>
       <NavLink to={`/app/project/${project.id}`} onClick={onNavigate} className={({ isActive }) => rowClass(isActive)}>
         {({ isActive }) => (
           <>
             <Selection active={isActive} />
-            <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[11px] bg-muted text-[17px] shadow-[inset_0_0_0_1px_var(--border)]">{project.emoji}</span>
+            <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg bg-muted text-[17px] inset-ring inset-ring-border">{project.emoji}</span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[15px] font-medium tracking-[-0.02em]">{project.name}</span>
               <span className="block truncate text-[13px] text-muted-foreground">
@@ -154,7 +154,7 @@ function BotRow({ bot, onNavigate }: { bot: BotSummary; onNavigate?: () => void 
           {bot.attention > 0 ? (
             <span className="orb-pulse ml-auto flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold text-primary-foreground">{bot.attention}</span>
           ) : bot.unread > 0 ? (
-            <span className="ml-auto flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-secondary px-1 text-[11px] font-semibold text-foreground shadow-[inset_0_0_0_1px_var(--border-strong)]" aria-label={`${bot.unread} unread`}>
+            <span className="ml-auto flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-secondary px-1 text-[11px] font-semibold text-foreground inset-ring inset-ring-strong" aria-label={`${bot.unread} unread`}>
               {bot.unread}
             </span>
           ) : null}
@@ -218,18 +218,18 @@ export function Sidebar({ onNew, onNewGroup, onNewProject, onSearch, onLogout, o
   const iconBtn = "flex h-8 w-8 items-center justify-center rounded-full text-foreground-2 transition-colors hover:bg-secondary hover:text-foreground";
 
   return (
-    <aside className="glass flex h-full w-full flex-col overflow-hidden rounded-[var(--radius-2xl)]">
+    <aside className="glass flex h-full w-full flex-col overflow-hidden rounded-2xl md:rounded-none md:border-0 md:border-r md:border-border md:bg-card md:shadow-none">
       <div className="relative flex items-center gap-2.5 px-4 pt-4 pb-3">
         <Logo size={30} />
         <span className="text-[19px] font-bold tracking-[-0.03em]">shipwith</span>
-        <span className={`ml-1 h-2 w-2 rounded-full ${connected ? "bg-[var(--foreground)] shadow-[0_0_8px_var(--foreground)]" : "bg-tertiary"}`} title={connected ? "Live" : "Reconnecting…"} />
+        <span className={`ml-1 h-2 w-2 rounded-full ${connected ? "bg-foreground " : "bg-tertiary"}`} title={connected ? "Live" : "Reconnecting…"} />
         <LiquidButton className="btn-glass btn-icon ml-auto h-8 w-8" onClick={onNew} aria-label="New bot" title="New bot">
           <Plus size={18} strokeWidth={2.2} />
         </LiquidButton>
       </div>
 
       <div className="relative px-3 pb-2">
-        <button onClick={onSearch} className="flex h-9 w-full items-center gap-2 rounded-[12px] bg-muted px-3 text-left text-[15px] text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:bg-secondary">
+        <button onClick={onSearch} className="flex h-9 w-full items-center gap-2 rounded-xl bg-muted px-3 text-left text-[15px] text-muted-foreground inset-ring inset-ring-border transition-colors hover:bg-secondary">
           <Search size={16} strokeWidth={2.2} />
           <span className="flex-1">Search</span>
           <span className="kbd">⌘K</span>
@@ -247,7 +247,7 @@ export function Sidebar({ onNew, onNewGroup, onNewProject, onSearch, onLogout, o
             ))}
           </>
         )}
-        <div {...looseDrop.props} className={`rounded-[16px] transition-shadow ${looseDrop.over ? "shadow-[0_0_0_1.5px_var(--foreground)]" : ""}`}>
+        <div {...looseDrop.props} className={`rounded-2xl transition-shadow ${looseDrop.over ? "ring-[1.5px] ring-foreground" : ""}`}>
           <SectionLabel action={<button className="text-muted-foreground transition-colors hover:text-foreground" onClick={onNew} aria-label="New bot"><Plus size={16} strokeWidth={2.4} /></button>}>Bots</SectionLabel>
           {loose.map((b) => (
             <BotRow key={b.id} bot={b} onNavigate={onNavigate} />
@@ -257,7 +257,7 @@ export function Sidebar({ onNew, onNewGroup, onNewProject, onSearch, onLogout, o
         <SectionLabel action={<button className="text-muted-foreground transition-colors hover:text-foreground" onClick={onNewProject} aria-label="New project"><Plus size={16} strokeWidth={2.4} /></button>}>Projects</SectionLabel>
         {projects.length === 0 && (
           <button onClick={onNewProject} className={`${rowClass(false)} w-full text-left text-[14px] text-muted-foreground`}>
-            <span className="flex h-[34px] w-[34px] items-center justify-center rounded-[11px] border border-dashed border-strong"><Plus size={16} /></span>
+            <span className="flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-dashed border-strong"><Plus size={16} /></span>
             Group agents with a task board
           </button>
         )}
@@ -268,7 +268,7 @@ export function Sidebar({ onNew, onNewGroup, onNewProject, onSearch, onLogout, o
         <SectionLabel action={<button className="text-muted-foreground transition-colors hover:text-foreground" onClick={onNewGroup} aria-label="New group"><Plus size={16} strokeWidth={2.4} /></button>}>Groups</SectionLabel>
         {groups.length === 0 && (
           <button onClick={onNewGroup} className={`${rowClass(false)} w-full text-left text-[14px] text-muted-foreground`}>
-            <span className="flex h-[34px] w-[34px] items-center justify-center rounded-[11px] border border-dashed border-strong"><Users size={16} /></span>
+            <span className="flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-dashed border-strong"><Users size={16} /></span>
             Put 2–6 bots in a room
           </button>
         )}
@@ -277,7 +277,7 @@ export function Sidebar({ onNew, onNewGroup, onNewProject, onSearch, onLogout, o
             {({ isActive }) => (
               <>
             <Selection active={isActive} />
-            <span className="avatar-shape flex h-[34px] w-[34px] items-center justify-center bg-[linear-gradient(160deg,var(--border-strong),var(--muted))] text-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.2),0_0_0_1px_var(--border)]">
+            <span className="avatar-shape flex h-[34px] w-[34px] items-center justify-center bg-muted text-foreground inset-ring inset-ring-border">
               <Hash size={17} strokeWidth={2.4} />
             </span>
             <span className="min-w-0 flex-1">

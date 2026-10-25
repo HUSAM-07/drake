@@ -79,7 +79,7 @@ export function ModelMark({ model, emoji, size = 40 }: { model: string | null | 
   const inner = size * 0.52;
   return (
     <span
-      className="flex shrink-0 items-center justify-center rounded-[11px] bg-[var(--bd-card)] text-foreground shadow-[0_0_0_1px_var(--bd-line),0_1px_2px_rgb(0_0_0/0.06)] dark:bg-transparent dark:shadow-none"
+      className="flex shrink-0 items-center justify-center rounded-lg bg-elevated text-foreground shadow-card dark:bg-transparent dark:shadow-none"
       style={{ width: size, height: size }}
     >
       {vendor === "anthropic" ? (

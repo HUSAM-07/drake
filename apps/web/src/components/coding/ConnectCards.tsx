@@ -8,7 +8,7 @@ import { onCodingEvent, toast } from "../../lib/store";
 import { timeAgo } from "../ui";
 import { GithubIcon } from "@/components/Brand";
 
-const CARD = "squircle rounded-[var(--radius-xl)] bg-card shadow-[0_0_0_0.5px_var(--border),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5";
+const CARD = "rounded-xl bg-card shadow-card space-y-4 p-5";
 
 function Head({ icon, title, sub, connected }: { icon: React.ReactNode; title: string; sub: string; connected?: boolean }) {
   return (
@@ -109,10 +109,10 @@ function AgentsCard({ setup, busy, run }: CardProps) {
       <div className="space-y-2">
         <h3 className="text-[13px] font-semibold text-foreground-2">On your machine</h3>
         <p className="text-[12.5px] text-muted-foreground">Run this where you're signed in to Claude Code or Codex. It runs your agents in git worktrees under ~/.shipwith and streams what they do here.</p>
-        <pre className="overflow-x-auto rounded-[14px] bg-muted p-3 font-mono text-[12.5px]">{`npx shipwith login${server}\nnpx shipwith runner`}</pre>
+        <pre className="overflow-x-auto rounded-xl bg-muted p-3 font-mono text-[12.5px]">{`npx shipwith login${server}\nnpx shipwith runner`}</pre>
         {setup.runners.map((r) => (
-          <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-[14px] bg-muted px-3 py-2.5 shadow-[inset_0_0_0_1px_var(--border)]">
-            <span className={`h-2 w-2 rounded-full ${r.connected ? "bg-[var(--success)]" : "bg-secondary"}`} />
+          <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-xl bg-muted px-3 py-2.5 inset-ring inset-ring-border">
+            <span className={`h-2 w-2 rounded-full ${r.connected ? "bg-success" : "bg-secondary"}`} />
             <span className="text-[14px] font-medium">{r.name}</span>
             <span className="text-[12px] text-muted-foreground">{r.connected ? "online" : `seen ${timeAgo(r.lastSeen)}`}</span>
             <DriverChips runner={r} />
@@ -148,7 +148,7 @@ function AgentsCard({ setup, busy, run }: CardProps) {
                 Open Anthropic sign-in <ExternalLink size={13} />
               </a>
             ) : (
-              <pre className="max-h-40 overflow-auto rounded-[12px] bg-muted p-2 font-mono text-[12px] whitespace-pre-wrap">{login.output || "Starting Claude Code…"}</pre>
+              <pre className="max-h-40 overflow-auto rounded-xl bg-muted p-2 font-mono text-[12px] whitespace-pre-wrap">{login.output || "Starting Claude Code…"}</pre>
             )}
             <div className="flex gap-2">
               <input className="input font-mono text-[12.5px]" placeholder="Paste the code" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" />
@@ -216,7 +216,7 @@ function CloudflareCard({ setup, busy, run }: CardProps) {
             </a>{" "}
             and copy the account ID from your dashboard's sidebar. It's stored encrypted and only used for your deploys.
           </p>
-          <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3">
+          <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
             <p className="min-w-[220px] flex-1 text-[12px] text-muted-foreground">
               Agents on your machine? Skip the token: the runner deploys with that machine's own <span className="font-mono">wrangler login</span>, so no Cloudflare credential reaches shipwith. Add the account ID if you have several.
             </p>

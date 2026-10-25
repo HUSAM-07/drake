@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react"
 import { Link } from "react-router-dom";
 import type { BotStatus } from "@shipwith/core";
 import { Toaster } from "@/components/ui/sonner";
+import { ThinkingLoader } from "@/components/ui/thinking-loader";
 import { morphSpring } from "../lib/motion";
 import { FrostCloud } from "./illustrations/frost-cloud";
 import { GlowCloud } from "./illustrations/glow-cloud";
@@ -34,7 +35,7 @@ export function Avatar({ emoji, color, size = 28, status }: { emoji: string; col
     <span className="relative inline-flex shrink-0" style={{ width: size, height: size }}>
       <span
         className="avatar-shape inline-flex h-full w-full items-center justify-center overflow-hidden"
-        style={{ boxShadow: "inset 0 1px 0 rgb(255 255 255 / .22), 0 0 0 1px var(--border), 0 4px 10px -4px rgb(0 0 0 / .45)" }}
+        style={{ boxShadow: "var(--shadow-card)" }}
       >
         {/* Zoomed in so the cloud fills its sky and the eyes read even at 16px. */}
         <span aria-hidden className="block h-full w-full" style={{ transform: "scale(1.5) translateY(1%)" }}>
@@ -67,20 +68,9 @@ export function statusLabel(s: BotStatus): string {
   return s === "working" ? "Working" : s === "waiting" ? "Needs your approval" : s === "error" ? "Last run failed" : "Idle";
 }
 
-/** iMessage typing bubble. */
+/** The "agent is working" pill: AffectUI's thinking loader, showing the current step. */
 export function Thinking({ label }: { label?: string }) {
-  return (
-    <span className="inline-flex items-center gap-2.5">
-      <span className="bubble-them inline-flex h-9 items-center px-3.5" aria-hidden>
-        <span className="thinking">
-          <span />
-          <span />
-          <span />
-        </span>
-      </span>
-      {label && <span className="text-[13px] text-muted-foreground">{label}</span>}
-    </span>
-  );
+  return <ThinkingLoader phases={[label ?? "Thinking"]} phase={0} size="sm" variant="pill" />;
 }
 
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
@@ -149,7 +139,7 @@ export function clock(at: number): string {
 export function Empty({ icon, title, children }: { icon: ReactNode; title: string; children?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
-      <div className="squircle mb-4 flex h-14 w-14 items-center justify-center rounded-[18px] bg-muted text-muted-foreground">{icon}</div>
+      <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-muted text-muted-foreground">{icon}</div>
       <h3 className="text-[17px] font-semibold">{title}</h3>
       {children && <div className="mt-1.5 max-w-sm text-[15px] text-muted-foreground">{children}</div>}
     </div>

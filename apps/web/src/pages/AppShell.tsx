@@ -24,7 +24,7 @@ function BotRoute({ panelOpen, setPanelOpen }: { panelOpen: boolean; setPanelOpe
     <>
       <ChatView bot={bot} panelOpen={panelOpen} onTogglePanel={() => setPanelOpen(!panelOpen)} />
       <AnimatePresence>
-        {panelOpen && <motion.div key="scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-30 bg-black/40 xl:hidden" onClick={() => setPanelOpen(false)} />}
+        {panelOpen && <motion.div key="scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-30 bg-overlay xl:hidden" onClick={() => setPanelOpen(false)} />}
         {panelOpen && (
           <motion.div
             key="panel"
@@ -33,7 +33,7 @@ function BotRoute({ panelOpen, setPanelOpen }: { panelOpen: boolean; setPanelOpe
             exit={{ opacity: 0, x: 40, scaleX: 0.9, filter: "blur(10px)" }}
             transition={morphSpring}
             style={{ originX: 1 }}
-            className="fixed inset-y-0 right-0 z-30 w-full max-w-[400px] pt-[calc(env(safe-area-inset-top)+0.625rem)] pr-[calc(env(safe-area-inset-right)+0.625rem)] pb-[calc(env(safe-area-inset-bottom)+0.625rem)] pl-2.5 xl:static xl:z-auto xl:w-[380px] xl:p-2.5 xl:pl-0"
+            className="fixed inset-y-0 right-0 z-30 w-full max-w-[400px] pt-[calc(env(safe-area-inset-top)+0.625rem)] pr-[calc(env(safe-area-inset-right)+0.625rem)] pb-[calc(env(safe-area-inset-bottom)+0.625rem)] pl-2.5 xl:static xl:z-auto xl:w-[380px] xl:p-0"
           >
             <BotPanel bot={bot} onClose={() => setPanelOpen(false)} />
           </motion.div>
@@ -149,19 +149,19 @@ export function AppShell() {
     <div className="wallpaper safe-area flex h-full overflow-hidden">
       {/* A drawer below md: off-screen and inert until opened, so focus and screen readers skip it. */}
       <div
-        className={`fixed inset-y-0 left-0 z-40 w-[min(312px,calc(100vw-3rem))] pt-[calc(env(safe-area-inset-top)+0.625rem)] pr-2.5 pb-[calc(env(safe-area-inset-bottom)+0.625rem)] pl-[calc(env(safe-area-inset-left)+0.625rem)] transition-transform duration-500 ease-[var(--ease-spring)] md:static md:w-[272px] md:translate-x-0 lg:w-[312px] md:p-2.5 md:pr-0 ${drawer ? "translate-x-0" : "-translate-x-[105%]"}`}
+        className={`fixed inset-y-0 left-0 z-40 w-[min(312px,calc(100vw-3rem))] pt-[calc(env(safe-area-inset-top)+0.625rem)] pr-2.5 pb-[calc(env(safe-area-inset-bottom)+0.625rem)] pl-[calc(env(safe-area-inset-left)+0.625rem)] transition-transform duration-500 ease-out md:static md:w-[272px] md:translate-x-0 lg:w-[288px] md:p-0 ${drawer ? "translate-x-0" : "-translate-x-[105%]"}`}
         inert={!desktop && !drawer}
       >
         <Sidebar onNew={() => setNewBot(true)} onNewGroup={() => setNewGroup(true)} onNewProject={() => setNewProject(true)} onSearch={() => setPalette(true)} onLogout={logout} onNavigate={() => setDrawer(false)} />
       </div>
       <AnimatePresence>
-        {drawer && <motion.div key="scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-30 bg-black/50 md:hidden" onClick={() => setDrawer(false)} />}
+        {drawer && <motion.div key="scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-30 bg-overlay md:hidden" onClick={() => setDrawer(false)} />}
       </AnimatePresence>
       <button className="btn btn-glass btn-icon fixed top-[calc(env(safe-area-inset-top)+0.75rem)] left-[calc(env(safe-area-inset-left)+0.75rem)] z-30 h-11 w-11 md:hidden" onClick={() => setDrawer(true)} aria-label="Open sidebar" aria-expanded={drawer}>
         <Menu size={19} />
       </button>
       {/* `*:min-w-0` lets every page shrink below its content's width instead of overflowing on phones. */}
-      <main className="relative flex min-w-0 flex-1 bg-[color-mix(in_oklab,var(--card)_55%,transparent)] *:min-w-0">
+      <main className="relative flex min-w-0 flex-1 bg-background *:min-w-0">
         <Routes>
           <Route index element={<Home />} />
           <Route path="bot/:id" element={<BotRoute panelOpen={panelOpen} setPanelOpen={setPanelOpen} />} />

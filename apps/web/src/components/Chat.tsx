@@ -34,6 +34,7 @@ import type { Entry } from "../lib/api";
 import { api } from "../lib/api";
 import { ACCEPTED_IMAGES, prepareImage } from "../lib/images";
 import { actions, freshIds, toast, useStore } from "../lib/store";
+import { EmailCard } from "./EmailCard";
 import { MigrationCard, SupabaseMark, SupabaseStatusLine } from "./MigrationCard";
 import { liquidSpring, materialize } from "../lib/motion";
 import { Markdown } from "./Markdown";
@@ -121,9 +122,9 @@ function ToolChip({ call, result }: { call: ToolCall; result?: Entry }) {
   const pending = !result;
   return (
     <div>
-      <button onClick={() => setOpen((v) => !v)} className="group inline-flex max-w-full items-center gap-2 rounded-full bg-muted py-1 pr-2.5 pl-1 text-left text-[13px] shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:bg-secondary">
+      <button onClick={() => setOpen((v) => !v)} className="group inline-flex max-w-full items-center gap-2 rounded-full bg-muted py-1 pr-2.5 pl-1 text-left text-[13px] inset-ring inset-ring-border transition-colors hover:bg-secondary">
         <span className={`flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full ${pending ? "bg-secondary text-foreground" : "bg-primary text-primary-foreground"}`}>
-          {pending ? <span className="spin block h-2.5 w-2.5 rounded-full border-[1.5px] border-[var(--foreground)] border-t-transparent" /> : meta.icon}
+          {pending ? <span className="spin block h-2.5 w-2.5 rounded-full border-[1.5px] border-foreground border-t-transparent" /> : meta.icon}
         </span>
         <span className="shrink-0 font-medium tracking-[-0.015em]">{meta.label}</span>
         <span className="truncate font-mono text-[12px] text-muted-foreground">{toolSummary(call)}</span>
@@ -157,7 +158,7 @@ export function ApprovalCard({ approval, compact }: { approval: Approval; compac
   };
   const meta = toolMeta(approval.tool);
   return (
-    <motion.div layout initial={{ opacity: 0, scale: 0.97, y: 6 }} animate={{ opacity: 1, scale: 1, y: 0 }} transition={spring} className="squircle overflow-hidden rounded-[var(--radius-xl)] bg-card shadow-[0_0_0_1px_var(--border-strong),0_14px_36px_-16px_rgb(0_0_0/0.7)]">
+    <motion.div layout initial={{ opacity: 0, scale: 0.97, y: 6 }} animate={{ opacity: 1, scale: 1, y: 0 }} transition={spring} className="overflow-hidden rounded-xl bg-card shadow-flyout">
       <div className="flex items-start gap-3 p-4 pb-3">
         {compact || !bot ? (
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.35)]">
@@ -172,7 +173,7 @@ export function ApprovalCard({ approval, compact }: { approval: Approval; compac
             <span className="chip h-5 font-mono text-[11px]">{approval.tool}</span>
             {approval.unattended && <span>Expires in {Math.ceil(remaining / 60000)} min</span>}
           </div>
-          <pre className="mt-3 max-h-40 overflow-auto rounded-[12px] bg-muted p-3 font-mono text-[12.5px] whitespace-pre-wrap">
+          <pre className="mt-3 max-h-40 overflow-auto rounded-xl bg-muted p-3 font-mono text-[12.5px] whitespace-pre-wrap">
             {approval.tool === "shell" ? String(approval.args.command) : JSON.stringify(approval.args, null, 2)}
           </pre>
           <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-muted-foreground">
@@ -256,6 +257,7 @@ type Row =
   /** Supabase schema / dry-run / query calls in a row collapse into one status line that updates in place. */
   | { kind: "supabase"; key: string; call: ToolCall; result?: Entry; botId: string }
   | { kind: "migration"; call: ToolCall; result?: Entry; approval?: Approval }
+  | { kind: "email"; call: ToolCall; result?: Entry; approval?: Approval; bot: BotSummary }
   /** A widget: one the agent showed (show_widget) or the app posted (/trace, compaction). */
   | { kind: "widget"; key: string; data: WidgetData; botId: string; label?: string; runId: string | null }
   | { kind: "note"; entry: Entry };
@@ -283,6 +285,7 @@ function buildRows(entries: Entry[], bot: BotSummary, approvals: Approval[]): Ro
           if (last?.kind === "supabase") Object.assign(last, { call: c, result });
           else rows.push({ kind: "supabase", key: `${e.id}-sb`, call: c, result, botId: bot.id });
         } else if (c.function.name === "supabase_apply_migration") rows.push({ kind: "migration", call: c, result, approval });
+        else if (c.function.name === "gmail_send") rows.push({ kind: "email", call: c, result, approval, bot });
         else if (c.function.name === "show_widget" && isWidgetData(result?.data)) rows.push({ kind: "widget", key: c.id, data: result.data, botId: bot.id, runId: e.runId ?? null });
         else if (last?.kind === "tools") last.calls.push({ call: c, result, approval });
         else rows.push({ kind: "tools", key: `${e.id}-${c.id}`, calls: [{ call: c, result, approval }] });
@@ -296,7 +299,7 @@ function buildRows(entries: Entry[], bot: BotSummary, approvals: Approval[]): Ro
   return rows;
 }
 
-const rowKey = (r: Row) => (r.kind === "tools" || r.kind === "supabase" || r.kind === "widget" ? r.key : r.kind === "migration" ? r.call.id : r.kind === "send" ? `${r.entry.id}-send` : r.entry.id);
+const rowKey = (r: Row) => (r.kind === "tools" || r.kind === "supabase" || r.kind === "widget" ? r.key : r.kind === "migration" || r.kind === "email" ? r.call.id : r.kind === "send" ? `${r.entry.id}-send` : r.entry.id);
 
 /** The Supabase project a call targets, for "Reading acme-prod's schema" before the result names it. */
 function useSupabaseName(call: ToolCall, botId: string | undefined): string | null {
@@ -369,7 +372,7 @@ function RevealMarkdown({ text, reveal, className }: { text: string; reveal: boo
   );
 }
 
-const MENTION_STYLE: Record<string, string> = { Supabase: "bg-[var(--mig-green-bg)] text-[var(--mig-green)]" };
+const MENTION_STYLE: Record<string, string> = { Supabase: "bg-success-subtle text-success" };
 
 /** "@Supabase" in a sent message becomes a chip. */
 function WithMentions({ text }: { text: string }) {
@@ -378,7 +381,7 @@ function WithMentions({ text }: { text: string }) {
     <>
       {parts.map((p, i) =>
         i % 2 ? (
-          <span key={i} className={`rounded-[7px] px-1.5 py-[1px] font-medium ${MENTION_STYLE[p.slice(1)] ?? "bg-secondary"}`}>
+          <span key={i} className={`rounded-sm px-1.5 py-[1px] font-medium ${MENTION_STYLE[p.slice(1)] ?? "bg-secondary"}`}>
             {p.slice(1)}
           </span>
         ) : (
@@ -412,7 +415,7 @@ function RowView({ row }: { row: Row }) {
       const w = WAKE[row.entry.wake!.kind] ?? WAKE.heartbeat;
       return (
         <div className="flex justify-center">
-          <div className="inline-flex max-w-full items-center gap-2 rounded-full bg-muted py-1 pr-3 pl-1 text-[12.5px] shadow-[inset_0_0_0_1px_var(--border)]">
+          <div className="inline-flex max-w-full items-center gap-2 rounded-full bg-muted py-1 pr-3 pl-1 text-[12.5px] inset-ring inset-ring-border">
             <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">{w.icon}</span>
             <span className="shrink-0 font-semibold">{w.label(row.entry)}</span>
             <span className="truncate text-muted-foreground">{row.entry.text.replace(/^Routine "[^"]+" fired\.\s*/, "").replace(/^Task: /, "").split("\n")[0]}</span>
@@ -430,7 +433,7 @@ function RowView({ row }: { row: Row }) {
             <div className="mb-1 flex items-center gap-2 text-[13px]">
               <span className="font-semibold tracking-[-0.015em]">{row.bot.name}</span>
               {row.kind === "send" && (
-                <span className="inline-flex h-5 items-center gap-1 rounded-full px-2 font-mono text-[10px] font-medium tracking-[0.04em] text-foreground-2 uppercase shadow-[inset_0_0_0_1px_var(--border-strong)]">
+                <span className="inline-flex h-5 items-center gap-1 rounded-full px-2 font-mono text-[10px] font-medium tracking-[0.04em] text-foreground-2 uppercase inset-ring inset-ring-strong">
                   <Send size={9} strokeWidth={2.6} /> Sent to you
                 </span>
               )}
@@ -467,6 +470,12 @@ function RowView({ row }: { row: Row }) {
           <SupabaseRow call={row.call} result={row.result} botId={row.botId} />
         </div>
       );
+    case "email":
+      return (
+        <div className="pl-[42px]">
+          <EmailCard call={row.call} result={row.result} approval={row.approval} agent={row.bot.name} />
+        </div>
+      );
     case "migration":
       return (
         <div className="pl-[42px]">
@@ -485,7 +494,7 @@ function RowView({ row }: { row: Row }) {
         </div>
       );
     case "note":
-      return <div className="mx-auto max-w-md rounded-[16px] bg-muted px-4 py-2.5 text-center text-[13px] text-muted-foreground">{row.entry.text}</div>;
+      return <div className="mx-auto max-w-md rounded-2xl bg-muted px-4 py-2.5 text-center text-[13px] text-muted-foreground">{row.entry.text}</div>;
   }
 }
 
@@ -606,7 +615,7 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
                     whileTap={{ scale: 0.97 }}
                     transition={spring}
                     onClick={() => actions.send(bot.id, s.text)}
-                    className="glass flex items-start gap-3 rounded-[20px] p-3.5 text-left text-[15px] leading-snug tracking-[-0.015em]"
+                    className="glass flex items-start gap-3 rounded-2xl p-3.5 text-left text-[15px] leading-snug tracking-[-0.015em]"
                   >
                     <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
                       {s.icon}
@@ -661,7 +670,7 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
         placeholder={mentions.length ? "Ask anything, @ for connectors, / for views" : `Message ${bot.name}, or / for views`}
         chip={
           project && (
-            <Link to={`/app/project/${project.id}`} className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-[12.5px] text-foreground-2 shadow-[inset_0_0_0_1px_var(--border)] hover:text-foreground">
+            <Link to={`/app/project/${project.id}`} className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-[12.5px] text-foreground-2 inset-ring inset-ring-border hover:text-foreground">
               <FolderOpen size={13} /> {project.name}
             </Link>
           )
@@ -670,7 +679,7 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
         hint={working ? "Working — new messages join the current run" : undefined}
         notice={
           needsKey && (
-            <Link to="/app/connect" className="glass flex items-center justify-between gap-3 rounded-[18px] px-4 py-2.5 text-[13px] hover:text-foreground">
+            <Link to="/app/connect" className="glass flex items-center justify-between gap-3 rounded-2xl px-4 py-2.5 text-[13px] hover:text-foreground">
               <span className="text-foreground-2">Connect your OpenRouter key so {bot.name} can reply.</span>
               <span className="shrink-0 font-medium">Connect →</span>
             </Link>
@@ -700,7 +709,7 @@ function renderMentions(text: string, mentions: Mention[]): ReactNode[] {
   const names = mentions.map((m) => m.name).join("|");
   return text.split(new RegExp(`(@(?:${names})\\b|@\\w*$)`)).map((p, i) =>
     i % 2 ? (
-      <span key={i} className="text-[var(--mention)]">
+      <span key={i} className="text-brand">
         {p}
       </span>
     ) : (
@@ -717,7 +726,7 @@ function AttachmentGrid({ attachments }: { attachments: Attachment[] }) {
   return (
     <div className={`mb-1 grid gap-1.5 ${attachments.length > 1 ? "grid-cols-2" : ""}`}>
       {attachments.map((a) => (
-        <a key={a.id} href={a.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-[18px] bg-muted shadow-[0_0_0_0.5px_var(--border)]">
+        <a key={a.id} href={a.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-2xl bg-muted shadow-card">
           <img src={a.url} alt={a.name} loading="lazy" width={a.width} height={a.height} className="max-h-[280px] w-full object-cover" />
         </a>
       ))}
@@ -846,7 +855,7 @@ export function Composer({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 6, scale: 0.98 }}
               transition={{ duration: 0.16 }}
-              className="glass mb-2 w-full max-w-[400px] overflow-hidden rounded-[20px] p-1.5"
+              className="glass mb-2 w-full max-w-[400px] overflow-hidden rounded-2xl p-1.5"
               role="listbox"
             >
               {matches.map((m, i) => (
@@ -859,7 +868,7 @@ export function Composer({
                     accept(m);
                   }}
                   onMouseEnter={() => setPick(i)}
-                  className={`flex w-full items-start gap-2.5 rounded-[14px] px-3 py-2 text-left ${m === choice ? "bg-secondary" : ""}`}
+                  className={`flex w-full items-start gap-2.5 rounded-xl px-3 py-2 text-left ${m === choice ? "bg-secondary" : ""}`}
                 >
                   <span className="mt-0.5">{m.icon}</span>
                   <span className="min-w-0">
@@ -872,7 +881,7 @@ export function Composer({
           )}
         </AnimatePresence>
         <div
-          className={`glass lens rounded-[28px] p-1.5 ${allowImages ? "pl-1.5" : "pl-5"}`}
+          className={`glass lens rounded-3xl p-1.5 ${allowImages ? "pl-1.5" : "pl-5"}`}
           onDragOver={allowImages ? (e) => e.preventDefault() : undefined}
           onDrop={
             allowImages
@@ -886,10 +895,10 @@ export function Composer({
           {pending.length > 0 && (
             <div className="flex flex-wrap gap-2 px-2 pt-1.5 pb-1">
               {pending.map((p) => (
-                <div key={p.key} className="relative h-16 w-16 overflow-hidden rounded-[14px] bg-muted">
+                <div key={p.key} className="relative h-16 w-16 overflow-hidden rounded-xl bg-muted">
                   <img src={p.preview} alt="" className={`h-full w-full object-cover ${p.attachment ? "" : "opacity-50"}`} />
                   {!p.attachment && <span className="absolute inset-0 flex items-center justify-center text-[11px] font-medium">Uploading…</span>}
-                  <button type="button" onClick={() => remove(p.key)} aria-label="Remove image" className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/70 text-white">
+                  <button type="button" onClick={() => remove(p.key)} aria-label="Remove image" className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-foreground/70 text-background">
                     <X size={12} strokeWidth={2.6} />
                   </button>
                 </div>
@@ -921,7 +930,7 @@ export function Composer({
             // Mirror under the transparent textarea: colours mentions and shows the ghost completion.
             <div ref={mirror} aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden py-2.5 text-[16px] leading-[1.38] tracking-[-0.018em] break-words whitespace-pre-wrap">
               {renderMentions(text, mentions)}
-              {ghost && <span className="text-[var(--mention)] opacity-45">{ghost}</span>}
+              {ghost && <span className="text-brand opacity-45">{ghost}</span>}
             </div>
           )}
           <textarea
@@ -968,7 +977,7 @@ export function Composer({
             }}
             placeholder={placeholder}
             aria-label={placeholder}
-            className={`relative block max-h-[220px] w-full resize-none bg-transparent py-2.5 text-[16px] leading-[1.38] tracking-[-0.018em] outline-none placeholder:truncate placeholder:text-tertiary focus-visible:outline-none ${mentions.length ? "text-transparent caret-[var(--foreground)]" : ""}`}
+            className={`relative block max-h-[220px] w-full resize-none bg-transparent py-2.5 text-[16px] leading-[1.38] tracking-[-0.018em] outline-none placeholder:truncate placeholder:text-tertiary focus-visible:outline-none ${mentions.length ? "text-transparent caret-foreground" : ""}`}
           />
           </div>
           <motion.span animate={{ scale: ready ? 1 : 0.86, opacity: ready ? 1 : 0.4 }} transition={liquidSpring} className="relative shrink-0">

@@ -33,7 +33,7 @@ export function ProjectPage({ onNewAgent }: { onNewAgent: (projectId: string) =>
     <div className="flex h-full min-w-0 flex-1 flex-col">
       <header className="shrink-0 px-5 pt-16 pb-3 sm:px-8 md:pt-8">
         <div className="mx-auto flex max-w-[1040px] flex-wrap items-end gap-3">
-          <span className="squircle mb-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-[13px] bg-secondary text-[24px] shadow-[inset_0_1px_0_rgb(255_255_255/0.14),0_0_0_1px_var(--border)]">{project.emoji}</span>
+          <span className="mb-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-secondary text-[24px] inset-ring inset-ring-border">{project.emoji}</span>
           <div className="min-w-[180px] flex-1">
             <h1 className="truncate text-[28px] leading-[34px] font-semibold tracking-[-0.045em] sm:text-[34px] sm:leading-[41px]">{project.name}</h1>
             <div className="truncate text-[15px] text-muted-foreground">{project.description || `/${project.slug}`}</div>
@@ -49,7 +49,7 @@ export function ProjectPage({ onNewAgent }: { onNewAgent: (projectId: string) =>
               <DoneToday projectId={id} onOpen={(t) => setOpen(t.id)} />
             </>
           ) : (
-            <div className="h-[360px] animate-pulse rounded-[18px] bg-muted" />
+            <div className="h-[360px] animate-pulse rounded-2xl bg-muted" />
           ))}
         {tab === "Ship" && <ShipTab project={project} />}
         {tab === "Agents" && <Agents project={project} onNewAgent={() => onNewAgent(id)} />}
@@ -79,7 +79,7 @@ function DoneToday({ projectId, onOpen }: { projectId: string; onOpen: (t: Task)
       <AnimatePresence initial={false}>
         {show && (
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
-            <div className="divide-y divide-[var(--bd-line)] overflow-hidden rounded-[14px] bg-[var(--bd-panel)] shadow-[0_0_0_1px_var(--bd-line)]">
+            <div className="divide-y divide-border overflow-hidden rounded-xl bg-background shadow-card">
               {done.map((t) => {
                 const took = t.startedAt && t.finishedAt ? (t.finishedAt - t.startedAt) / 60_000 : null;
                 return (
@@ -111,8 +111,8 @@ function DoneToday({ projectId, onOpen }: { projectId: string; onOpen: (t: Task)
 }
 
 function StatusIcon({ status }: { status: Task["status"] }) {
-  if (status === "done") return <CheckCircle2 size={18} className="shrink-0 text-[var(--bd-green)]" />;
-  if (status === "failed") return <XCircle size={18} className="shrink-0 text-[var(--destructive)]" />;
+  if (status === "done") return <CheckCircle2 size={18} className="shrink-0 text-success" />;
+  if (status === "failed") return <XCircle size={18} className="shrink-0 text-destructive" />;
   return <CircleSlash size={18} className="shrink-0 text-tertiary" />;
 }
 
@@ -173,7 +173,7 @@ function TaskDrawer({ projectId, taskId, onClose }: { projectId: string; taskId:
           </div>
         )}
 
-        {task.summary && <div className="rounded-[14px] bg-muted px-4 py-3 text-[14px] leading-relaxed whitespace-pre-wrap text-foreground-2 shadow-[inset_0_0_0_1px_var(--border)]">{task.summary}</div>}
+        {task.summary && <div className="rounded-xl bg-muted px-4 py-3 text-[14px] leading-relaxed whitespace-pre-wrap text-foreground-2 inset-ring inset-ring-border">{task.summary}</div>}
 
         {open && agents.length > 0 && (
           // The same as dragging the card onto an agent, for touch screens and keyboards.
@@ -185,7 +185,7 @@ function TaskDrawer({ projectId, taskId, onClose }: { projectId: string; taskId:
                   key={a.id}
                   disabled={a.id === task.botId}
                   onClick={() => board.assign(projectId, task, a.id).then(onClose)}
-                  className="flex items-center gap-2 rounded-[12px] bg-muted py-1.5 pr-3 pl-1.5 text-[14px] shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:bg-secondary disabled:opacity-50"
+                  className="flex items-center gap-2 rounded-xl bg-muted py-1.5 pr-3 pl-1.5 text-[14px] inset-ring inset-ring-border transition-colors hover:bg-secondary disabled:opacity-50"
                 >
                   <ModelMark model={a.model} emoji={a.emoji} size={24} />
                   {a.name}
@@ -231,7 +231,7 @@ function TaskDrawer({ projectId, taskId, onClose }: { projectId: string; taskId:
             </button>
           )}
           <button
-            className="btn btn-ghost text-[var(--destructive)]"
+            className="btn btn-ghost text-destructive"
             onClick={async () => {
               if (task.status === "running" && !confirm("Stop the agent and delete this task?")) return;
               await board.deleteTask(projectId, task.id);
@@ -253,7 +253,7 @@ function TaskDrawer({ projectId, taskId, onClose }: { projectId: string; taskId:
 
 function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
   return (
-    <div className="rounded-[14px] bg-muted px-3 py-2.5 shadow-[inset_0_0_0_1px_var(--border)]">
+    <div className="rounded-xl bg-muted px-3 py-2.5 inset-ring inset-ring-border">
       <div className="text-[12px] text-muted-foreground">{label}</div>
       <div className="text-[18px] font-semibold tabular-nums">{value}</div>
       <div className="text-[12px] text-tertiary">{sub}</div>
@@ -278,10 +278,10 @@ function Agents({ project, onNewAgent }: { project: Project; onNewAgent: () => v
   };
   return (
     <div className="space-y-6">
-      <div className="overflow-hidden rounded-[18px] bg-[var(--bd-panel)] shadow-[0_0_0_1px_var(--bd-line)]">
+      <div className="overflow-hidden rounded-2xl bg-background shadow-card">
         {mine.length === 0 && <div className="px-5 py-8 text-center text-[15px] text-muted-foreground">No agents yet. Add one below, or move an existing one here.</div>}
         {mine.map((b) => (
-          <div key={b.id} className="flex items-center gap-3 border-b border-[var(--bd-line)] px-4 py-3 last:border-0">
+          <div key={b.id} className="flex items-center gap-3 border-b border-border px-4 py-3 last:border-0">
             <ModelMark model={b.model} emoji={b.emoji} size={36} />
             <button className="min-w-0 flex-1 text-left" onClick={() => navigate(`/app/bot/${b.id}`)}>
               <span className="block truncate text-[15px] font-medium">{b.name}</span>
@@ -353,7 +353,7 @@ function Settings({ project }: { project: Project }) {
       <Field label="Icon">
         <div className="flex flex-wrap gap-1.5">
           {EMOJIS.map((e) => (
-            <button key={e} onClick={() => setForm({ ...form, emoji: e })} className={`flex h-10 w-10 items-center justify-center rounded-[12px] text-[20px] transition-colors ${form.emoji === e ? "bg-secondary shadow-[0_0_0_2px_var(--foreground)]" : "bg-muted hover:bg-secondary"}`}>
+            <button key={e} onClick={() => setForm({ ...form, emoji: e })} className={`flex h-10 w-10 items-center justify-center rounded-xl text-[20px] transition-colors ${form.emoji === e ? "bg-secondary ring-2 ring-foreground" : "bg-muted hover:bg-secondary"}`}>
               {e}
             </button>
           ))}
@@ -393,7 +393,7 @@ function Settings({ project }: { project: Project }) {
         <button className="btn btn-primary" onClick={save}>
           Save changes
         </button>
-        <button className="btn btn-ghost ml-auto text-[var(--destructive)]" onClick={remove}>
+        <button className="btn btn-ghost ml-auto text-destructive" onClick={remove}>
           <Trash2 size={15} /> Delete project
         </button>
       </div>
@@ -428,7 +428,7 @@ export function NewProjectDialog({ open, onClose }: { open: boolean; onClose: ()
       <div className="space-y-4">
         <div className="flex flex-wrap gap-1.5">
           {EMOJIS.map((e) => (
-            <button key={e} onClick={() => setForm({ ...form, emoji: e })} className={`flex h-10 w-10 items-center justify-center rounded-[12px] text-[20px] transition-colors ${form.emoji === e ? "bg-secondary shadow-[0_0_0_2px_var(--foreground)]" : "bg-muted hover:bg-secondary"}`}>
+            <button key={e} onClick={() => setForm({ ...form, emoji: e })} className={`flex h-10 w-10 items-center justify-center rounded-xl text-[20px] transition-colors ${form.emoji === e ? "bg-secondary ring-2 ring-foreground" : "bg-muted hover:bg-secondary"}`}>
               {e}
             </button>
           ))}
