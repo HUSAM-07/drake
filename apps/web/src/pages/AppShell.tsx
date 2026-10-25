@@ -1,4 +1,4 @@
-import { Menu, WifiOff } from "lucide-react";
+import { Menu, WifiOff } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
@@ -8,7 +8,7 @@ import { CommandPalette, NewBotDialog, NewGroupDialog } from "../components/Dial
 import { Sidebar } from "../components/Sidebar";
 import { NewProjectDialog, ProjectPage } from "./ProjectPage";
 import { Thinking } from "../components/ui";
-import { morphSpring } from "../lib/liquid";
+import { morphSpring } from "../lib/motion";
 import { api, ApiError, getToken, setToken } from "../lib/api";
 import { actions, disconnect, useStore } from "../lib/store";
 import { MD, useMediaQuery } from "../lib/useMediaQuery";
@@ -24,7 +24,7 @@ function BotRoute({ panelOpen, setPanelOpen }: { panelOpen: boolean; setPanelOpe
     <>
       <ChatView bot={bot} panelOpen={panelOpen} onTogglePanel={() => setPanelOpen(!panelOpen)} />
       <AnimatePresence>
-        {panelOpen && <motion.div key="scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-30 bg-black/40 xl:hidden" onClick={() => setPanelOpen(false)} />}
+        {panelOpen && <motion.div key="scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-30 bg-overlay xl:hidden" onClick={() => setPanelOpen(false)} />}
         {panelOpen && (
           <motion.div
             key="panel"
@@ -33,7 +33,7 @@ function BotRoute({ panelOpen, setPanelOpen }: { panelOpen: boolean; setPanelOpe
             exit={{ opacity: 0, x: 40, scaleX: 0.9, filter: "blur(10px)" }}
             transition={morphSpring}
             style={{ originX: 1 }}
-            className="fixed inset-y-0 right-0 z-30 w-full max-w-[400px] pt-[calc(env(safe-area-inset-top)+0.625rem)] pr-[calc(env(safe-area-inset-right)+0.625rem)] pb-[calc(env(safe-area-inset-bottom)+0.625rem)] pl-2.5 xl:static xl:z-auto xl:w-[380px] xl:p-2.5 xl:pl-0"
+            className="fixed inset-y-0 right-0 z-30 w-full max-w-[400px] pt-[calc(env(safe-area-inset-top)+0.625rem)] pr-[calc(env(safe-area-inset-right)+0.625rem)] pb-[calc(env(safe-area-inset-bottom)+0.625rem)] pl-2.5 xl:static xl:z-auto xl:w-[380px] xl:p-0"
           >
             <BotPanel bot={bot} onClose={() => setPanelOpen(false)} />
           </motion.div>
@@ -46,7 +46,7 @@ function BotRoute({ panelOpen, setPanelOpen }: { panelOpen: boolean; setPanelOpe
 function Home() {
   const bots = useStore((s) => Object.values(s.bots));
   const first = bots.filter((b) => !b.hidden).sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.createdAt - b.createdAt)[0];
-  return first ? <Navigate to={`/app/bot/${first.id}`} replace /> : <div className="flex flex-1 items-center justify-center text-sm text-muted">Create your first bot with the + button.</div>;
+  return first ? <Navigate to={`/app/bot/${first.id}`} replace /> : <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Create your first bot with the + button.</div>;
 }
 
 export function AppShell() {
@@ -129,10 +129,10 @@ export function AppShell() {
       <div className="wallpaper flex h-full items-center justify-center px-6">
         {unreachable ? (
           <div className="flex flex-col items-center gap-4 text-center">
-            <WifiOff size={22} className="text-muted" />
+            <WifiOff size={22} className="text-muted-foreground" />
             <div>
               <div className="text-[17px] font-semibold">Can't reach shipwith</div>
-              <div className="mt-1 text-[14px] text-muted">Your bots keep working. This reconnects when you're back online.</div>
+              <div className="mt-1 text-[14px] text-muted-foreground">Your bots keep working. This reconnects when you're back online.</div>
             </div>
             <button className="btn btn-glass h-10 px-5" onClick={() => window.dispatchEvent(new Event("shipwith:retry"))}>
               Try again
@@ -149,19 +149,19 @@ export function AppShell() {
     <div className="wallpaper safe-area flex h-full overflow-hidden">
       {/* A drawer below md: off-screen and inert until opened, so focus and screen readers skip it. */}
       <div
-        className={`fixed inset-y-0 left-0 z-40 w-[min(312px,calc(100vw-3rem))] pt-[calc(env(safe-area-inset-top)+0.625rem)] pr-2.5 pb-[calc(env(safe-area-inset-bottom)+0.625rem)] pl-[calc(env(safe-area-inset-left)+0.625rem)] transition-transform duration-500 ease-[var(--ease-spring)] md:static md:w-[272px] md:translate-x-0 lg:w-[312px] md:p-2.5 md:pr-0 ${drawer ? "translate-x-0" : "-translate-x-[105%]"}`}
+        className={`fixed inset-y-0 left-0 z-40 w-[min(312px,calc(100vw-3rem))] pt-[calc(env(safe-area-inset-top)+0.625rem)] pr-2.5 pb-[calc(env(safe-area-inset-bottom)+0.625rem)] pl-[calc(env(safe-area-inset-left)+0.625rem)] transition-transform duration-500 ease-out md:static md:w-[272px] md:translate-x-0 lg:w-[288px] md:p-0 ${drawer ? "translate-x-0" : "-translate-x-[105%]"}`}
         inert={!desktop && !drawer}
       >
         <Sidebar onNew={() => setNewBot(true)} onNewGroup={() => setNewGroup(true)} onNewProject={() => setNewProject(true)} onSearch={() => setPalette(true)} onLogout={logout} onNavigate={() => setDrawer(false)} />
       </div>
       <AnimatePresence>
-        {drawer && <motion.div key="scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-30 bg-black/50 md:hidden" onClick={() => setDrawer(false)} />}
+        {drawer && <motion.div key="scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-30 bg-overlay md:hidden" onClick={() => setDrawer(false)} />}
       </AnimatePresence>
       <button className="btn btn-glass btn-icon fixed top-[calc(env(safe-area-inset-top)+0.75rem)] left-[calc(env(safe-area-inset-left)+0.75rem)] z-30 h-11 w-11 md:hidden" onClick={() => setDrawer(true)} aria-label="Open sidebar" aria-expanded={drawer}>
         <Menu size={19} />
       </button>
       {/* `*:min-w-0` lets every page shrink below its content's width instead of overflowing on phones. */}
-      <main className="relative flex min-w-0 flex-1 bg-[color-mix(in_oklab,var(--bg-2)_55%,transparent)] *:min-w-0">
+      <main className="relative flex min-w-0 flex-1 bg-background *:min-w-0">
         <Routes>
           <Route index element={<Home />} />
           <Route path="bot/:id" element={<BotRoute panelOpen={panelOpen} setPanelOpen={setPanelOpen} />} />

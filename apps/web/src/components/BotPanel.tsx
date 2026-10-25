@@ -1,10 +1,10 @@
-import { Copy, Pin, Play, Plus, Trash2, X } from "lucide-react";
+import { Copy, Pin, Play, Plus, Trash2, X } from "@/components/icons";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { describeCron, isValidCron, type BotSummary, type MemoryItem, type Routine, type RunRecord } from "@shipwith/core";
 import { api } from "../lib/api";
 import { actions, toast, useStore } from "../lib/store";
-import { Toggle } from "./aria";
+import { Toggle } from "./controls";
 import { Avatar, Field, Segmented, timeAgo } from "./ui";
 
 const TABS = ["About", "Memory", "Routines", "Runs"] as const;
@@ -13,7 +13,7 @@ type Tab = (typeof TABS)[number];
 export function BotPanel({ bot, onClose }: { bot: BotSummary; onClose: () => void }) {
   const [tab, setTab] = useState<Tab>("About");
   return (
-    <aside className="glass glass-strong flex h-full w-full flex-col overflow-hidden rounded-[var(--radius-2xl)]">
+    <aside className="glass glass-strong flex h-full w-full flex-col overflow-hidden rounded-2xl xl:rounded-none xl:border-0 xl:border-l xl:border-border xl:bg-card xl:shadow-none">
       <div className="relative flex shrink-0 items-center gap-2 px-4 pt-4 pb-3">
         <Avatar emoji={bot.emoji} color={bot.color} size={28} />
         <span className="flex-1 truncate text-[17px] font-semibold tracking-[-0.02em]">{bot.name}</span>
@@ -103,7 +103,7 @@ function About({ bot }: { bot: BotSummary }) {
         {saving ? "Saving…" : "Save changes"}
       </button>
 
-      <div className="space-y-2 border-t border-line pt-4">
+      <div className="space-y-2 border-t border-border pt-4">
         <span className="label">Webhook (wakes this bot)</span>
         <div className="flex gap-2">
           <input className="input font-mono text-[11px]" readOnly value={webhook} />
@@ -111,10 +111,10 @@ function About({ bot }: { bot: BotSummary }) {
             <Copy size={14} />
           </button>
         </div>
-        <p className="text-xs text-muted">POST any payload. A cheap model decides whether it deserves a full turn.</p>
+        <p className="text-xs text-muted-foreground">POST any payload. A cheap model decides whether it deserves a full turn.</p>
       </div>
 
-      <div className="flex gap-2 border-t border-line pt-4">
+      <div className="flex gap-2 border-t border-border pt-4">
         <button className="btn btn-outline flex-1" onClick={() => toggle("pinned")}>
           <Pin size={14} /> {bot.pinned ? "Unpin" : "Pin"}
         </button>
@@ -122,7 +122,7 @@ function About({ bot }: { bot: BotSummary }) {
           {bot.hidden ? "Unhide" : "Hide"}
         </button>
         <button
-          className="btn btn-outline text-err"
+          className="btn btn-outline text-destructive"
           onClick={async () => {
             if (!confirm(`Delete ${bot.name}? Its conversation, memory and routines are removed.`)) return;
             await api.deleteBot(bot.id);
@@ -156,24 +156,24 @@ function Memory({ bot }: { bot: BotSummary }) {
   const grouped = { core: items?.filter((m) => m.scope === "core") ?? [], long: items?.filter((m) => m.scope === "long") ?? [] };
   return (
     <div className="space-y-5">
-      <p className="text-[12.5px] text-muted">Everything the bot remembers, in the open. Core memory is in every prompt; long-term memory is searched when relevant. Shared memory lives under Skills &amp; memory.</p>
+      <p className="text-[12.5px] text-muted-foreground">Everything the bot remembers, in the open. Core memory is in every prompt; long-term memory is searched when relevant. Shared memory lives under Skills &amp; memory.</p>
       {(["core", "long"] as const).map((s) => (
         <div key={s}>
           <div className="section-label mb-2 pl-1">{s === "core" ? "Core" : "Long-term"} · {grouped[s].length}</div>
           <div className="space-y-1.5">
             {grouped[s].map((m) => (
-              <div key={m.id} className="group flex items-start gap-2 squircle rounded-[18px] bg-surface shadow-[0_0_0_0.5px_var(--line)] px-3 py-2.5 text-[13px]">
+              <div key={m.id} className="group flex items-start gap-2 rounded-2xl bg-card shadow-card px-3 py-2.5 text-[13px]">
                 <span className="flex-1">{m.content}</span>
                 <button className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" onClick={async () => { await api.deleteMemory(bot.id, m.id); load(); }} aria-label="Forget">
-                  <Trash2 size={13} className="text-muted hover:text-err" />
+                  <Trash2 size={13} className="text-muted-foreground hover:text-destructive" />
                 </button>
               </div>
             ))}
-            {items && grouped[s].length === 0 && <div className="text-[12.5px] text-muted">Nothing yet.</div>}
+            {items && grouped[s].length === 0 && <div className="text-[12.5px] text-muted-foreground">Nothing yet.</div>}
           </div>
         </div>
       ))}
-      <div className="space-y-2 border-t border-line pt-4">
+      <div className="space-y-2 border-t border-border pt-4">
         <textarea className="input min-h-20 text-[13px]" placeholder="Teach it something…" value={draft} onChange={(e) => setDraft(e.target.value)} />
         <div className="flex gap-2">
           <select className="input w-auto" value={scope} onChange={(e) => setScope(e.target.value as "core" | "long")}>
@@ -215,18 +215,18 @@ function Routines({ bot }: { bot: BotSummary }) {
   };
   return (
     <div className="space-y-3">
-      <p className="text-[12.5px] text-muted">Routines wake {bot.name} on a schedule, even when you're offline. Bots can also schedule their own.</p>
+      <p className="text-[12.5px] text-muted-foreground">Routines wake {bot.name} on a schedule, even when you're offline. Bots can also schedule their own.</p>
       {list?.map((r) => (
-        <div key={r.id} className="squircle rounded-[18px] bg-surface shadow-[0_0_0_0.5px_var(--line)] p-3">
+        <div key={r.id} className="rounded-2xl bg-card shadow-card p-3">
           <div className="flex items-center gap-2">
             <span className="flex-1 truncate text-[13.5px] font-medium">{r.name}</span>
             <Toggle checked={r.enabled} onChange={async () => { await api.updateRoutine(bot.id, r.id, { enabled: !r.enabled }); load(); }} ariaLabel={`${r.name} enabled`} />
           </div>
-          <div className="mt-1 text-[12px] text-muted">
+          <div className="mt-1 text-[12px] text-muted-foreground">
             {describeCron(r.cron)} · {r.tz}
             {r.enabled && r.nextRunAt ? ` · next ${new Date(r.nextRunAt).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}` : ""}
           </div>
-          {r.prompt && <p className="mt-2 line-clamp-3 text-[12.5px] text-text-2">{r.prompt}</p>}
+          {r.prompt && <p className="mt-2 line-clamp-3 text-[12.5px] text-foreground-2">{r.prompt}</p>}
           <div className="mt-2 flex gap-1">
             <button className="btn btn-ghost h-7 px-2 text-[12px]" onClick={async () => { await api.runRoutine(bot.id, r.id); toast(`Running ${r.name}`); }}>
               <Play size={12} /> Run now
@@ -237,18 +237,18 @@ function Routines({ bot }: { bot: BotSummary }) {
           </div>
         </div>
       ))}
-      {list?.length === 0 && !adding && <div className="rounded-[18px] border border-dashed border-line-2 p-4 text-center text-[12.5px] text-muted">No routines yet.</div>}
+      {list?.length === 0 && !adding && <div className="rounded-2xl border border-dashed border-strong p-4 text-center text-[12.5px] text-muted-foreground">No routines yet.</div>}
       {adding ? (
-        <div className="space-y-3 squircle rounded-[18px] bg-surface shadow-[0_0_0_0.5px_var(--line)] p-3">
+        <div className="space-y-3 rounded-2xl bg-card shadow-card p-3">
           <Field label="Name">
             <input className="input" placeholder="Morning briefing" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           </Field>
           <Field label="Schedule" hint={valid ? `${describeCron(form.cron)} (${bot.timezone})` : "min hour day month weekday"}>
-            <input className={`input font-mono text-[12.5px] ${valid ? "" : "border-err"}`} value={form.cron} onChange={(e) => setForm({ ...form, cron: e.target.value })} />
+            <input className={`input font-mono text-[12.5px] ${valid ? "" : "border-destructive"}`} value={form.cron} onChange={(e) => setForm({ ...form, cron: e.target.value })} />
           </Field>
           <div className="flex flex-wrap gap-1.5">
             {PRESETS.map((p) => (
-              <button key={p.cron} className="chip hover:border-line-2" onClick={() => setForm({ ...form, cron: p.cron })}>
+              <button key={p.cron} className="chip hover:border-strong" onClick={() => setForm({ ...form, cron: p.cron })}>
                 {p.label}
               </button>
             ))}
@@ -270,7 +270,7 @@ function Routines({ bot }: { bot: BotSummary }) {
   );
 }
 
-const RUN_TONE: Record<string, string> = { completed: "var(--ok)", skipped: "var(--muted)", failed: "var(--err)", cancelled: "var(--muted)", running: "var(--accent)", queued: "var(--accent)", waiting_approval: "var(--warn)" };
+const RUN_TONE: Record<string, string> = { completed: "var(--success)", skipped: "var(--muted-foreground)", failed: "var(--destructive)", cancelled: "var(--muted-foreground)", running: "var(--primary)", queued: "var(--primary)", waiting_approval: "var(--warning)" };
 
 function Runs({ bot }: { bot: BotSummary }) {
   const [runs, setRuns] = useState<RunRecord[] | null>(null);
@@ -281,32 +281,32 @@ function Runs({ bot }: { bot: BotSummary }) {
   const total = (runs ?? []).reduce((n, r) => n + (r.usage?.cost ?? 0), 0);
   return (
     <div className="space-y-2">
-      <p className="text-[12.5px] text-muted">
-        Every wake is a durable run on <span className="font-medium text-text-2">{runs?.[0]?.engine ?? "the run engine"}</span>. Recent spend: ${total.toFixed(4)}.
+      <p className="text-[12.5px] text-muted-foreground">
+        Every wake is a durable run on <span className="font-medium text-foreground-2">{runs?.[0]?.engine ?? "the run engine"}</span>. Recent spend: ${total.toFixed(4)}.
       </p>
       {runs?.map((r) => (
         <Link
           key={r.id}
           to={`/app/bot/${bot.id}/run/${r.id}`}
-          className="squircle group block rounded-[18px] bg-surface p-3 text-[12.5px] shadow-[0_0_0_0.5px_var(--line)] transition-shadow hover:shadow-[0_0_0_1px_var(--line-2)]"
+          className="group block rounded-2xl bg-card p-3 text-[12.5px] shadow-card transition-shadow hover:ring-1 hover:ring-strong"
         >
           <div className="flex items-center gap-2">
             <span className="h-2 w-2 rounded-full" style={{ background: RUN_TONE[r.status] }} />
             <span className="font-medium capitalize">{r.status.replace("_", " ")}</span>
-            <span className="text-muted">· {r.primaryKind.replace("_", " ")}</span>
-            <span className="ml-auto text-muted">{timeAgo(r.startedAt)}</span>
+            <span className="text-muted-foreground">· {r.primaryKind.replace("_", " ")}</span>
+            <span className="ml-auto text-muted-foreground">{timeAgo(r.startedAt)}</span>
           </div>
-          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-muted">
+          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground">
             <span>{r.steps} steps</span>
             <span>{(r.usage.promptTokens / 1000).toFixed(1)}k in · {r.usage.cachedTokens ? `${Math.round((r.usage.cachedTokens / Math.max(1, r.usage.promptTokens)) * 100)}% cached` : "no cache"}</span>
             <span>${r.usage.cost.toFixed(4)}</span>
             {r.loadedTools.length > 0 && <span>+{r.loadedTools.join(", ")}</span>}
           </div>
-          {r.error && <div className="mt-1.5 text-err">{r.error}</div>}
-          <div className="mt-1.5 text-[12px] text-muted transition-colors group-hover:text-text">View trace →</div>
+          {r.error && <div className="mt-1.5 text-destructive">{r.error}</div>}
+          <div className="mt-1.5 text-[12px] text-muted-foreground transition-colors group-hover:text-foreground">View trace →</div>
         </Link>
       ))}
-      {runs?.length === 0 && <div className="text-[12.5px] text-muted">No runs yet.</div>}
+      {runs?.length === 0 && <div className="text-[12.5px] text-muted-foreground">No runs yet.</div>}
     </div>
   );
 }

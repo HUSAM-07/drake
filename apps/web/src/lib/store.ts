@@ -1,5 +1,6 @@
 // App state: a tiny external store fed by REST loads and the realtime socket.
 import { useRef, useSyncExternalStore } from "react";
+import { toast as sonner } from "sonner";
 import type { Approval, Attachment, BotSummary, Group, MemoryItem, Project, RunRecord, ServerEvent, Span, Task } from "@shipwith/core";
 import { api, getToken, type Board, type Entry, type Me, type ProjectInput, type SupabaseStatus } from "./api";
 
@@ -85,11 +86,10 @@ export function useStore<T>(sel: (s: State) => T): T {
   });
 }
 
-let toastId = 0;
 export function toast(text: string, tone?: "ok" | "err") {
-  const id = ++toastId;
-  set((s) => ({ toasts: [...s.toasts, { id, text, tone }] }));
-  setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), 3800);
+  if (tone === "err") sonner.error(text);
+  else if (tone === "ok") sonner.success(text);
+  else sonner(text);
 }
 
 function upsertEntry(list: Entry[] | undefined, e: Entry): Entry[] | undefined {

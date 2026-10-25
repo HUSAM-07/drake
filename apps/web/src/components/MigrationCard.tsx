@@ -1,7 +1,7 @@
 // The live migration card: a Supabase migration applied table by table. Progress arrives as whole
 // snapshots (tool.progress); the card plays them back at a readable pace, sweeping a scan line
 // down the sample rows whenever a statement changes them. Finished cards are browsable by tab.
-import { Check, KeyRound, Link2, Table2, X, Zap } from "lucide-react";
+import { Check, KeyRound, Link2, Table2, X, Zap } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { MigrationColumn, MigrationTable, MigrationView, SupabaseStatus } from "@shipwith/core";
@@ -9,7 +9,7 @@ import { BRAND_PATHS } from "./brand-paths";
 
 const ROWS = 5;
 const MAX_COLS = 4;
-const DOTS = ["#3b82f6", "#8b5cf6", "#f59e0b", "#10b981", "#ef4444", "#06b6d4", "#ec4899"];
+const DOTS = ["var(--chart-3)", "var(--chart-4)", "var(--chart-5)", "var(--chart-2)", "var(--chart-1)", "var(--chart-6)", "var(--chart-7)"];
 const SCAN_MS = 1100;
 const STEP_MS = 420;
 
@@ -45,10 +45,10 @@ export function SupabaseStatusLine({ status, pending }: { status: SupabaseStatus
           animate={{ opacity: 1, filter: "blur(0px)" }}
           exit={{ opacity: 0, filter: "blur(4px)" }}
           transition={{ duration: 0.2 }}
-          className="flex min-w-0 items-center gap-1.5 text-muted"
+          className="flex min-w-0 items-center gap-1.5 text-muted-foreground"
         >
           {pending ? <span className="shimmer-text truncate">{pending}</span> : <span className="truncate">{status?.text}</span>}
-          {!pending && status && (status.ok ? <Check size={15} strokeWidth={2.6} className="text-[var(--mig-green)]" /> : <X size={15} strokeWidth={2.6} className="text-[var(--err)]" />)}
+          {!pending && status && (status.ok ? <Check size={15} strokeWidth={2.6} className="text-success" /> : <X size={15} strokeWidth={2.6} className="text-destructive" />)}
         </motion.span>
       </AnimatePresence>
     </div>
@@ -152,7 +152,7 @@ function dotColor(id: string): string {
 
 function Cell({ col, value, labels }: { col: MigrationColumn; value: unknown; labels: Record<string, string> | undefined }) {
   if (value === null || value === undefined)
-    return <span className="inline-flex h-[20px] items-center rounded-[6px] border border-dashed border-[var(--line-2)] px-1.5 font-mono text-[10.5px] tracking-[0.06em] text-faint">NULL</span>;
+    return <span className="inline-flex h-[20px] items-center rounded-sm border border-dashed border-strong px-1.5 font-mono text-[10.5px] tracking-[0.06em] text-tertiary">NULL</span>;
   if (col.fk) {
     const label = labels?.[String(value)];
     if (label)
@@ -163,15 +163,15 @@ function Cell({ col, value, labels }: { col: MigrationColumn; value: unknown; la
         </span>
       );
   }
-  if (col.pk || col.type === "uuid" || col.fk) return <span className="font-mono text-[13px] text-muted">{short(value)}</span>;
-  if (/^timestamp|^date/.test(col.type)) return <span className="font-mono text-[13px] text-text-2">{fmtTime(String(value))}</span>;
-  if (typeof value === "object") return <span className="truncate font-mono text-[12.5px] text-muted">{JSON.stringify(value)}</span>;
+  if (col.pk || col.type === "uuid" || col.fk) return <span className="font-mono text-[13px] text-muted-foreground">{short(value)}</span>;
+  if (/^timestamp|^date/.test(col.type)) return <span className="font-mono text-[13px] text-foreground-2">{fmtTime(String(value))}</span>;
+  if (typeof value === "object") return <span className="truncate font-mono text-[12.5px] text-muted-foreground">{JSON.stringify(value)}</span>;
   return <span className="truncate">{String(value)}</span>;
 }
 
 const LABELISH = /^(name|title|body|email|slug|username|label|subject)$/;
 
-function pickColumns(t: MigrationTable): MigrationColumn[] {
+function pickColumns(t: MigrationTable, max = MAX_COLS): MigrationColumn[] {
   const pk = t.columns.filter((c) => c.pk);
   const label = t.columns.filter((c) => !c.pk && LABELISH.test(c.name)).slice(0, 2);
   const touched = t.columns.filter((c) => c.touched);
@@ -180,26 +180,27 @@ function pickColumns(t: MigrationTable): MigrationColumn[] {
   const out: MigrationColumn[] = [];
   for (const c of [...pk.slice(0, 1), ...label.slice(0, 1), ...touched, ...label.slice(1), ...rest]) if (!out.includes(c)) out.push(c);
   // Keep the table's own column order among the ones shown.
-  const picked = out.slice(0, MAX_COLS);
+  const picked = out.slice(0, max);
   return t.columns.filter((c) => picked.includes(c));
 }
 
-function Grid({ table, scan }: { table: MigrationTable; scan: (Scan & { p: number }) | null }) {
-  const cols = pickColumns(table);
+function Grid({ table, scan, compact = false }: { table: MigrationTable; scan: (Scan & { p: number }) | null; compact?: boolean }) {
+  // Compact (phone-width, e.g. the landing page mockups): three columns and no minimum width.
+  const cols = pickColumns(table, compact ? 3 : MAX_COLS);
   const tmpl = `36px ${cols.map((c) => (c.pk ? "minmax(84px,0.7fr)" : c.touched ? "minmax(148px,1fr)" : "minmax(96px,1.3fr)")).join(" ")}`;
   const slots = Array.from({ length: ROWS }, (_, i) => i);
   return (
     // Narrow screens scroll the grid sideways instead of squeezing the columns.
     <div className="relative overflow-x-auto overflow-y-hidden">
-      <div className="min-w-[460px]">
-      <div className="grid border-b border-[var(--bd-line)] text-[14px]" style={{ gridTemplateColumns: tmpl }}>
+      <div className={compact ? "" : "min-w-[460px]"}>
+      <div className="grid border-b border-border text-[14px]" style={{ gridTemplateColumns: tmpl }}>
         <span />
         {cols.map((c) => (
-          <span key={c.name} className={`flex h-[40px] items-center gap-1.5 truncate px-2 ${c.touched ? "bg-[var(--mig-green-bg)] font-medium text-[var(--mig-green)]" : ""}`}>
-            {c.pk && <KeyRound size={12} className="shrink-0 text-faint" />}
+          <span key={c.name} className={`flex h-[40px] items-center gap-1.5 truncate px-2 ${c.touched ? "bg-success-subtle font-medium text-success" : ""}`}>
+            {c.pk && <KeyRound size={12} className="shrink-0 text-tertiary" />}
             {c.touched && (c.indexed ? <Zap size={13} className="shrink-0" /> : c.fk ? <Link2 size={13} className="shrink-0" /> : null)}
             <span className="truncate">{c.name}</span>
-            {!c.touched && <span className="truncate font-mono text-[11.5px] text-faint">{c.type}</span>}
+            {!c.touched && <span className="truncate font-mono text-[11.5px] text-tertiary">{c.type}</span>}
           </span>
         ))}
       </div>
@@ -211,10 +212,10 @@ function Grid({ table, scan }: { table: MigrationTable; scan: (Scan & { p: numbe
           const row = passed ? table.rows[i] : (from ?? table.rows[i]);
           const fresh = !!scan && passed && from && JSON.stringify(from) !== JSON.stringify(table.rows[i]);
           return (
-            <div key={i} className={`grid h-[40px] items-center border-b border-[var(--bd-line)] text-[15px] last:border-0 ${fresh ? "bg-[var(--mig-green-bg)]" : ""}`} style={{ gridTemplateColumns: tmpl }}>
-              <span className="pl-4 font-mono text-[12px] text-faint">{row ? i + 1 : ""}</span>
+            <div key={i} className={`grid h-[40px] items-center border-b border-border text-[15px] last:border-0 ${fresh ? "bg-success-subtle" : ""}`} style={{ gridTemplateColumns: tmpl }}>
+              <span className="pl-4 font-mono text-[12px] text-tertiary">{row ? i + 1 : ""}</span>
               {cols.map((c) => (
-                <span key={c.name} className={`flex h-full min-w-0 items-center px-2 ${c.touched ? "bg-[var(--mig-green-bg)]" : ""}`}>
+                <span key={c.name} className={`flex h-full min-w-0 items-center px-2 ${c.touched ? "bg-success-subtle" : ""}`}>
                   {row && <Cell col={c} value={row[c.name]} labels={table.labels[c.name]} />}
                 </span>
               ))}
@@ -223,8 +224,8 @@ function Grid({ table, scan }: { table: MigrationTable; scan: (Scan & { p: numbe
         })}
         {scan?.table === table.name && (
           <div className="pointer-events-none absolute inset-x-0 h-[2px]" style={{ top: `${scan.p * 100}%` }}>
-            <div className="h-[2px] bg-[var(--mig-green)] shadow-[0_0_12px_2px_var(--mig-green)]" />
-            <div className="absolute inset-x-0 -top-10 h-10 bg-gradient-to-b from-transparent to-[var(--mig-green-bg)]" />
+            <div className="h-[2px] scan-glow bg-success" />
+            <div className="absolute inset-x-0 -top-10 h-10 bg-gradient-to-b from-transparent to-success-subtle" />
           </div>
         )}
       </div>
@@ -245,7 +246,7 @@ function useTicker(on: boolean): number {
   return now;
 }
 
-export function MigrationCard({ view: latest, live }: { view: MigrationView; live: boolean }) {
+export function MigrationCard({ view: latest, live, compact = false }: { view: MigrationView; live: boolean; compact?: boolean }) {
   const { shown: v, scan } = usePlayback(latest, live);
   const done = v.status === "applied" || v.status === "failed";
   const now = useTicker(!done);
@@ -260,14 +261,14 @@ export function MigrationCard({ view: latest, live }: { view: MigrationView; liv
   const sqlLine = useMemo(() => step?.sql.replace(/\s+/g, " ").trim() ?? "", [step]);
 
   return (
-    <div className="overflow-hidden rounded-[18px] bg-[var(--bd-panel)] shadow-[0_0_0_1px_var(--bd-line),0_12px_32px_-22px_rgb(0_0_0/0.3)]">
+    <div className="overflow-hidden rounded-2xl bg-background shadow-card">
       <header className="flex items-center gap-3.5 px-4 py-3.5">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px] bg-[var(--bd-card)] shadow-[0_0_0_1px_var(--bd-line),0_1px_2px_rgb(0_0_0/0.06)]">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-elevated shadow-card">
           <SupabaseMark size={21} />
         </span>
         <div className="min-w-0 flex-1">
           <div className="truncate text-[16px] font-semibold tracking-[-0.015em]">{v.name}</div>
-          <div className="truncate text-[14px] text-muted">
+          <div className="truncate text-[14px] text-muted-foreground">
             {v.project.name} · {v.tables.length} table{v.tables.length === 1 ? "" : "s"}
           </div>
         </div>
@@ -277,7 +278,7 @@ export function MigrationCard({ view: latest, live }: { view: MigrationView; liv
             initial={{ opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
-            className={`flex shrink-0 items-center gap-1.5 text-[15px] tabular-nums ${v.status === "applied" ? "text-[var(--mig-green)]" : v.status === "failed" ? "text-[var(--err)]" : "text-muted"}`}
+            className={`flex shrink-0 items-center gap-1.5 text-[15px] tabular-nums ${v.status === "applied" ? "text-success" : v.status === "failed" ? "text-destructive" : "text-muted-foreground"}`}
           >
             {v.status === "applied" ? (
               <>
@@ -289,7 +290,7 @@ export function MigrationCard({ view: latest, live }: { view: MigrationView; liv
               </>
             ) : (
               <>
-                <Ring /> {v.status === "checking" ? "Checking" : "Running"} <span className="font-medium text-text">{secs}s</span>
+                <Ring /> {v.status === "checking" ? "Checking" : "Running"} <span className="font-medium text-foreground">{secs}s</span>
               </>
             )}
           </motion.span>
@@ -297,7 +298,7 @@ export function MigrationCard({ view: latest, live }: { view: MigrationView; liv
       </header>
 
       {visible.length > 0 && (
-        <div className="flex items-end gap-0.5 overflow-x-auto bg-[var(--bd-col)] px-3 pt-2" role="tablist">
+        <div className="flex items-end gap-0.5 overflow-x-auto bg-card px-3 pt-2" role="tablist">
           {visible.map((t, i) => {
             const on = t.name === selected;
             return (
@@ -310,19 +311,19 @@ export function MigrationCard({ view: latest, live }: { view: MigrationView; liv
                 animate={{ opacity: 1, x: 0 }}
                 disabled={!done}
                 onClick={() => setPicked(t.name)}
-                className={`relative flex shrink-0 items-center gap-2 rounded-t-[11px] px-3.5 py-2 text-[15px] transition-colors ${on ? "bg-[var(--bd-panel)] text-text" : "text-muted enabled:hover:text-text"}`}
+                className={`relative flex shrink-0 items-center gap-2 rounded-t-lg px-3.5 py-2 text-[15px] transition-colors ${on ? "bg-background text-foreground" : "text-muted-foreground enabled:hover:text-foreground"}`}
               >
-                {!on && i > 0 && visible[i - 1].name !== selected && <span className="absolute top-1/2 left-0 h-4 w-px -translate-y-1/2 bg-[var(--line-2)]" />}
-                <Table2 size={15} className={on ? "text-text-2" : "text-faint"} />
+                {!on && i > 0 && visible[i - 1].name !== selected && <span className="absolute top-1/2 left-0 h-4 w-px -translate-y-1/2 bg-strong" />}
+                <Table2 size={15} className={on ? "text-foreground-2" : "text-tertiary"} />
                 {t.name}
                 {t.status === "running" ? (
-                  <span className="text-[var(--mig-green)]">
+                  <span className="text-success">
                     <Ring />
                   </span>
                 ) : t.status === "done" ? (
-                  <Check size={14} strokeWidth={2.6} className="text-[var(--mig-green)]" />
+                  <Check size={14} strokeWidth={2.6} className="text-success" />
                 ) : t.status === "failed" ? (
-                  <X size={14} strokeWidth={2.6} className="text-[var(--err)]" />
+                  <X size={14} strokeWidth={2.6} className="text-destructive" />
                 ) : null}
               </motion.button>
             );
@@ -330,35 +331,35 @@ export function MigrationCard({ view: latest, live }: { view: MigrationView; liv
         </div>
       )}
 
-      {table ? <Grid table={table} scan={scan} /> : v.status === "checking" ? <div className="px-4 py-6 text-[14px] text-muted">Dry-running the whole migration first…</div> : null}
+      {table ? <Grid table={table} scan={scan} compact={compact} /> : v.status === "checking" ? <div className="px-4 py-6 text-[14px] text-muted-foreground">Dry-running the whole migration first…</div> : null}
 
-      <footer className="flex min-h-[52px] items-center gap-3 border-t border-[var(--bd-line)] px-4 py-3 text-[14px]">
+      <footer className="flex min-h-[52px] items-center gap-3 border-t border-border px-4 py-3 text-[14px]">
         {!done && step ? (
           <>
-            <span className="shrink-0 rounded-[6px] bg-[var(--mig-green-bg)] px-1.5 py-0.5 text-[12.5px] font-semibold text-[var(--mig-green)]">{step.kind}</span>
+            <span className="shrink-0 rounded-sm bg-success-subtle px-1.5 py-0.5 text-[12.5px] font-semibold text-success">{step.kind}</span>
             <AnimatePresence mode="wait" initial={false}>
-              <motion.code key={step.index} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.18 }} className="truncate font-mono text-[13px] text-text-2">
+              <motion.code key={step.index} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.18 }} className="truncate font-mono text-[13px] text-foreground-2">
                 {sqlLine}
               </motion.code>
             </AnimatePresence>
           </>
         ) : v.status === "failed" ? (
-          <span className="flex min-w-0 items-start gap-1.5 text-[var(--err)]">
+          <span className="flex min-w-0 items-start gap-1.5 text-destructive">
             <X size={15} className="mt-0.5 shrink-0" />
             <span className="break-words">{v.error}</span>
           </span>
         ) : done ? (
           <>
-            <span className="flex min-w-0 items-center gap-1.5 text-muted">
-              <Check size={15} strokeWidth={2.4} className="shrink-0 text-[var(--mig-green)]" />
+            <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+              <Check size={15} strokeWidth={2.4} className="shrink-0 text-success" />
               <span className="truncate">{table?.summary ?? `${v.steps.length} statements applied`}</span>
             </span>
-            <a href={v.dashboardUrl} target="_blank" rel="noreferrer" className="ml-auto flex shrink-0 items-center gap-1 rounded-full bg-[var(--mig-green-bg)] px-3 py-1 text-[13.5px] font-medium text-[var(--mig-green)] hover:brightness-95">
+            <a href={v.dashboardUrl} target="_blank" rel="noreferrer" className="ml-auto flex shrink-0 items-center gap-1 rounded-full bg-success-subtle px-3 py-1 text-[13.5px] font-medium text-success hover:brightness-95">
               Open in Supabase ↗
             </a>
           </>
         ) : (
-          <span className="text-muted">Starting…</span>
+          <span className="text-muted-foreground">Starting…</span>
         )}
       </footer>
     </div>

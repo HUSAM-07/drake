@@ -1,8 +1,9 @@
 import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
-import { GlassDefs, Toasts } from "./components/ui";
+import { Toasts } from "./components/ui";
 import "./index.css";
+import { initTheme } from "./lib/theme";
 
 // Each route group is its own chunk: the landing page doesn't download the app, and the app
 // doesn't download the landing page's art.
@@ -13,28 +14,10 @@ const AuthPage = lazy(() => import("./pages/Auth").then((m) => ({ default: m.Aut
 const PrivacyPage = lazy(() => import("./pages/Legal").then((m) => ({ default: m.PrivacyPage })));
 const TermsPage = lazy(() => import("./pages/Legal").then((m) => ({ default: m.TermsPage })));
 const TraceDemoPage = lazy(() => import("./pages/TraceDemo").then((m) => ({ default: m.TraceDemoPage })));
+const BrandPage = lazy(() => import("./pages/BrandPage").then((m) => ({ default: m.BrandPage })));
 const ContextDemoPage = lazy(() => import("./pages/ContextDemo").then((m) => ({ default: m.ContextDemoPage })));
 
-// shipwith is black by default; light is an explicit opt-in from the sidebar toggle.
-function applyTheme() {
-  let pref: string | null = null;
-  try {
-    pref = localStorage.getItem("shipwith.theme") ?? localStorage.getItem("drake.theme");
-  } catch {
-    // storage unavailable
-  }
-  const dark = pref !== "light";
-  document.documentElement.dataset.theme = dark ? "dark" : "light";
-}
-applyTheme();
-
-// The status bar and the installed app's title bar follow the theme, wherever it's switched.
-function syncThemeColor() {
-  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (meta) meta.content = document.documentElement.dataset.theme === "light" ? "#ffffff" : "#000000";
-}
-syncThemeColor();
-new MutationObserver(syncThemeColor).observe(document.documentElement, { attributeFilter: ["data-theme"] });
+initTheme();
 
 // After a deploy, a tab opened earlier can ask for a chunk that no longer exists. Reload once
 // onto the new build instead of showing a blank route.
@@ -68,13 +51,14 @@ if (!location.pathname.startsWith("/app")) {
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter>
-      <Suspense fallback={<div className="h-full bg-bg" />}>
+      <Suspense fallback={<div className="h-full bg-background" />}>
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/login" element={<AuthPage mode="login" />} />
           <Route path="/signup" element={<AuthPage mode="signup" />} />
           <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="/terms" element={<TermsPage />} />
+          <Route path="/brand" element={<BrandPage />} />
           <Route path="/trace-demo" element={<TraceDemoPage />} />
           <Route path="/context-demo" element={<ContextDemoPage />} />
           <Route path="/app/*" element={<AppShell />} />
@@ -82,7 +66,6 @@ createRoot(document.getElementById("root")!).render(
         </Routes>
       </Suspense>
       <Toasts />
-      <GlassDefs />
     </BrowserRouter>
   </StrictMode>,
 );

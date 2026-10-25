@@ -1,6 +1,6 @@
 // /app/bot/:id/run/:runId: one run's trace. Loads it once, then live span events from the
 // realtime socket keep it growing while the run is active.
-import { Activity, ArrowLeft } from "lucide-react";
+import { Activity, ArrowLeft } from "@/components/icons";
 import { useNavigate, useParams } from "react-router-dom";
 import { TraceWaterfall } from "../components/TraceWaterfall";
 import { useTrace } from "../components/widgets";
@@ -29,11 +29,11 @@ export function TracePage() {
       />
       <Page width={1000}>
         {missing ? (
-          <p className="text-[14px] text-muted">This run isn't available. Traces are kept for a bot's latest 200 runs.</p>
+          <p className="text-[14px] text-muted-foreground">This run isn't available. Traces are kept for a bot's latest 200 runs.</p>
         ) : loading ? (
-          <p className="text-[14px] text-muted">Loading the trace…</p>
+          <p className="text-[14px] text-muted-foreground">Loading the trace…</p>
         ) : spans.length === 0 ? (
-          <p className="text-[14px] text-muted">This run finished before traces were recorded, so there's nothing to show yet. New runs get a full trace.</p>
+          <p className="text-[14px] text-muted-foreground">This run finished before traces were recorded, so there's nothing to show yet. New runs get a full trace.</p>
         ) : (
           <TraceWaterfall title={title} status={status} spans={spans} now={now} />
         )}

@@ -1,7 +1,7 @@
 // The Delegate board: a project's Unassigned tasks on the left, its agents and their queues on the
 // right. Drag a card onto an agent (or press its number) to queue it there; the agent works through
 // its queue one task at a time. With Auto on, new tasks go to whoever will be free first.
-import { GripVertical, Plus, UserPlus } from "lucide-react";
+import { GripVertical, Plus, UserPlus } from "@/components/icons";
 import { AnimatePresence, motion, useMotionValue } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
@@ -45,7 +45,7 @@ const spring = { type: "spring" as const, stiffness: 520, damping: 40, mass: 0.7
 
 // ---------------------------------------------------------------- pieces
 
-function Services({ task, size = 15 }: { task: Task; size?: number }) {
+export function Services({ task, size = 15 }: { task: Task; size?: number }) {
   if (!task.services.length) return null;
   return (
     <span className="flex items-center gap-1">
@@ -57,10 +57,10 @@ function Services({ task, size = 15 }: { task: Task; size?: number }) {
 }
 
 function Estimate({ task }: { task: Task }) {
-  return task.estimating ? <span className="animate-pulse text-faint">Estimating…</span> : <span>~{task.estimateMin} min</span>;
+  return task.estimating ? <span className="animate-pulse text-tertiary">Estimating…</span> : <span>~{task.estimateMin} min</span>;
 }
 
-function Spinner() {
+export function Spinner() {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" className="bd-spin shrink-0" aria-hidden>
       <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2" />
@@ -69,13 +69,13 @@ function Spinner() {
   );
 }
 
-function CardBody({ task }: { task: Task }) {
+export function CardBody({ task }: { task: Task }) {
   return (
     <>
-      <GripVertical size={14} className="mt-[3px] shrink-0 text-faint" />
+      <GripVertical size={14} className="mt-[3px] shrink-0 text-tertiary" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[15px] font-medium tracking-[-0.012em] text-text">{task.title}</span>
-        <span className="mt-1 flex items-center gap-1.5 text-[13px] text-muted">
+        <span className="block truncate text-[15px] font-medium tracking-[-0.012em] text-foreground">{task.title}</span>
+        <span className="mt-1 flex items-center gap-1.5 text-[13px] text-muted-foreground">
           <Services task={task} />
           <Estimate task={task} />
         </span>
@@ -84,7 +84,7 @@ function CardBody({ task }: { task: Task }) {
   );
 }
 
-const cardClass = "flex w-full items-start gap-2 rounded-[12px] select-none [-webkit-touch-callout:none] bg-[var(--bd-card)] px-3 py-2.5 text-left shadow-[0_0_0_1px_var(--bd-line),0_1px_2px_rgb(0_0_0/0.05)]";
+export const cardClass = "flex w-full items-start gap-2 rounded-xl select-none [-webkit-touch-callout:none] bg-elevated px-3 py-2.5 text-left shadow-card";
 
 function Switch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -93,10 +93,10 @@ function Switch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void 
       aria-checked={on}
       aria-label="Auto-assign"
       onClick={() => onChange(!on)}
-      className={`relative h-[22px] w-[40px] shrink-0 rounded-full transition-colors duration-300 ${on ? "bg-[var(--bd-switch)]" : "bg-[var(--bd-pill)] shadow-[inset_0_0_0_1px_var(--bd-line)]"}`}
+      className={`relative h-[22px] w-[40px] shrink-0 rounded-full transition-colors duration-300 ${on ? "bg-brand" : "bg-muted inset-ring inset-ring-border"}`}
     >
       <motion.span
-        className="absolute top-[2px] left-[2px] h-[18px] w-[18px] rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.3)]"
+        className="absolute top-[2px] left-[2px] h-[18px] w-[18px] rounded-full bg-background shadow-card"
         animate={{ x: on ? 18 : 0 }}
         transition={{ type: "spring", stiffness: 600, damping: 34 }}
       />
@@ -276,8 +276,8 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
   const badges = hint || !!drag;
 
   return (
-    <section className="@container overflow-hidden rounded-[18px] bg-[var(--bd-panel)] shadow-[0_0_0_1px_var(--bd-line),0_12px_32px_-20px_rgb(0_0_0/0.25)]">
-      <header className="flex items-center gap-2.5 border-b border-[var(--bd-line)] px-5 py-4">
+    <section className="@container overflow-hidden rounded-2xl bg-background shadow-card">
+      <header className="flex items-center gap-2.5 border-b border-border px-5 py-4">
         <Sparkle size={15} id="delegate-spark" />
         <h2 className="text-[16px] font-semibold tracking-[-0.015em]">Delegate</h2>
         <div className="relative min-w-0 flex-1 overflow-hidden">
@@ -288,13 +288,13 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
               animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
               exit={{ opacity: 0, y: -6, filter: "blur(4px)" }}
               transition={{ duration: 0.22 }}
-              className="block truncate text-[15px] text-muted"
+              className="block truncate text-[15px] text-muted-foreground"
             >
               {auto ? "New tasks go to whoever is free first" : "Drag a task onto an agent"}
             </motion.span>
           </AnimatePresence>
         </div>
-        <span className={`text-[15px] transition-colors ${auto ? "text-text" : "text-muted"}`}>Auto</span>
+        <span className={`text-[15px] transition-colors ${auto ? "text-foreground" : "text-muted-foreground"}`}>Auto</span>
         <Switch on={auto} onChange={(v) => board.updateProject(projectId, { autoAssign: v })} />
       </header>
 
@@ -303,11 +303,11 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
         {/* Unassigned */}
         <div
           data-drop="unassigned"
-          className={`flex min-h-[220px] flex-col rounded-[14px] bg-[var(--bd-col)] p-2 transition-shadow duration-200 ${drag?.chip && over === "unassigned" ? "shadow-[inset_0_0_0_1.5px_var(--bd-blue-line)]" : ""}`}
+          className={`flex min-h-[220px] flex-col rounded-xl bg-card p-2 transition-shadow duration-200 ${drag?.chip && over === "unassigned" ? "inset-ring-[1.5px] inset-ring-running/40" : ""}`}
         >
-          <div className="flex items-center gap-2 px-2 pt-1.5 pb-2.5 text-[15px] text-muted">
+          <div className="flex items-center gap-2 px-2 pt-1.5 pb-2.5 text-[15px] text-muted-foreground">
             Unassigned
-            <span className="flex h-[20px] min-w-[20px] items-center justify-center rounded-[6px] bg-[var(--bd-card)] px-1 text-[12px] font-medium text-text-2 shadow-[0_0_0_1px_var(--bd-line)]">{unassigned.length}</span>
+            <span className="flex h-[20px] min-w-[20px] items-center justify-center rounded-sm bg-elevated px-1 text-[12px] font-medium text-foreground-2 shadow-card">{unassigned.length}</span>
           </div>
           <div className="flex flex-col gap-2" onPointerEnter={() => setHint(true)} onPointerLeave={() => setHint(false)}>
             {unassigned.map((t) => {
@@ -334,7 +334,7 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
                   onKeyDown={onCardKey(t)}
                   onFocus={() => setHint(true)}
                   onBlur={() => setHint(false)}
-                  className={`${cardClass} cursor-grab outline-none transition-opacity focus-visible:shadow-[0_0_0_2px_var(--bd-blue-line)]`}
+                  className={`${cardClass} cursor-grab outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-running/40`}
                 >
                   <CardBody task={t} />
                 </motion.div>
@@ -356,10 +356,10 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
                 }}
                 onBlur={() => !draft.trim() && setAdding(false)}
                 placeholder="What needs doing?"
-                className="w-full rounded-[12px] bg-[var(--bd-card)] px-3 py-2.5 text-[15px] shadow-[0_0_0_1.5px_var(--bd-blue-line)] outline-none placeholder:text-faint"
+                className="w-full rounded-xl bg-elevated px-3 py-2.5 text-[15px] ring-[1.5px] ring-running/40 outline-none placeholder:text-tertiary"
               />
             ) : (
-              <button onClick={() => setAdding(true)} className="flex w-full items-center gap-1.5 rounded-[12px] px-3 py-2 text-[14px] text-muted transition-colors hover:bg-[var(--bd-card)] hover:text-text">
+              <button onClick={() => setAdding(true)} className="flex w-full items-center gap-1.5 rounded-xl px-3 py-2 text-[14px] text-muted-foreground transition-colors hover:bg-elevated hover:text-foreground">
                 <Plus size={15} /> Add a task
               </button>
             )}
@@ -368,13 +368,13 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
 
         {/* Agents */}
         <div className="min-w-0">
-          <div className="flex items-center justify-between px-1 pt-1.5 pb-2 text-[15px] text-muted">
+          <div className="flex items-center justify-between px-1 pt-1.5 pb-2 text-[15px] text-muted-foreground">
             <span>Agents</span>
             <span className="tabular-nums">{usd(inQueues)} in queues</span>
           </div>
           {agents.length === 0 ? (
-            <div className="flex flex-col items-center gap-3 rounded-[14px] border border-dashed border-[var(--bd-line)] px-6 py-10 text-center">
-              <span className="text-[15px] text-muted">No agents in this project yet.</span>
+            <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center">
+              <span className="text-[15px] text-muted-foreground">No agents in this project yet.</span>
               <button className="btn btn-primary" onClick={onAddAgent}>
                 <UserPlus size={16} /> Add an agent
               </button>
@@ -390,8 +390,8 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
                   <div
                     key={a.id}
                     data-drop={a.id}
-                    className={`flex gap-3.5 rounded-[14px] px-2.5 py-2.5 transition-[background-color,box-shadow] duration-200 ${
-                      target ? "bg-[var(--bd-blue-bg)] shadow-[0_0_0_1px_var(--bd-blue-line)]" : drag ? "bg-[var(--bd-panel)] shadow-[0_0_0_1px_var(--bd-line)]" : ""
+                    className={`flex gap-3.5 rounded-xl px-2.5 py-2.5 transition-[background-color,box-shadow] duration-200 ${
+                      target ? "bg-running-subtle ring-1 ring-running/40" : drag ? "bg-background shadow-card" : ""
                     }`}
                   >
                     <ModelMark model={a.model} emoji={a.emoji} />
@@ -407,7 +407,7 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
                               animate={{ opacity: 1, scale: 1 }}
                               exit={{ opacity: 0, scale: 0.6 }}
                               transition={{ duration: 0.15, delay: i * 0.025 }}
-                              className="flex h-[20px] min-w-[20px] items-center justify-center rounded-[6px] bg-[var(--bd-card)] text-[12px] font-medium text-text-2 shadow-[0_0_0_1px_var(--bd-line)]"
+                              className="flex h-[20px] min-w-[20px] items-center justify-center rounded-sm bg-elevated text-[12px] font-medium text-foreground-2 shadow-card"
                             >
                               {i + 1}
                             </motion.span>
@@ -416,20 +416,20 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
                         <span className="ml-auto flex shrink-0 items-center gap-2">
                           {p ? (
                             <>
-                              <span className="text-[14px] font-medium text-[var(--bd-blue)] tabular-nums">+{usd(p.cost)}</span>
-                              <span className="rounded-[8px] bg-[var(--bd-card)] px-2 py-0.5 text-[14px] font-medium text-[var(--bd-blue)] shadow-[0_0_0_1px_var(--bd-line)] tabular-nums">
+                              <span className="text-[14px] font-medium text-running tabular-nums">+{usd(p.cost)}</span>
+                              <span className="rounded-md bg-elevated px-2 py-0.5 text-[14px] font-medium text-running shadow-card tabular-nums">
                                 +{p.add}m until {hhmm(p.until)}
                               </span>
                             </>
                           ) : queue.length ? (
-                            <span className="rounded-[7px] bg-[var(--bd-pill)] px-2 py-0.5 text-[13.5px] font-medium text-text-2 tabular-nums">Busy until {hhmm(busyUntil(queue, now))}</span>
+                            <span className="rounded-sm bg-muted px-2 py-0.5 text-[13.5px] font-medium text-foreground-2 tabular-nums">Busy until {hhmm(busyUntil(queue, now))}</span>
                           ) : (
-                            <span className="rounded-[7px] bg-[var(--bd-green-bg)] px-2 py-0.5 text-[13.5px] font-medium text-[var(--bd-green)]">Free</span>
+                            <span className="rounded-sm bg-success-subtle px-2 py-0.5 text-[13.5px] font-medium text-success">Free</span>
                           )}
                         </span>
                       </div>
                       <div className="text-[14.5px]">
-                        <span className="text-muted">{modelLabel(a.model)}</span> <span className="text-faint">{usd(rateOf(a))}/min</span>
+                        <span className="text-muted-foreground">{modelLabel(a.model)}</span> <span className="text-tertiary">{usd(rateOf(a))}/min</span>
                       </div>
                       {queue.length > 0 && (
                         <motion.div layout className="mt-2 flex flex-wrap gap-1.5">
@@ -441,10 +441,10 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
                               transition={spring}
                               onPointerDown={t.status === "queued" ? grab(t, true) : undefined}
                               onClick={t.status === "running" ? () => onOpenTask(t) : undefined}
-                              className={`flex max-w-full items-center gap-1.5 rounded-[8px] px-2 py-1 text-[14.5px] select-none [-webkit-touch-callout:none] ${
+                              className={`flex max-w-full items-center gap-1.5 rounded-md px-2 py-1 text-[14.5px] select-none [-webkit-touch-callout:none] ${
                                 t.status === "running"
-                                  ? "bg-[var(--bd-blue-bg)] font-medium text-[var(--bd-blue)]"
-                                  : `cursor-grab bg-[var(--bd-card)] text-text-2 shadow-[0_0_0_1px_var(--bd-line)] dark:bg-transparent dark:shadow-none dark:hover:bg-[var(--bd-card)]`
+                                  ? "bg-running-subtle font-medium text-running"
+                                  : `cursor-grab bg-elevated text-foreground-2 shadow-card dark:bg-transparent dark:shadow-none dark:hover:bg-elevated`
                               }`}
                             >
                               {t.status === "running" ? <Spinner /> : <Services task={t} size={14} />}
@@ -452,7 +452,7 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
                             </motion.button>
                           ))}
                           {queue.length > MAX_CHIPS && (
-                            <span className="flex items-center rounded-[8px] bg-[var(--bd-card)] px-2 py-1 text-[14px] text-muted shadow-[0_0_0_1px_var(--bd-line)]">+{queue.length - MAX_CHIPS}</span>
+                            <span className="flex items-center rounded-md bg-elevated px-2 py-1 text-[14px] text-muted-foreground shadow-card">+{queue.length - MAX_CHIPS}</span>
                           )}
                         </motion.div>
                       )}
@@ -477,7 +477,7 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
               initial={{ rotate: 0, scale: 1 }}
               animate={{ rotate: 2.5, scale: 1.02 }}
               transition={{ type: "spring", stiffness: 400, damping: 22 }}
-              className={`${cardClass} shadow-[0_0_0_1px_var(--bd-line),0_18px_40px_-12px_rgb(0_0_0/0.35)]`}
+              className={`${cardClass} shadow-flyout`}
             >
               <CardBody task={drag.task} />
             </motion.div>

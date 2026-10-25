@@ -2,6 +2,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 
 /**
@@ -34,6 +35,8 @@ function serviceWorker(): Plugin {
 // The built SPA is served by the app server Worker as static assets.
 export default defineConfig({
   plugins: [react(), tailwindcss(), serviceWorker()],
+  // "@/…" is src/, the alias shadcn and the registries' components import through.
+  resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   build: { outDir: "../server/public", emptyOutDir: true },
   server: {
     port: 5173,

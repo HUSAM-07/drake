@@ -1,29 +1,16 @@
-import { Blocks, ChevronDown, ChevronRight, Cpu, EyeOff, Hash, Inbox, LogOut, Moon, Plus, Search, Settings, Sparkles, Sun, Users } from "lucide-react";
+import { Blocks, ChevronDown, ChevronRight, Cpu, EyeOff, Hash, Inbox, LogOut, Moon, Plus, Search, Settings, Sparkles, Sun, Users } from "@/components/icons";
 import { motion } from "motion/react";
 import { useMemo, useState, type DragEvent, type ReactNode } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import type { BotSummary, Project } from "@shipwith/core";
 import { api } from "../lib/api";
 import { actions, toast, useStore } from "../lib/store";
-import { morphSpring } from "../lib/liquid";
+import { morphSpring } from "../lib/motion";
+import { useTheme } from "../lib/theme";
 import { Avatar, LiquidButton, Logo, timeAgo } from "./ui";
 
-export function useTheme(): [boolean, () => void] {
-  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark");
-  const toggle = () => {
-    const next = dark ? "light" : "dark";
-    document.documentElement.dataset.theme = next;
-    try {
-      localStorage.setItem("shipwith.theme", next);
-    } catch {
-      // ignore
-    }
-    setDark(!dark);
-  };
-  return [dark, toggle];
-}
 
-const rowClass = (active: boolean) => `group relative isolate flex items-center gap-2.5 rounded-[14px] px-2 py-[7px] transition-colors duration-200 ${active ? "" : "hover:bg-surface-2"}`;
+const rowClass = (active: boolean) => `group relative isolate flex items-center gap-2.5 rounded-lg px-2 py-[7px] transition-colors duration-200 ${active ? "" : "hover:bg-muted"}`;
 
 /** The selection is one drop of glass that flows from row to row (shared layout). */
 function Selection({ active }: { active: boolean }) {
@@ -31,7 +18,7 @@ function Selection({ active }: { active: boolean }) {
     <motion.span
       layoutId="sidebar-selection"
       transition={morphSpring}
-      className="absolute inset-0 -z-[1] rounded-[14px] bg-surface-3 shadow-[inset_0_1px_0_rgb(255_255_255/0.14),0_0_0_1px_var(--line),0_6px_16px_-8px_rgb(0_0_0/0.6)]"
+      className="absolute inset-0 -z-[1] rounded-lg bg-accent"
     />
   ) : null;
 }
@@ -92,21 +79,21 @@ function ProjectGroup({ project, bots, onNavigate }: { project: Project; bots: B
     }
   };
   return (
-    <div {...drop.props} className={`rounded-[16px] transition-shadow ${drop.over ? "shadow-[0_0_0_1.5px_var(--text)]" : ""}`}>
+    <div {...drop.props} className={`rounded-2xl transition-shadow ${drop.over ? "ring-[1.5px] ring-foreground" : ""}`}>
       <NavLink to={`/app/project/${project.id}`} onClick={onNavigate} className={({ isActive }) => rowClass(isActive)}>
         {({ isActive }) => (
           <>
             <Selection active={isActive} />
-            <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[11px] bg-surface-2 text-[17px] shadow-[inset_0_0_0_1px_var(--line)]">{project.emoji}</span>
+            <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg bg-muted text-[17px] inset-ring inset-ring-border">{project.emoji}</span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[15px] font-medium tracking-[-0.02em]">{project.name}</span>
-              <span className="block truncate text-[13px] text-muted">
+              <span className="block truncate text-[13px] text-muted-foreground">
                 {bots.length === 0 ? "No agents yet" : working ? `${working} working · ${bots.length} agent${bots.length > 1 ? "s" : ""}` : `${bots.length} agent${bots.length > 1 ? "s" : ""}`}
               </span>
             </span>
             {bots.length > 0 && (
               <button
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted hover:bg-surface-3 hover:text-text"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground"
                 onClick={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
@@ -122,7 +109,7 @@ function ProjectGroup({ project, bots, onNavigate }: { project: Project; bots: B
         )}
       </NavLink>
       {open && bots.length > 0 && (
-        <div className="ml-[18px] border-l border-line pl-1.5">
+        <div className="ml-[18px] border-l border-border pl-1.5">
           {bots.map((b) => (
             <BotRow key={b.id} bot={b} onNavigate={onNavigate} />
           ))}
@@ -160,14 +147,14 @@ function BotRow({ bot, onNavigate }: { bot: BotSummary; onNavigate?: () => void 
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-1.5">
           <span className={`truncate text-[15px] tracking-[-0.02em] ${bot.unread ? "font-semibold" : "font-medium"}`}>{bot.name}</span>
-          {bot.lastMessage && <span className="ml-auto shrink-0 text-[12px] text-muted">{timeAgo(bot.lastMessage.at)}</span>}
+          {bot.lastMessage && <span className="ml-auto shrink-0 text-[12px] text-muted-foreground">{timeAgo(bot.lastMessage.at)}</span>}
         </span>
         <span className="flex items-center gap-1.5">
-          <span className={`truncate text-[13px] ${bot.status === "working" || bot.status === "waiting" ? "text-text-2" : "text-muted"}`}>{sub}</span>
+          <span className={`truncate text-[13px] ${bot.status === "working" || bot.status === "waiting" ? "text-foreground-2" : "text-muted-foreground"}`}>{sub}</span>
           {bot.attention > 0 ? (
-            <span className="orb-pulse ml-auto flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-accent px-1 text-[11px] font-semibold text-on-accent">{bot.attention}</span>
+            <span className="orb-pulse ml-auto flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold text-primary-foreground">{bot.attention}</span>
           ) : bot.unread > 0 ? (
-            <span className="ml-auto flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-surface-3 px-1 text-[11px] font-semibold text-text shadow-[inset_0_0_0_1px_var(--line-2)]" aria-label={`${bot.unread} unread`}>
+            <span className="ml-auto flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-secondary px-1 text-[11px] font-semibold text-foreground inset-ring inset-ring-strong" aria-label={`${bot.unread} unread`}>
               {bot.unread}
             </span>
           ) : null}
@@ -181,7 +168,7 @@ function BotRow({ bot, onNavigate }: { bot: BotSummary; onNavigate?: () => void 
 
 function SectionLabel({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="mt-4 mb-1 flex items-center justify-between px-2.5 text-[12px] font-semibold tracking-[-0.005em] text-muted first:mt-1">
+    <div className="mt-4 mb-1 flex items-center justify-between px-2.5 text-[12px] font-semibold tracking-[-0.005em] text-muted-foreground first:mt-1">
       <span>{children}</span>
       {action}
     </div>
@@ -197,7 +184,8 @@ export function Sidebar({ onNew, onNewGroup, onNewProject, onSearch, onLogout, o
   const me = useStore((s) => s.me);
   const connected = useStore((s) => s.connected);
   const [showHidden, setShowHidden] = useState(false);
-  const [dark, toggleTheme] = useTheme();
+  const { theme, toggle: toggleTheme } = useTheme();
+  const dark = theme === "dark";
   const navigate = useNavigate();
 
   const { pinned, byProject, loose, hidden } = useMemo(() => {
@@ -219,29 +207,29 @@ export function Sidebar({ onNew, onNewGroup, onNewProject, onSearch, onLogout, o
       {({ isActive }) => (
         <>
           <Selection active={isActive} />
-          <span className={`flex h-7 w-7 items-center justify-center ${isActive ? "text-text" : "text-muted"}`}>{icon}</span>
+          <span className={`flex h-7 w-7 items-center justify-center ${isActive ? "text-foreground" : "text-muted-foreground"}`}>{icon}</span>
           <span className="flex-1">{label}</span>
-          {badge ? <span className="orb-pulse flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-accent px-1 text-[11px] font-semibold text-on-accent">{badge}</span> : null}
+          {badge ? <span className="orb-pulse flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold text-primary-foreground">{badge}</span> : null}
         </>
       )}
     </NavLink>
   );
 
-  const iconBtn = "flex h-8 w-8 items-center justify-center rounded-full text-text-2 transition-colors hover:bg-surface-3 hover:text-text";
+  const iconBtn = "flex h-8 w-8 items-center justify-center rounded-full text-foreground-2 transition-colors hover:bg-secondary hover:text-foreground";
 
   return (
-    <aside className="glass flex h-full w-full flex-col overflow-hidden rounded-[var(--radius-2xl)]">
+    <aside className="glass flex h-full w-full flex-col overflow-hidden rounded-2xl md:rounded-none md:border-0 md:border-r md:border-border md:bg-card md:shadow-none">
       <div className="relative flex items-center gap-2.5 px-4 pt-4 pb-3">
         <Logo size={30} />
         <span className="text-[19px] font-bold tracking-[-0.03em]">shipwith</span>
-        <span className={`ml-1 h-2 w-2 rounded-full ${connected ? "bg-[var(--text)] shadow-[0_0_8px_var(--text)]" : "bg-faint"}`} title={connected ? "Live" : "Reconnecting…"} />
+        <span className={`ml-1 h-2 w-2 rounded-full ${connected ? "bg-foreground " : "bg-tertiary"}`} title={connected ? "Live" : "Reconnecting…"} />
         <LiquidButton className="btn-glass btn-icon ml-auto h-8 w-8" onClick={onNew} aria-label="New bot" title="New bot">
           <Plus size={18} strokeWidth={2.2} />
         </LiquidButton>
       </div>
 
       <div className="relative px-3 pb-2">
-        <button onClick={onSearch} className="flex h-9 w-full items-center gap-2 rounded-[12px] bg-surface-2 px-3 text-left text-[15px] text-muted shadow-[inset_0_0_0_1px_var(--line)] transition-colors hover:bg-surface-3">
+        <button onClick={onSearch} className="flex h-9 w-full items-center gap-2 rounded-xl bg-muted px-3 text-left text-[15px] text-muted-foreground inset-ring inset-ring-border transition-colors hover:bg-secondary">
           <Search size={16} strokeWidth={2.2} />
           <span className="flex-1">Search</span>
           <span className="kbd">⌘K</span>
@@ -259,17 +247,17 @@ export function Sidebar({ onNew, onNewGroup, onNewProject, onSearch, onLogout, o
             ))}
           </>
         )}
-        <div {...looseDrop.props} className={`rounded-[16px] transition-shadow ${looseDrop.over ? "shadow-[0_0_0_1.5px_var(--text)]" : ""}`}>
-          <SectionLabel action={<button className="text-muted transition-colors hover:text-text" onClick={onNew} aria-label="New bot"><Plus size={16} strokeWidth={2.4} /></button>}>Bots</SectionLabel>
+        <div {...looseDrop.props} className={`rounded-2xl transition-shadow ${looseDrop.over ? "ring-[1.5px] ring-foreground" : ""}`}>
+          <SectionLabel action={<button className="text-muted-foreground transition-colors hover:text-foreground" onClick={onNew} aria-label="New bot"><Plus size={16} strokeWidth={2.4} /></button>}>Bots</SectionLabel>
           {loose.map((b) => (
             <BotRow key={b.id} bot={b} onNavigate={onNavigate} />
           ))}
         </div>
 
-        <SectionLabel action={<button className="text-muted transition-colors hover:text-text" onClick={onNewProject} aria-label="New project"><Plus size={16} strokeWidth={2.4} /></button>}>Projects</SectionLabel>
+        <SectionLabel action={<button className="text-muted-foreground transition-colors hover:text-foreground" onClick={onNewProject} aria-label="New project"><Plus size={16} strokeWidth={2.4} /></button>}>Projects</SectionLabel>
         {projects.length === 0 && (
-          <button onClick={onNewProject} className={`${rowClass(false)} w-full text-left text-[14px] text-muted`}>
-            <span className="flex h-[34px] w-[34px] items-center justify-center rounded-[11px] border border-dashed border-line-2"><Plus size={16} /></span>
+          <button onClick={onNewProject} className={`${rowClass(false)} w-full text-left text-[14px] text-muted-foreground`}>
+            <span className="flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-dashed border-strong"><Plus size={16} /></span>
             Group agents with a task board
           </button>
         )}
@@ -277,10 +265,10 @@ export function Sidebar({ onNew, onNewGroup, onNewProject, onSearch, onLogout, o
           <ProjectGroup key={p.id} project={p} bots={byProject.get(p.id) ?? []} onNavigate={onNavigate} />
         ))}
 
-        <SectionLabel action={<button className="text-muted transition-colors hover:text-text" onClick={onNewGroup} aria-label="New group"><Plus size={16} strokeWidth={2.4} /></button>}>Groups</SectionLabel>
+        <SectionLabel action={<button className="text-muted-foreground transition-colors hover:text-foreground" onClick={onNewGroup} aria-label="New group"><Plus size={16} strokeWidth={2.4} /></button>}>Groups</SectionLabel>
         {groups.length === 0 && (
-          <button onClick={onNewGroup} className={`${rowClass(false)} w-full text-left text-[14px] text-muted`}>
-            <span className="flex h-[34px] w-[34px] items-center justify-center rounded-[11px] border border-dashed border-line-2"><Users size={16} /></span>
+          <button onClick={onNewGroup} className={`${rowClass(false)} w-full text-left text-[14px] text-muted-foreground`}>
+            <span className="flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-dashed border-strong"><Users size={16} /></span>
             Put 2–6 bots in a room
           </button>
         )}
@@ -289,7 +277,7 @@ export function Sidebar({ onNew, onNewGroup, onNewProject, onSearch, onLogout, o
             {({ isActive }) => (
               <>
             <Selection active={isActive} />
-            <span className="avatar-shape flex h-[34px] w-[34px] items-center justify-center bg-[linear-gradient(160deg,var(--g-500),var(--g-200))] text-text shadow-[inset_0_1px_0_rgb(255_255_255/0.2),0_0_0_1px_var(--line)]">
+            <span className="avatar-shape flex h-[34px] w-[34px] items-center justify-center bg-muted text-foreground inset-ring inset-ring-border">
               <Hash size={17} strokeWidth={2.4} />
             </span>
             <span className="min-w-0 flex-1">
@@ -305,7 +293,7 @@ export function Sidebar({ onNew, onNewGroup, onNewProject, onSearch, onLogout, o
 
         {hidden.length > 0 && (
           <>
-            <button className="mt-4 flex w-full items-center gap-1.5 px-2.5 py-1 text-[12px] font-semibold text-muted hover:text-text" onClick={() => setShowHidden((v) => !v)}>
+            <button className="mt-4 flex w-full items-center gap-1.5 px-2.5 py-1 text-[12px] font-semibold text-muted-foreground hover:text-foreground" onClick={() => setShowHidden((v) => !v)}>
               <EyeOff size={13} /> Hidden ({hidden.length}) <ChevronDown size={13} className={`transition-transform ${showHidden ? "rotate-180" : ""}`} />
             </button>
             {showHidden && hidden.map((b) => <BotRow key={b.id} bot={b} onNavigate={onNavigate} />)}
@@ -313,20 +301,20 @@ export function Sidebar({ onNew, onNewGroup, onNewProject, onSearch, onLogout, o
         )}
       </div>
 
-      <div className="relative space-y-0.5 border-t border-line px-2 py-2">
+      <div className="relative space-y-0.5 border-t border-border px-2 py-2">
         {nav("/app/computer", <Cpu size={19} strokeWidth={2} />, "Computer")}
         {nav("/app/skills", <Sparkles size={19} strokeWidth={2} />, "Skills & Memory")}
         {nav("/app/connect", <Blocks size={19} strokeWidth={2} />, "Connect Apps")}
         {nav("/app/settings", <Settings size={19} strokeWidth={2} />, "Settings")}
       </div>
-      <div className="relative flex items-center gap-1 border-t border-line px-3 py-2.5">
+      <div className="relative flex items-center gap-1 border-t border-border px-3 py-2.5">
         <button className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl text-left" onClick={() => navigate("/app/settings")}>
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-[13px] font-semibold text-on-accent uppercase shadow-[inset_0_1px_0_rgb(255_255_255/0.35)]">
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-[13px] font-semibold text-primary-foreground uppercase shadow-[inset_0_1px_0_rgb(255_255_255/0.35)]">
             {(me?.name || me?.email || "?").slice(0, 1)}
           </span>
           <span className="min-w-0">
             <span className="block truncate text-[14px] font-semibold tracking-[-0.02em]">{me?.name || "You"}</span>
-            <span className="block truncate text-[12px] text-muted">{me?.email}</span>
+            <span className="block truncate text-[12px] text-muted-foreground">{me?.email}</span>
           </span>
         </button>
         <button className={iconBtn} onClick={toggleTheme} aria-label="Toggle appearance" title="Toggle appearance">
