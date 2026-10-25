@@ -4,7 +4,7 @@
 // on screen; with reduced motion each phone shows its finished frame.
 import type { MigrationColumn, MigrationTable, MigrationView, Task } from "@shipwith/core";
 import { motion, AnimatePresence } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { MessageCircle, ShieldCheck, SquareKanban, type IconComponent } from "@/components/icons";
 import { ModelMark } from "@/components/Brand";
 import { CardBody, cardClass, Spinner } from "@/components/DelegateBoard";
@@ -162,8 +162,9 @@ const PROMPT = "Can we run this migration on @Supabase";
 
 function TalkScene({ active }: { active: boolean }) {
   const { step, loop } = useTimeline(TALK, active);
-  const start = useRef(Date.now());
-  const snaps = useRef(migrationSnapshots(start.current));
+  // The card's clock starts when it appears in this loop, not when the page loaded.
+  const showing = step >= 3;
+  const snaps = useMemo(() => migrationSnapshots(Date.now()), [loop, showing]); // eslint-disable-line react-hooks/exhaustive-deps
   // Typing: the prompt types out during step 0.
   const [typed, setTyped] = useState(reducedMotion() ? PROMPT.length : 0);
   useEffect(() => {
@@ -173,7 +174,7 @@ function TalkScene({ active }: { active: boolean }) {
     return () => clearInterval(t);
   }, [step, loop, active]);
   const sent = step >= 1;
-  const snapshot = step >= 3 ? snaps.current[Math.min(step - 3, snaps.current.length - 1)] : null;
+  const snapshot = showing ? snaps[Math.min(step - 3, snaps.length - 1)] : null;
   const text = PROMPT.slice(0, typed);
   const mention = text.lastIndexOf("@");
   return (
