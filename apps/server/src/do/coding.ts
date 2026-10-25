@@ -34,6 +34,7 @@ import { backendVars, cloudflareConnector, serverTarget } from "../connectors/de
 import { scm } from "../connectors/github";
 import { resolveOpenRouterKey } from "../connectors/openrouter";
 import type { Env } from "../env";
+import { notify } from "../notifications";
 
 
 export interface CodingTaskRow {
@@ -185,7 +186,20 @@ export class CodingPipeline {
       .run();
     const next = { ...t, ...patch, stage } as CodingTaskRow;
     await this.changed(next);
+    if (t.stage !== stage) await this.notifyStage(next);
     return next;
+  }
+
+  /** The stages that wait on a person, or end the pipeline, go to the notification center. */
+  private async notifyStage(t: CodingTaskRow): Promise<void> {
+    const n =
+      t.stage === "spec_review" ? { kind: "coding.review" as const, title: `Spec ready for review: ${t.title}`, body: "Read the spec, edit it if needed, then approve to start the coding agent." }
+      : t.stage === "pr_review" ? { kind: "coding.review" as const, title: `Pull request ready: ${t.title}`, body: t.pr_url ?? "" }
+      : t.stage === "deployed" ? { kind: "coding.deployed" as const, title: `Deployed: ${t.title}`, body: t.deploy_url ?? "" }
+      : t.stage === "failed" ? { kind: "coding.failed" as const, title: `Coding task failed: ${t.title}`, body: t.stage_error ?? "" }
+      : null;
+    if (!n) return;
+    await notify(this.env, this.accountId(), { ...n, link: `/app/project/${t.project_id}`, data: { taskId: t.id, projectId: t.project_id } }, this.publish);
   }
 
   private async fail(t: CodingTaskRow, error: string): Promise<void> {

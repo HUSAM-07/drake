@@ -27,15 +27,15 @@ function Head({ icon, title, sub, connected }: { icon: React.ReactNode; title: s
   );
 }
 
-export function CodeAndDeployCards() {
+export type CodeCard = "github" | "agents" | "cloudflare" | "vercel";
+
+/** The code and deploy cards; `only` shows one (a Marketplace detail view). */
+export function CodeAndDeployCards({ only }: { only?: CodeCard } = {}) {
   const [setup, setSetup] = useState<CodingSetup | null>(null);
   const [busy, setBusy] = useState("");
   const load = () => api.codingSetup().then(setSetup);
   useEffect(() => {
     load().catch(() => {});
-    const q = new URLSearchParams(location.search).get("github");
-    if (q === "connected") toast("GitHub connected", "ok");
-    if (q === "error") toast("Couldn't connect GitHub. Try again.", "err");
     return onCodingEvent((e) => e.type === "runners.updated" && load().catch(() => {}));
   }, []);
   const run = async (key: string, fn: () => Promise<unknown>) => {
@@ -52,10 +52,10 @@ export function CodeAndDeployCards() {
   if (!setup) return null;
   return (
     <>
-      <GitHubCard setup={setup} busy={busy} run={run} />
-      <AgentsCard setup={setup} busy={busy} run={run} />
-      <CloudflareCard setup={setup} busy={busy} run={run} />
-      <VercelCard setup={setup} busy={busy} run={run} />
+      {(!only || only === "github") && <GitHubCard setup={setup} busy={busy} run={run} />}
+      {(!only || only === "agents") && <AgentsCard setup={setup} busy={busy} run={run} />}
+      {(!only || only === "cloudflare") && <CloudflareCard setup={setup} busy={busy} run={run} />}
+      {(!only || only === "vercel") && <VercelCard setup={setup} busy={busy} run={run} />}
     </>
   );
 }

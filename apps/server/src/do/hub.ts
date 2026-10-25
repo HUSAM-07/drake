@@ -6,6 +6,7 @@ import { boardTasks, getProject, toTask, type TaskRow } from "../board";
 import { resolveOpenRouterKey } from "../connectors/openrouter";
 import type { Env } from "../env";
 import { CodingPipeline } from "./coding";
+import { DONE_KINDS, notify } from "../notifications";
 
 export type TaskOutcome = { status: "done" | "failed" | "cancelled"; cost: number; runId: string; summary: string | null };
 
@@ -353,10 +354,31 @@ export class AccountHub extends DurableObject<Env> {
     await this.env.DB.prepare(`UPDATE tasks SET status = ?, cost = ?, summary = ?, run_id = COALESCE(NULLIF(?, ''), run_id), finished_at = ? WHERE id = ? AND status = 'running'`)
       .bind(outcome.status, outcome.cost, outcome.summary?.slice(0, 2000) ?? null, outcome.runId, Date.now(), t.id)
       .run();
+    if (outcome.status !== "cancelled") await this.notifyTask(accountId, t, outcome);
     if (t.bot_id) await this.dispatch(accountId, t.bot_id);
     const project = await getProject(this.env, accountId, t.project_id);
     if (project?.auto_assign) await this.autoAssign(accountId, project.id);
     await this.publishBoard(t.project_id);
+  }
+
+  private async notifyTask(accountId: string, t: TaskRow, outcome: TaskOutcome): Promise<void> {
+    const bot = t.bot_id ? await this.env.DB.prepare(`SELECT name, notify FROM bots WHERE id = ?`).bind(t.bot_id).first<{ name: string; notify: number }>() : null;
+    const kind = outcome.status === "done" ? "task.done" : "task.failed";
+    if (bot?.notify === 0 && DONE_KINDS.includes(kind)) return;
+    const who = bot?.name ?? "An agent";
+    await notify(
+      this.env,
+      accountId,
+      {
+        botId: t.bot_id,
+        kind,
+        title: kind === "task.done" ? `${who} finished "${t.title}"` : `${who} couldn't finish "${t.title}"`,
+        body: outcome.summary ?? "",
+        link: `/app/project/${t.project_id}`,
+        data: { taskId: t.id, projectId: t.project_id, runId: outcome.runId || undefined },
+      },
+      (e) => this.publish(e),
+    );
   }
 
   /**

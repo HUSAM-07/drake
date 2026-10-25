@@ -1,47 +1,27 @@
-import { Check, X } from "@/components/icons";
-import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
+import { motion } from "motion/react";
+import { useId, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import type { BotStatus } from "@shipwith/core";
+import { AVATAR_COLORS, parseAvatar, type BotAvatar, type BotStatus } from "@shipwith/core";
 import { Toaster } from "@/components/ui/sonner";
 import { ThinkingLoader } from "@/components/ui/thinking-loader";
 import { morphSpring } from "../lib/motion";
-import { FrostCloud } from "./illustrations/frost-cloud";
-import { GlowCloud } from "./illustrations/glow-cloud";
-import { useStore } from "../lib/store";
+import { CharacterAvatar } from "./avatar/CharacterAvatar";
 
 // ---------------------------------------------------------------- avatar & status
 
-/** Which of the four cloud characters a bot gets: fixed by its emoji and colour, so it never changes. */
-function cloudLook(seed: string): { kind: "glow" | "frost"; color: "blue" | "orange" } {
-  // FNV-1a plus a final mix, read from the high bits: similar emoji still land on different looks.
-  let h = 0x811c9dc5;
-  for (const ch of seed) h = Math.imul(h ^ ch.codePointAt(0)!, 0x01000193);
-  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
-  h ^= h >>> 12;
-  const look = (h >>> 16) & 3;
-  return { kind: look & 1 ? "frost" : "glow", color: look & 2 ? "orange" : "blue" };
-}
+type AvatarBot = { id?: string; name?: string; avatar?: BotAvatar | null; color?: string };
 
 /**
- * A bot's avatar: its cloud character on a sky, in the squircle. Small avatars (lists, chat rows)
- * are drawn still; large ones float, blink and follow the pointer.
+ * A bot's avatar: its character (shape, face, colour). Pass `bot`; `emoji`/`color` alone (old
+ * call sites, marketing scenes) derive a stable character from them.
  */
-export function Avatar({ emoji, color, size = 28, status }: { emoji: string; color?: string; size?: number; status?: BotStatus }) {
-  const look = cloudLook(`${emoji}|${color ?? ""}`);
-  const Cloud = look.kind === "frost" ? FrostCloud : GlowCloud;
-  const alive = size >= 64;
+export function Avatar({ bot, emoji, color, size = 28, status }: { bot?: AvatarBot; emoji?: string; color?: string; size?: number; status?: BotStatus }) {
+  const seed = bot?.id ?? `${emoji ?? ""}|${color ?? ""}`;
+  const a = parseAvatar(bot?.avatar ?? null, seed);
+  const fill = bot?.color ?? color ?? AVATAR_COLORS[(seed.length * 7 + (seed.codePointAt(0) ?? 0)) % AVATAR_COLORS.length];
   return (
     <span className="relative inline-flex shrink-0" style={{ width: size, height: size }}>
-      <span
-        className="avatar-shape inline-flex h-full w-full items-center justify-center overflow-hidden"
-        style={{ boxShadow: "var(--shadow-card)" }}
-      >
-        {/* Zoomed in so the cloud fills its sky and the eyes read even at 16px. */}
-        <span aria-hidden className="block h-full w-full" style={{ transform: "scale(1.5) translateY(1%)" }}>
-          <Cloud color={look.color} still={!alive} followPointer={alive} label="" />
-        </span>
-      </span>
+      <CharacterAvatar shape={a.shape} face={a.face} color={fill} size={size} />
       {status && status !== "idle" && (
         <span
           className={`absolute rounded-full ${status === "working" ? "orb-pulse" : ""}`}

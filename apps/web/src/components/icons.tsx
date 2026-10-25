@@ -89,6 +89,35 @@ import {
   Wrench as PWrench,
   X as PX,
   XCircle as PXCircle,
+  BellSlash as PBellSlash,
+  BookOpen as PBookOpen,
+  CalendarCheck as PCalendarCheck,
+  Checks as PChecks,
+  CaretUpDown as PCaretUpDown,
+  Code as PCode,
+  Gauge as PGauge,
+  GitBranch as PGitBranch,
+  Keyboard as PKeyboard,
+  Translate as PTranslate,
+  Lifebuoy as PLifebuoy,
+  ListChecks as PListChecks,
+  Microphone as PMicrophone,
+  DotsThree as PDotsThree,
+  Palette as PPalette,
+  Pause as PPause,
+  Path as PPath,
+  Shapes as PShapes,
+  Export as PExport,
+  Smiley as PSmiley,
+  Storefront as PStorefront,
+  Crosshair as PCrosshair,
+  ThumbsDown as PThumbsDown,
+  ThumbsUp as PThumbsUp,
+  User as PUser,
+  UsersThree as PUsersThree,
+  SpeakerHigh as PSpeakerHigh,
+  Waveform as PWaveform,
+  Monitor as PMonitor,
   type Icon as PhosphorIcon,
   type IconProps as PhosphorProps,
 } from "@phosphor-icons/react";
@@ -202,3 +231,32 @@ export const X = icon(PX, "X");
 export const XCircle = icon(PXCircle, "XCircle");
 export const XIcon = icon(PX, "XIcon");
 export const Zap = icon(PLightning, "Zap");
+export const BellOff = icon(PBellSlash, "BellOff");
+export const BookOpen = icon(PBookOpen, "BookOpen");
+export const CalendarCheck = icon(PCalendarCheck, "CalendarCheck");
+export const CheckCheck = icon(PChecks, "CheckCheck");
+export const ChevronsUpDown = icon(PCaretUpDown, "ChevronsUpDown");
+export const Code = icon(PCode, "Code");
+export const Gauge = icon(PGauge, "Gauge");
+export const GitBranch = icon(PGitBranch, "GitBranch");
+export const Keyboard = icon(PKeyboard, "Keyboard");
+export const Languages = icon(PTranslate, "Languages");
+export const LifeBuoy = icon(PLifebuoy, "LifeBuoy");
+export const ListChecks = icon(PListChecks, "ListChecks");
+export const Mic = icon(PMicrophone, "Mic");
+export const MoreHorizontal = icon(PDotsThree, "MoreHorizontal");
+export const Palette = icon(PPalette, "Palette");
+export const Pause = icon(PPause, "Pause");
+export const Route = icon(PPath, "Route");
+export const Shapes = icon(PShapes, "Shapes");
+export const Share = icon(PExport, "Share");
+export const Smiley = icon(PSmiley, "Smiley");
+export const Storefront = icon(PStorefront, "Storefront");
+export const Target = icon(PCrosshair, "Target");
+export const ThumbsDown = icon(PThumbsDown, "ThumbsDown");
+export const ThumbsUp = icon(PThumbsUp, "ThumbsUp");
+export const User = icon(PUser, "User");
+export const UsersThree = icon(PUsersThree, "UsersThree");
+export const Volume2 = icon(PSpeakerHigh, "Volume2");
+export const Waveform = icon(PWaveform, "Waveform");
+export const Monitor = icon(PMonitor, "Monitor");

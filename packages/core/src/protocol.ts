@@ -3,6 +3,7 @@ import type {
   Approval,
   BotConfig,
   MemoryItem,
+  Notification,
   RunRecord,
   Span,
   TranscriptEntry,
@@ -33,6 +34,9 @@ export type ServerEvent =
   | { type: "coding.event"; taskId: string; event: CodingEvent }
   /** A runner connected, disconnected or re-probed its agents. */
   | { type: "runners.updated" }
+  | { type: "notification.created"; notification: Notification }
+  /** Notifications marked read: these ids, or every one when `all`. */
+  | { type: "notifications.read"; ids: string[]; all?: boolean; at: number }
   | { type: "pong"; at: number };
 
 export type ClientEvent = { type: "ping" } | { type: "read"; botId: string };

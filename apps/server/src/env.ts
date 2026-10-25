@@ -97,4 +97,11 @@ export interface BotRow {
   heartbeat_minutes: number | null;
   webhook_secret: string;
   created_at: number;
+  /** 0006_bot_profile; absent on rows built in code before insert. */
+  avatar?: string | null;
+  label?: string;
+  language?: string;
+  notify?: number;
+  voice?: string | null;
+  permission?: string;
 }

@@ -1,7 +1,7 @@
 import { Menu, WifiOff } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useState } from "react";
-import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Navigate, Route, Routes, useLocation, useNavigate, useParams, type Location } from "react-router-dom";
 import { BotPanel } from "../components/BotPanel";
 import { ChatView } from "../components/Chat";
 import { CommandPalette, NewBotDialog, NewGroupDialog } from "../components/Dialogs";
@@ -12,17 +12,24 @@ import { morphSpring } from "../lib/motion";
 import { api, ApiError, getToken, setToken } from "../lib/api";
 import { actions, disconnect, useStore } from "../lib/store";
 import { MD, useMediaQuery } from "../lib/useMediaQuery";
-import { CliApprovePage, ComputerPage, ConnectPage, GroupPage, InboxPage, OpenRouterCallbackPage, SettingsPage, SkillsPage } from "./AppPages";
+import { CliApprovePage, ComputerPage, GroupPage, InboxPage, OpenRouterCallbackPage, SkillsPage } from "./AppPages";
+import { SECTIONS, SettingsModal, type SectionId } from "../components/settings/SettingsModal";
+import { APPS, type AppId } from "../components/settings/Marketplace";
 import { ContextPage } from "./ContextPage";
 import { TracePage } from "./TracePage";
 
-function BotRoute({ panelOpen, setPanelOpen }: { panelOpen: boolean; setPanelOpen: (v: boolean) => void }) {
+function BotRoute({ panelOpen, setPanelOpen, onStartGroup }: { panelOpen: boolean; setPanelOpen: (v: boolean) => void; onStartGroup: (botIds: string[]) => void }) {
   const { id = "" } = useParams();
   const bot = useStore((s) => s.bots[id]);
+  const location = useLocation();
+  // A just-created agent opens with its editor (Create a new bot, Marketplace teammates).
+  useEffect(() => {
+    if ((location.state as { edit?: boolean } | null)?.edit) setPanelOpen(true);
+  }, [location.key]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!bot) return <Navigate to="/app" replace />;
   return (
     <>
-      <ChatView bot={bot} panelOpen={panelOpen} onTogglePanel={() => setPanelOpen(!panelOpen)} />
+      <ChatView bot={bot} panelOpen={panelOpen} onTogglePanel={() => setPanelOpen(!panelOpen)} onStartGroup={() => onStartGroup([bot.id])} />
       <AnimatePresence>
         {panelOpen && <motion.div key="scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-30 bg-overlay xl:hidden" onClick={() => setPanelOpen(false)} />}
         {panelOpen && (
@@ -56,12 +63,28 @@ export function AppShell() {
   // false = closed; true = no project; a string = create the bot in that project.
   const [newBot, setNewBot] = useState<boolean | string>(false);
   const [newProject, setNewProject] = useState(false);
-  const [newGroup, setNewGroup] = useState(false);
+  // null = closed; otherwise the agents already picked.
+  const [newGroup, setNewGroup] = useState<string[] | null>(null);
   const [palette, setPalette] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const desktop = useMediaQuery(MD);
   const navigate = useNavigate();
   const location = useLocation();
+  const firstBot = useStore((s) => Object.values(s.bots).filter((b) => !b.hidden).sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.createdAt - b.createdAt)[0]?.id);
+
+  // Settings is a modal over the page you came from: remember that page, and keep showing it.
+  const inSettings = /^\/app\/settings(\/|$)/.test(location.pathname);
+  const lastPage = useRef<Location | null>(null);
+  if (!inSettings && !/^\/app\/connect\/?$/.test(location.pathname)) lastPage.current = location;
+  const background: Location = inSettings ? (lastPage.current ?? { pathname: firstBot ? `/app/bot/${firstBot}` : "/app/inbox", search: "", hash: "", state: null, key: "settings-bg" }) : location;
+  const [, , , rawSection, rawApp] = location.pathname.split("/");
+  // Back from linking Google / Apple to this account: /app/settings#provider=…
+  const section: SectionId = SECTIONS.includes(rawSection as SectionId) ? (rawSection as SectionId) : /provider=|error=/.test(location.hash) ? "profile" : "general";
+  const app = APPS.some((a) => a.id === rawApp) ? (rawApp as AppId) : null;
+  const closeSettings = () => {
+    if ((location.state as { fromApp?: boolean } | null)?.fromApp) navigate(-1);
+    else navigate(background.pathname + background.search, { replace: true });
+  };
 
   const logout = useCallback(async () => {
     await api.logout().catch(() => {});
@@ -152,7 +175,7 @@ export function AppShell() {
         className={`fixed inset-y-0 left-0 z-40 w-[min(312px,calc(100vw-3rem))] pt-[calc(env(safe-area-inset-top)+0.625rem)] pr-2.5 pb-[calc(env(safe-area-inset-bottom)+0.625rem)] pl-[calc(env(safe-area-inset-left)+0.625rem)] transition-transform duration-500 ease-out md:static md:w-[272px] md:translate-x-0 lg:w-[288px] md:p-0 ${drawer ? "translate-x-0" : "-translate-x-[105%]"}`}
         inert={!desktop && !drawer}
       >
-        <Sidebar onNew={() => setNewBot(true)} onNewGroup={() => setNewGroup(true)} onNewProject={() => setNewProject(true)} onSearch={() => setPalette(true)} onLogout={logout} onNavigate={() => setDrawer(false)} />
+        <Sidebar onNewGroup={() => setNewGroup([])} onNewProject={() => setNewProject(true)} onLogout={logout} onNavigate={() => setDrawer(false)} />
       </div>
       <AnimatePresence>
         {drawer && <motion.div key="scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-30 bg-overlay md:hidden" onClick={() => setDrawer(false)} />}
@@ -162,9 +185,9 @@ export function AppShell() {
       </button>
       {/* `*:min-w-0` lets every page shrink below its content's width instead of overflowing on phones. */}
       <main className="relative flex min-w-0 flex-1 bg-background *:min-w-0">
-        <Routes>
+        <Routes location={background}>
           <Route index element={<Home />} />
-          <Route path="bot/:id" element={<BotRoute panelOpen={panelOpen} setPanelOpen={setPanelOpen} />} />
+          <Route path="bot/:id" element={<BotRoute panelOpen={panelOpen} setPanelOpen={setPanelOpen} onStartGroup={setNewGroup} />} />
           <Route path="bot/:id/run/:runId" element={<TracePage />} />
           <Route path="bot/:id/context" element={<ContextPage />} />
           <Route path="group/:id" element={<GroupPage />} />
@@ -172,17 +195,17 @@ export function AppShell() {
           <Route path="inbox" element={<InboxPage />} />
           <Route path="computer" element={<ComputerPage />} />
           <Route path="skills" element={<SkillsPage />} />
-          <Route path="connect" element={<ConnectPage />} />
+          <Route path="connect" element={<Navigate to={`/app/settings/marketplace${location.search}`} replace state={{ fromApp: location.key !== "default" }} />} />
           <Route path="connect/openrouter" element={<OpenRouterCallbackPage />} />
-          <Route path="settings" element={<SettingsPage />} />
           <Route path="cli" element={<CliApprovePage />} />
           <Route path="*" element={<Navigate to="/app" replace />} />
         </Routes>
       </main>
       <NewBotDialog open={newBot !== false} projectId={typeof newBot === "string" ? newBot : null} onClose={() => setNewBot(false)} />
       <NewProjectDialog open={newProject} onClose={() => setNewProject(false)} />
-      <NewGroupDialog open={newGroup} onClose={() => setNewGroup(false)} />
+      <NewGroupDialog open={newGroup !== null} preselect={newGroup ?? []} onClose={() => setNewGroup(null)} />
       <CommandPalette open={palette} onClose={() => setPalette(false)} onNewBot={() => setNewBot(true)} />
+      {inSettings && <SettingsModal section={section} app={app} onClose={closeSettings} />}
     </div>
   );
 }

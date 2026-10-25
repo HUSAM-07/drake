@@ -1,31 +1,32 @@
-import { Copy, Pin, Play, Plus, Trash2, X } from "@/components/icons";
-import { useEffect, useState } from "react";
+import { Bell, ChevronDown, Copy, Languages, Pin, Play, Plus, Settings2, Trash2, Volume2, X } from "@/components/icons";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { describeCron, isValidCron, type BotSummary, type MemoryItem, type Routine, type RunRecord } from "@shipwith/core";
+import { avatarColor, describeCron, isValidCron, parseAvatar, type BotSummary, type MemoryItem, type Routine, type RunRecord } from "@shipwith/core";
+import { AvatarEditor, type AvatarValue } from "./avatar/AvatarEditor";
+import { speak } from "./chat/MessageActions";
 import { api } from "../lib/api";
 import { actions, toast, useStore } from "../lib/store";
 import { Toggle } from "./controls";
-import { Avatar, Field, Segmented, timeAgo } from "./ui";
+import { Field, Segmented, timeAgo } from "./ui";
 
-const TABS = ["About", "Memory", "Routines", "Runs"] as const;
+const TABS = ["Profile", "Memory", "Routines", "Runs"] as const;
 type Tab = (typeof TABS)[number];
 
 export function BotPanel({ bot, onClose }: { bot: BotSummary; onClose: () => void }) {
-  const [tab, setTab] = useState<Tab>("About");
+  const [tab, setTab] = useState<Tab>("Profile");
   return (
-    <aside className="glass glass-strong flex h-full w-full flex-col overflow-hidden rounded-2xl xl:rounded-none xl:border-0 xl:border-l xl:border-border xl:bg-card xl:shadow-none">
-      <div className="relative flex shrink-0 items-center gap-2 px-4 pt-4 pb-3">
-        <Avatar emoji={bot.emoji} color={bot.color} size={28} />
-        <span className="flex-1 truncate text-[17px] font-semibold tracking-[-0.02em]">{bot.name}</span>
-        <button className="btn btn-outline btn-icon h-8 w-8" onClick={onClose} aria-label="Close panel">
-          <X size={16} strokeWidth={2.4} />
+    <aside className="flex h-full w-full flex-col overflow-hidden rounded-2xl bg-background shadow-flyout ring-1 ring-border xl:rounded-none xl:border-l xl:border-border xl:shadow-none xl:ring-0">
+      <div className="relative flex shrink-0 items-center justify-center px-12 pt-4 pb-2">
+        <span className="truncate text-[15px] font-medium tracking-[-0.015em]">{bot.name}</span>
+        <button className="absolute top-3.5 right-3.5 flex h-7 w-7 items-center justify-center rounded-full bg-muted text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground" onClick={onClose} aria-label="Close the editor">
+          <X size={13} weight="bold" />
         </button>
       </div>
-      <div className="relative px-4 pb-3">
+      <div className="relative px-4 pb-2">
         <Segmented value={tab} options={TABS} onChange={setTab} />
       </div>
-      <div className="relative flex-1 overflow-y-auto px-4 pt-1 pb-5">
-        {tab === "About" && <About bot={bot} />}
+      <div className="relative flex-1 overflow-y-auto px-4 pt-2 pb-6">
+        {tab === "Profile" && <Profile key={bot.id} bot={bot} />}
         {tab === "Memory" && <Memory bot={bot} />}
         {tab === "Routines" && <Routines bot={bot} />}
         {tab === "Runs" && <Runs bot={bot} />}
@@ -34,21 +35,155 @@ export function BotPanel({ bot, onClose }: { bot: BotSummary; onClose: () => voi
   );
 }
 
-function About({ bot }: { bot: BotSummary }) {
+const LANGUAGES = ["en-US", "en-GB", "ar", "es", "fr", "de", "it", "pt-BR", "nl", "sv", "pl", "tr", "ru", "uk", "hi", "ur", "bn", "id", "ms", "zh-CN", "ja", "ko"];
+const languageName = (tag: string) => {
+  try {
+    return new Intl.DisplayNames([navigator.language], { type: "language" }).of(tag) ?? tag;
+  } catch {
+    return tag;
+  }
+};
+const SPEEDS = ["0.75×", "1×", "1.25×", "1.5×"] as const;
+
+function useVoices(): SpeechSynthesisVoice[] {
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() => ("speechSynthesis" in window ? speechSynthesis.getVoices() : []));
+  useEffect(() => {
+    if (!("speechSynthesis" in window)) return;
+    const load = () => setVoices(speechSynthesis.getVoices());
+    speechSynthesis.addEventListener("voiceschanged", load);
+    return () => speechSynthesis.removeEventListener("voiceschanged", load);
+  }, []);
+  return voices;
+}
+
+/** The agent editor: character, name, label, description, language, notifications, voice. */
+function Profile({ bot }: { bot: BotSummary }) {
+  const avatar = parseAvatar(bot.avatar ?? null, bot.id);
+  const [look, setLook] = useState<AvatarValue>({ shape: avatar.shape, face: avatar.face, color: avatarColor(bot.color) });
+  const [text, setText] = useState({ name: bot.name, label: bot.label ?? "", role: bot.role });
+  const voices = useVoices();
+  const lookTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const save = async (patch: Partial<BotSummary>) => {
+    try {
+      actions.upsertBot(await api.updateBot(bot.id, patch));
+    } catch (err) {
+      toast((err as Error).message, "err");
+    }
+  };
+  // The character saves a moment after you stop changing it (the arc scrolls through shapes).
+  const changeLook = (v: AvatarValue) => {
+    setLook(v);
+    clearTimeout(lookTimer.current);
+    lookTimer.current = setTimeout(() => save({ avatar: { shape: v.shape, face: v.face }, color: v.color }), 350);
+  };
+  useEffect(() => () => clearTimeout(lookTimer.current), []);
+  const blurSave = (key: "name" | "label" | "role") => {
+    const v = text[key].trim();
+    if (key === "name" && !v) return setText({ ...text, name: bot.name });
+    if (v !== (bot[key] ?? "")) save({ [key]: v });
+  };
+  const lang = bot.language ?? "auto";
+  const voiceList = voices.filter((v) => lang === "auto" || v.lang.toLowerCase().startsWith(lang.split("-")[0].toLowerCase()));
+  const rate = bot.voice?.rate ?? 1;
+  const preview = () => speak(`Hi, I'm ${bot.name}. ${bot.label ? `${bot.label}.` : "Ready when you are."}`, bot, `preview-${bot.id}`, () => {});
+
+  return (
+    <div className="space-y-4">
+      <AvatarEditor value={look} onChange={changeLook} />
+
+      <div className="divide-y divide-border rounded-2xl bg-card">
+        <EditRow label="Name">
+          <input className="w-full rounded-lg bg-muted px-3 py-2 text-[14px] outline-none focus:ring-2 focus:ring-ring" value={text.name} maxLength={40} onChange={(e) => setText({ ...text, name: e.target.value })} onBlur={() => blurSave("name")} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+        </EditRow>
+        <EditRow label="Label">
+          <input className="w-full rounded-lg bg-muted px-3 py-2 text-[14px] outline-none placeholder:text-tertiary focus:ring-2 focus:ring-ring" placeholder="Manager, marketing, painter" value={text.label} maxLength={60} onChange={(e) => setText({ ...text, label: e.target.value })} onBlur={() => blurSave("label")} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+        </EditRow>
+        <EditRow label="Description" top>
+          <textarea className="min-h-24 w-full resize-y rounded-lg bg-muted px-3 py-2 text-[13.5px] outline-none placeholder:text-tertiary focus:ring-2 focus:ring-ring" placeholder="What this agent is for. It reads this on every wake." value={text.role} onChange={(e) => setText({ ...text, role: e.target.value })} onBlur={() => blurSave("role")} />
+        </EditRow>
+      </div>
+
+      <div className="divide-y divide-border rounded-2xl bg-card">
+        <div className="flex items-center gap-3 px-3.5 py-3">
+          <Languages size={17} className="text-muted-foreground" />
+          <span className="flex-1 text-[14px]">Language</span>
+          <select className="h-8 max-w-[150px] rounded-lg bg-background px-2 text-[13px] ring-1 ring-border outline-none" value={lang} onChange={(e) => save({ language: e.target.value })} aria-label="Language">
+            <option value="auto">Auto-detect</option>
+            {LANGUAGES.map((l) => (
+              <option key={l} value={l}>
+                {languageName(l)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex items-center gap-3 px-3.5 py-3">
+          <Bell size={17} className="text-muted-foreground" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-[14px]">Notifications</span>
+            <span className="block text-[12px] text-muted-foreground">Notify when this agent finishes background work</span>
+          </span>
+          <Toggle checked={bot.notify !== false} onChange={(v) => save({ notify: v })} ariaLabel="Notify when this agent finishes" />
+        </div>
+      </div>
+
+      <div className="space-y-3 rounded-2xl bg-card px-3.5 py-3">
+        <div className="flex items-center gap-3">
+          <Volume2 size={17} className="text-muted-foreground" />
+          <span className="flex-1 text-[14px]">Voice</span>
+          <button type="button" onClick={preview} aria-label="Preview voice" className="flex h-7 w-7 items-center justify-center rounded-full text-foreground-2 hover:bg-accent">
+            <Play size={13} weight="fill" />
+          </button>
+          <select
+            className="h-8 max-w-[140px] rounded-lg bg-background px-2 text-[13px] ring-1 ring-border outline-none"
+            value={bot.voice?.name ?? ""}
+            onChange={(e) => save({ voice: { name: e.target.value || null, rate } })}
+            aria-label="Voice"
+          >
+            <option value="">Default</option>
+            {voiceList.map((v) => (
+              <option key={v.voiceURI} value={v.name}>
+                {v.name.replace(/\s*\(.*\)$/, "")}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <div className="mb-1.5 text-[12px] text-muted-foreground">Playback speed</div>
+          <Segmented value={`${rate}×` as (typeof SPEEDS)[number]} options={SPEEDS} onChange={(v) => save({ voice: { name: bot.voice?.name ?? null, rate: Number(v.replace("×", "")) } })} />
+        </div>
+      </div>
+
+      <Advanced bot={bot} />
+    </div>
+  );
+}
+
+function EditRow({ label, top, children }: { label: string; top?: boolean; children: ReactNode }) {
+  return (
+    <label className={`flex gap-3 px-3.5 py-2.5 ${top ? "items-start" : "items-center"}`}>
+      <span className={`w-[84px] shrink-0 text-[14px] ${top ? "pt-2" : ""}`}>{label}</span>
+      <span className="min-w-0 flex-1">{children}</span>
+    </label>
+  );
+}
+
+/** Settings people change less: project, timezone, model id, heartbeat, webhook, pin/hide/delete. */
+function Advanced({ bot }: { bot: BotSummary }) {
   const projects = useStore((s) => s.projects);
-  const [form, setForm] = useState({ name: bot.name, emoji: bot.emoji, role: bot.role, model: bot.model ?? "", timezone: bot.timezone, projectId: bot.projectId ?? "", heartbeat: bot.heartbeatMinutes ? String(bot.heartbeatMinutes) : "" });
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ model: bot.model ?? "", timezone: bot.timezone, projectId: bot.projectId ?? "", heartbeat: bot.heartbeatMinutes ? String(bot.heartbeatMinutes) : "" });
   const [webhook, setWebhook] = useState("");
   const [saving, setSaving] = useState(false);
   const navigate = useNavigate();
   useEffect(() => {
-    setForm({ name: bot.name, emoji: bot.emoji, role: bot.role, model: bot.model ?? "", timezone: bot.timezone, projectId: bot.projectId ?? "", heartbeat: bot.heartbeatMinutes ? String(bot.heartbeatMinutes) : "" });
-    api.bot(bot.id).then((b) => setWebhook(b.webhookUrl)).catch(() => {});
-  }, [bot.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    setForm({ model: bot.model ?? "", timezone: bot.timezone, projectId: bot.projectId ?? "", heartbeat: bot.heartbeatMinutes ? String(bot.heartbeatMinutes) : "" });
+    if (open) api.bot(bot.id).then((b) => setWebhook(b.webhookUrl)).catch(() => {});
+  }, [bot.id, open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async () => {
     setSaving(true);
     try {
-      const b = await api.updateBot(bot.id, { name: form.name, emoji: form.emoji, role: form.role, model: form.model || null, timezone: form.timezone, projectId: form.projectId || null, heartbeatMinutes: form.heartbeat ? Number(form.heartbeat) : null } as any);
+      const b = await api.updateBot(bot.id, { model: form.model || null, timezone: form.timezone, projectId: form.projectId || null, heartbeatMinutes: form.heartbeat ? Number(form.heartbeat) : null } as Partial<BotSummary>);
       actions.upsertBot(b);
       toast("Saved", "ok");
     } catch (err) {
@@ -64,76 +199,72 @@ function About({ bot }: { bot: BotSummary }) {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex gap-2">
-        <Field label="Emoji">
-          <input className="input w-14 text-center text-lg" value={form.emoji} maxLength={4} onChange={(e) => setForm({ ...form, emoji: e.target.value })} />
-        </Field>
-        <div className="flex-1">
-          <Field label="Name">
-            <input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-          </Field>
-        </div>
-      </div>
-      <Field label="Job & instructions" hint="What this bot is for. It sees this on every wake.">
-        <textarea className="input min-h-36 text-[13px]" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} />
-      </Field>
-      <div className="grid grid-cols-2 gap-2">
-        <Field label="Timezone">
-          <input className="input" value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })} />
-        </Field>
-        <Field label="Project">
-          <select className="input" value={form.projectId} onChange={(e) => setForm({ ...form, projectId: e.target.value })}>
-            <option value="">None</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.emoji} {p.name}
-              </option>
-            ))}
-          </select>
-        </Field>
-      </div>
-      <Field label="Model (OpenRouter id)" hint="Leave empty for the server default.">
-        <input className="input font-mono text-[12.5px]" placeholder="anthropic/claude-sonnet-4.5" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
-      </Field>
-      <Field label="Heartbeat (minutes)" hint="Off by default. Each heartbeat goes through a cheap gate model first, so a quiet bot costs almost nothing.">
-        <input className="input" type="number" min={5} placeholder="off" value={form.heartbeat} onChange={(e) => setForm({ ...form, heartbeat: e.target.value })} />
-      </Field>
-      <button className="btn btn-primary w-full" onClick={save} disabled={saving}>
-        {saving ? "Saving…" : "Save changes"}
+    <div className="rounded-2xl bg-card">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center gap-3 px-3.5 py-3 text-left text-[14px]">
+        <Settings2 size={17} className="text-muted-foreground" />
+        <span className="flex-1">More settings</span>
+        <ChevronDown size={15} className={`text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
-
-      <div className="space-y-2 border-t border-border pt-4">
-        <span className="label">Webhook (wakes this bot)</span>
-        <div className="flex gap-2">
-          <input className="input font-mono text-[11px]" readOnly value={webhook} />
-          <button className="btn btn-outline h-10 w-10 p-0" onClick={() => navigator.clipboard.writeText(webhook).then(() => toast("Copied"))} aria-label="Copy webhook URL">
-            <Copy size={14} />
+      {open && (
+        <div className="space-y-4 border-t border-border px-3.5 pt-3 pb-4">
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Timezone">
+              <input className="input" value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })} />
+            </Field>
+            <Field label="Project">
+              <select className="input" value={form.projectId} onChange={(e) => setForm({ ...form, projectId: e.target.value })}>
+                <option value="">None</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.emoji} {p.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          <Field label="Model (OpenRouter id)" hint="Or pick one from the model menu in the composer. Empty uses the server default.">
+            <input className="input font-mono text-[12.5px]" placeholder="anthropic/claude-sonnet-5.5" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
+          </Field>
+          <Field label="Heartbeat (minutes)" hint="Off by default. Each heartbeat goes through a cheap gate model first, so a quiet agent costs almost nothing.">
+            <input className="input" type="number" min={5} placeholder="off" value={form.heartbeat} onChange={(e) => setForm({ ...form, heartbeat: e.target.value })} />
+          </Field>
+          <button className="btn btn-primary w-full" onClick={save} disabled={saving}>
+            {saving ? "Saving…" : "Save"}
           </button>
-        </div>
-        <p className="text-xs text-muted-foreground">POST any payload. A cheap model decides whether it deserves a full turn.</p>
-      </div>
 
-      <div className="flex gap-2 border-t border-border pt-4">
-        <button className="btn btn-outline flex-1" onClick={() => toggle("pinned")}>
-          <Pin size={14} /> {bot.pinned ? "Unpin" : "Pin"}
-        </button>
-        <button className="btn btn-outline flex-1" onClick={() => toggle("hidden")}>
-          {bot.hidden ? "Unhide" : "Hide"}
-        </button>
-        <button
-          className="btn btn-outline text-destructive"
-          onClick={async () => {
-            if (!confirm(`Delete ${bot.name}? Its conversation, memory and routines are removed.`)) return;
-            await api.deleteBot(bot.id);
-            actions.removeBot(bot.id);
-            navigate("/app");
-          }}
-          aria-label="Delete bot"
-        >
-          <Trash2 size={14} />
-        </button>
-      </div>
+          <div className="space-y-2 border-t border-border pt-4">
+            <span className="label">Webhook (wakes this agent)</span>
+            <div className="flex gap-2">
+              <input className="input font-mono text-[11px]" readOnly value={webhook} />
+              <button className="btn btn-outline h-10 w-10 p-0" onClick={() => navigator.clipboard.writeText(webhook).then(() => toast("Copied"))} aria-label="Copy webhook URL">
+                <Copy size={14} />
+              </button>
+            </div>
+            <p className="text-xs text-muted-foreground">POST any payload. A cheap model decides whether it deserves a full turn.</p>
+          </div>
+
+          <div className="flex gap-2 border-t border-border pt-4">
+            <button className="btn btn-outline flex-1" onClick={() => toggle("pinned")}>
+              <Pin size={14} /> {bot.pinned ? "Unpin" : "Pin"}
+            </button>
+            <button className="btn btn-outline flex-1" onClick={() => toggle("hidden")}>
+              {bot.hidden ? "Unhide" : "Hide"}
+            </button>
+            <button
+              className="btn btn-outline text-destructive"
+              onClick={async () => {
+                if (!confirm(`Delete ${bot.name}? Its conversation, memory and routines are removed.`)) return;
+                await api.deleteBot(bot.id);
+                actions.removeBot(bot.id);
+                navigate("/app");
+              }}
+              aria-label="Delete agent"
+            >
+              <Trash2 size={14} />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

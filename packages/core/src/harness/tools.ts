@@ -443,6 +443,12 @@ export const TOOL_MAP = new Map(TOOLS.map((t) => [t.name, t]));
 
 export const CORE_TOOL_NAMES = TOOLS.filter((t) => t.core).map((t) => t.name);
 
+/** Tools that only read or talk to the user: Manual permission mode doesn't ask for these. */
+export const NO_SIDE_EFFECTS = new Set([
+  "send_to_user", "show_widget", "read_file", "list_files", "web_fetch", "memory_search", "memory_write", "tool_search",
+  "spawn_subagent", "list_routines", "load_skill", "drive_search", "docs_read", "supabase_schema", "supabase_query", "supabase_dry_run",
+]);
+
 export function isSensitive(name: string, args: Record<string, unknown>): boolean {
   const def = TOOL_MAP.get(name);
   if (!def) return false;

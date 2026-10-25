@@ -1,6 +1,6 @@
 // Thin REST client for the shipwith app server.
 import type { AgentHost, CodingEvent, CodingTask, DeployKind, DriverId, DriverStatus, ProjectCoding, Repo, RunnerInfo } from "@shipwith/core";
-import type { Approval, Attachment, BotSummary, ContextMapData, Group, MemoryItem, Project, Routine, RunRecord, Skill, Span, Task, TranscriptEntry } from "@shipwith/core";
+import type { Approval, Attachment, BotSummary, ContextMapData, Group, MemoryItem, Notification, Project, Routine, RunRecord, Skill, Span, Task, TranscriptEntry } from "@shipwith/core";
 import type { PreparedImage } from "./images";
 
 const TOKEN_KEY = "shipwith.token";
@@ -168,6 +168,11 @@ export const api = {
   /** /trace, /context: posts the widget into the chat (no model call). */
   postWidget: (id: string, widget: "trace" | "context") => req<Entry>("POST", `/api/bots/${id}/widgets`, { widget }),
   trace: (id: string, runId: string) => req<{ run: RunRecord; spans: Span[] }>("GET", `/api/bots/${id}/runs/${runId}/trace`),
+
+  feedback: (botId: string, entryId: string, value: "up" | "down" | null) => req("POST", `/api/bots/${botId}/feedback`, { entryId, value }),
+
+  notifications: (before?: number) => req<{ items: Notification[]; unread: number }>("GET", `/api/notifications?limit=50${before ? `&before=${before}` : ""}`),
+  readNotifications: (b: { ids: string[] } | { all: true }) => req<{ ids: string[] }>("POST", "/api/notifications/read", b),
 
   approvals: () => req<Approval[]>("GET", "/api/approvals"),
   decide: (botId: string, id: string, decision: "approve" | "reject") => req<Approval>("POST", `/api/approvals/${botId}/${id}`, { decision }),

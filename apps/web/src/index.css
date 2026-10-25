@@ -81,6 +81,17 @@
   --green: #1f8a65;
   --red: #cf2d56;
   --white: #ffffff;
+  /* Character palette: bot avatars only (docs/DESIGN.md, "Agent avatars"). Never for UI chrome. */
+  --avatar-blue: #4f7ff0;
+  --avatar-teal: #2ea58c;
+  --avatar-violet: #8c6cf0;
+  --avatar-pink: #e2589d;
+  --avatar-red: #e5534b;
+  --avatar-orange: #f2823a;
+  --avatar-cyan: #38a9cc;
+  --avatar-lime: #96b532;
+  --avatar-green: #3f9e5b;
+  --avatar-ink: #1c1a14;
 
   /* Semantic: surfaces */
   --background: var(--paper);
@@ -450,6 +461,12 @@
   }
   .grouped > * + * {
     border-top: 1px solid var(--border);
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
   }
   .avatar-shape {
     border-radius: 28%;

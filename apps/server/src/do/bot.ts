@@ -8,6 +8,7 @@ import {
   WAKE_PRIORITY,
   approvalEventName,
   fallbackCostPerMin,
+  isUnattended,
   id as newId,
   nextCronRun,
   rankMemories,
@@ -49,6 +50,7 @@ import { deliverProactive, deliverReply, notifyApproval } from "../connectors/de
 import { googleAvailable, googleTool } from "../connectors/google";
 import { noKeyMessage, resolveOpenRouterKey } from "../connectors/openrouter";
 import { makeEngine } from "../engine";
+import { DONE_KINDS, markNotificationsRead, notify, type NotifyInput } from "../notifications";
 import type { Env } from "../env";
 import { browse } from "../browser";
 import { findProject, getProject, listProjects } from "../board";
@@ -167,6 +169,7 @@ export class BotAgent extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS approvals (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, status TEXT NOT NULL, data TEXT NOT NULL, expires_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS memory (id TEXT PRIMARY KEY, scope TEXT NOT NULL, content TEXT NOT NULL, tags TEXT NOT NULL, created_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS routines (id TEXT PRIMARY KEY, data TEXT NOT NULL, enabled INTEGER NOT NULL, next_run_at INTEGER);
+      CREATE TABLE IF NOT EXISTS feedback (entry_id TEXT PRIMARY KEY, value TEXT NOT NULL, at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS compaction (thread TEXT PRIMARY KEY, summary TEXT NOT NULL, cutoff_seq INTEGER NOT NULL, cutoff_id TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS spans (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, data TEXT NOT NULL, started_at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS spans_run ON spans(run_id, started_at);
@@ -244,6 +247,53 @@ export class BotAgent extends DurableObject<Env> {
   async markRead(): Promise<void> {
     this.kvSet("unread", 0);
     this.emitNow({ type: "bot.updated", bot: { id: this.config().id, unread: 0 } });
+    // Opening the chat counts as seeing what the agent did in the background.
+    this.track(markNotificationsRead(this.env, this.config().accountId, { botId: this.config().id }));
+    await this.flush();
+  }
+
+  // ================================================================ notifications
+
+  /** Notify the account, unless it's a "done" notice and this agent has notifications off. */
+  private notify(n: Omit<NotifyInput, "botId">): void {
+    const cfg = this.config();
+    if (cfg.notify === false && DONE_KINDS.includes(n.kind)) return;
+    this.track(notify(this.env, cfg.accountId, { link: `/app/bot/${cfg.id}`, ...n, botId: cfg.id }));
+  }
+
+  /** A run ended: routines always report; other background runs report only when they failed. */
+  private notifyRunFinished(run: RunRecord): void {
+    if (run.status !== "completed" && run.status !== "failed") return;
+    const name = this.config().name;
+    const failed = run.status === "failed";
+    if (run.primaryKind === "routine") {
+      const lead = this.sql.exec<InboxRow>(`SELECT * FROM inbox WHERE run_id = ? AND kind = 'routine' ORDER BY received_at LIMIT 1`, run.id).toArray()[0];
+      const routineName = lead?.author?.replace(/^routine:/, "") || "Scheduled run";
+      const routineId = lead ? safeJsonParse<{ routineId?: string }>(lead.meta ?? "{}", {}).routineId : undefined;
+      this.notify({
+        kind: failed ? "routine.failed" : "routine.done",
+        title: failed ? `${routineName} failed` : `${routineName} ran`,
+        body: failed ? (run.error ?? "The run failed.") : (this.runSummary(run.id) ?? `${name} finished the scheduled run.`),
+        data: { runId: run.id, routineId },
+      });
+      return;
+    }
+    if (failed && isUnattended(run.primaryKind)) {
+      this.notify({ kind: "run.failed", title: `${name} hit a problem`, body: run.error ?? "A background run failed.", link: `/app/bot/${run.botId}/run/${run.id}`, data: { runId: run.id } });
+    }
+  }
+
+  /** What the run said last: its final visible text or its last send_to_user message. */
+  private runSummary(runId: string): string | null {
+    const rows = this.sql.exec<TranscriptRow>(`SELECT * FROM transcript WHERE run_id = ? AND kind IN ('assistant','tool_call') ORDER BY seq DESC LIMIT 6`, runId).toArray();
+    for (const r of rows) {
+      if (r.text?.trim() && r.visible) return r.text.trim();
+      if (r.tool_calls) {
+        const send = (JSON.parse(r.tool_calls) as ToolCall[]).find((c) => c.function.name === "send_to_user");
+        if (send) return String(safeJsonParse<{ text?: string }>(send.function.arguments, {}).text ?? "") || null;
+      }
+    }
+    return null;
   }
 
   // ================================================================ transcript
@@ -313,7 +363,16 @@ export class BotAgent extends DurableObject<Env> {
         limit,
       )
       .toArray();
-    return rows.reverse().map((r) => ({ ...this.rowToEntry(r), seq: r.seq }) as TranscriptEntry & { seq: number });
+    const rated = new Map(this.sql.exec<{ entry_id: string; value: string }>(`SELECT entry_id, value FROM feedback`).toArray().map((f) => [f.entry_id, f.value]));
+    return rows.reverse().map((r) => ({ ...this.rowToEntry(r), seq: r.seq, feedback: (rated.get(r.id) as "up" | "down" | undefined) ?? null }) as TranscriptEntry & { seq: number });
+  }
+
+  /** Rate an assistant message (null clears it). */
+  async setFeedback(entryId: string, value: "up" | "down" | null): Promise<boolean> {
+    if (!this.sql.exec(`SELECT 1 FROM transcript WHERE id = ? AND role = 'assistant'`, entryId).toArray().length) return false;
+    if (value) this.sql.exec(`INSERT OR REPLACE INTO feedback (entry_id, value, at) VALUES (?, ?, ?)`, entryId, value, Date.now());
+    else this.sql.exec(`DELETE FROM feedback WHERE entry_id = ?`, entryId);
+    return true;
   }
 
   // ================================================================ inbox / router
@@ -453,6 +512,7 @@ export class BotAgent extends DurableObject<Env> {
       this.saveRunSync(run);
       for (const e of batch) this.sql.exec(`UPDATE inbox SET status = 'pending', run_id = NULL WHERE id = ?`, e.id);
       this.emitNow({ type: "run.status", botId: run.botId, run });
+      if (isUnattended(run.primaryKind)) this.notifyRunFinished(run);
       throw err;
     }
     this.scheduleAlarm();
@@ -636,6 +696,7 @@ export class BotAgent extends DurableObject<Env> {
     this.sql.exec(`INSERT OR REPLACE INTO run_steps (run_id, name, output) VALUES (?, ?, ?)`, runId, name, JSON.stringify(out));
     if (input.kind === "finish") {
       this.track(this.reportTasks(this.getRunSync(runId)));
+      this.notifyRunFinished(this.getRunSync(runId));
       this.emitNow({ type: "bot.updated", bot: { id: run.botId, ...(await this.summary()) } });
       this.scheduleAlarm(Date.now() + 50); // start the next batch, if any
       await this.flush();
@@ -768,11 +829,13 @@ export class BotAgent extends DurableObject<Env> {
         self.sql.exec(`INSERT INTO approvals (id, run_id, status, data, expires_at) VALUES (?, ?, ?, ?, ?)`, a.id, a.runId, a.status, JSON.stringify(a), a.expiresAt);
         const run = self.getRunSync(a.runId);
         self.track(notifyApproval(self.env, self.config(), a, run.replyTo ?? null));
+        self.notify({ kind: "approval", title: `${self.config().name} needs your approval`, body: approvalLine(a), data: { approvalId: a.id, runId: a.runId, tool: a.tool } });
         self.emitNow({ type: "bot.updated", bot: { id: a.botId, status: "waiting", attention: self.pendingApprovalCount() } });
       },
       getApproval: (aid) => self.getApprovalSync(aid),
       updateApproval(a) {
         self.sql.exec(`UPDATE approvals SET status = ?, data = ? WHERE id = ?`, a.status, JSON.stringify(a), a.id);
+        if (a.status !== "pending") self.track(markNotificationsRead(self.env, self.config().accountId, { approvalId: a.id }));
       },
       emit: (e) => self.emitNow(e),
       deliverReply: (run, text, target) => deliverReply(self.env, self.config(), text, target ?? null, run.thread),
@@ -804,6 +867,10 @@ export class BotAgent extends DurableObject<Env> {
       },
       async sendToUser(text, urgency) {
         const fresh = self.getRunSync(run.id);
+        // Nobody is watching a background run: put its message in the notification center too.
+        if (isUnattended(fresh.primaryKind)) {
+          self.notify({ kind: "message", category: urgency === "urgent" ? "needs_you" : fresh.primaryKind === "routine" ? "scheduled" : "updates", title: `${cfg.name} sent you a message`, body: text, data: { runId: run.id, urgency } });
+        }
         return deliverProactive(self.env, cfg, text, urgency, { thread: fresh.thread, replyTo: fresh.replyTo ?? null, humanInitiated: fresh.primaryKind === "user_message" });
       },
       async memorySearch(query, limit) {
@@ -930,6 +997,7 @@ export class BotAgent extends DurableObject<Env> {
     this.sql.exec(`UPDATE approvals SET status = ?, data = ? WHERE id = ?`, a.status, JSON.stringify(a), a.id);
     this.emitNow({ type: "approval.resolved", botId: a.botId, approval: a });
     this.emitNow({ type: "bot.updated", bot: { id: a.botId, attention: this.pendingApprovalCount() } });
+    this.track(markNotificationsRead(this.env, this.config().accountId, { approvalId: a.id }));
     if (a.status !== "expired") {
       const ev = { decision: a.status === "approved" ? ("approved" as const) : ("rejected" as const) };
       const waiter = this.waiters.get(approvalEventName(a.id));
@@ -1154,4 +1222,12 @@ export class BotAgent extends DurableObject<Env> {
     this.pending = [];
     await Promise.all(list);
   }
+}
+
+/** One line for an approval notice: what the agent wants to do. */
+function approvalLine(a: Approval): string {
+  const args = a.args as Record<string, unknown>;
+  const target = [args.to, args.url, args.path, args.name, args.title, args.command].find((v) => typeof v === "string" && v.trim()) as string | undefined;
+  const tool = a.tool.replace(/_/g, " ");
+  return `${tool}${target ? `: ${target.slice(0, 120)}` : ""}${a.reason ? ` — ${a.reason}` : ""}`;
 }

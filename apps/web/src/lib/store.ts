@@ -1,7 +1,8 @@
 // App state: a tiny external store fed by REST loads and the realtime socket.
 import { useRef, useSyncExternalStore } from "react";
 import { toast as sonner } from "sonner";
-import type { Approval, Attachment, BotSummary, Group, MemoryItem, Project, RunRecord, ServerEvent, Span, Task } from "@shipwith/core";
+import type { Approval, Attachment, BotSummary, Group, MemoryItem, Notification, Project, RunRecord, ServerEvent, Span, Task } from "@shipwith/core";
+import { getToastCategories } from "./notifyPrefs";
 import { api, getToken, type Board, type Entry, type Me, type ProjectInput, type SupabaseStatus } from "./api";
 
 export interface Activity {
@@ -30,6 +31,8 @@ export interface State {
   connected: boolean;
   toasts: { id: number; text: string; tone?: "ok" | "err" }[];
   lastMemory: MemoryItem | null;
+  /** The notification center: newest first, the unread count, and whether older pages exist. */
+  notifications: { items: Notification[]; unread: number; more: boolean; loaded: boolean };
 }
 
 let state: State = {
@@ -49,6 +52,7 @@ let state: State = {
   connected: false,
   toasts: [],
   lastMemory: null,
+  notifications: { items: [], unread: 0, more: false, loaded: false },
 };
 
 const listeners = new Set<() => void>();
@@ -264,6 +268,7 @@ export const actions = {
     const [me, bots, approvals, groups] = await Promise.all([api.me(), api.bots(), api.approvals(), api.groups()]);
     set({ me, bots: Object.fromEntries(bots.map((b) => [b.id, b])), approvals, groups, projects });
     actions.loadSupabase();
+    notes.load().catch(() => {});
     connect();
   },
   async loadMessages(botId: string) {
@@ -307,7 +312,9 @@ export const actions = {
     }
   },
   markRead(botId: string) {
-    if (!state.bots[botId]?.unread) return;
+    // Opening a chat also clears that bot's background notices (the server decides which).
+    const notices = state.notifications.items.some((n) => n.botId === botId && !n.readAt && n.kind !== "approval");
+    if (!state.bots[botId]?.unread && !notices) return;
     set((s) => ({ bots: { ...s.bots, [botId]: { ...s.bots[botId], unread: 0 } } }));
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "read", botId }));
     else api.read(botId).catch(() => {});
@@ -316,6 +323,19 @@ export const actions = {
     const r = await api.decide(a.botId, a.id, decision);
     set((s) => ({ approvals: s.approvals.filter((x) => x.id !== a.id) }));
     toast(r.status === "approved" ? `Approved ${a.tool}` : r.status === "expired" ? "That approval had expired" : `Rejected ${a.tool}`, r.status === "approved" ? "ok" : undefined);
+  },
+  /** Rate a reply (null clears it): optimistic, rolled back if the server refuses. */
+  async setFeedback(botId: string, entryId: string, value: "up" | "down" | null) {
+    const patch = (v: "up" | "down" | null) =>
+      set((s) => ({ messages: s.messages[botId] ? { ...s.messages, [botId]: s.messages[botId].map((e) => (e.id === entryId ? { ...e, feedback: v } : e)) } : s.messages }));
+    const before = state.messages[botId]?.find((e) => e.id === entryId)?.feedback ?? null;
+    patch(value);
+    try {
+      await api.feedback(botId, entryId, value);
+    } catch (err) {
+      patch(before);
+      toast((err as Error).message, "err");
+    }
   },
   upsertBot(b: BotSummary) {
     set((s) => ({ bots: { ...s.bots, [b.id]: { ...s.bots[b.id], ...b } } }));
@@ -344,6 +364,42 @@ export const actions = {
   },
   setSupabase(supabase: SupabaseStatus) {
     set({ supabase });
+  },
+};
+
+// ---------------------------------------------------------------- notifications
+
+const PAGE = 50;
+
+function applyRead(ids: string[] | "all", at: number) {
+  set((s) => {
+    const items = s.notifications.items.map((n) => (!n.readAt && (ids === "all" || ids.includes(n.id)) ? { ...n, readAt: at } : n));
+    const was = s.notifications.items.filter((n) => !n.readAt).length;
+    const now = items.filter((n) => !n.readAt).length;
+    return { notifications: { ...s.notifications, items, unread: ids === "all" ? 0 : Math.max(0, s.notifications.unread - (was - now)) } };
+  });
+}
+
+export const notes = {
+  async load() {
+    const r = await api.notifications();
+    set((s) => ({ notifications: { ...s.notifications, items: r.items, unread: r.unread, more: r.items.length >= PAGE, loaded: true } }));
+  },
+  async loadMore() {
+    const last = state.notifications.items.at(-1);
+    if (!last) return;
+    const r = await api.notifications(last.createdAt);
+    set((s) => ({ notifications: { ...s.notifications, items: [...s.notifications.items, ...r.items.filter((n) => !s.notifications.items.some((x) => x.id === n.id))], more: r.items.length >= PAGE } }));
+  },
+  async read(ids: string[]) {
+    const fresh = ids.filter((id) => state.notifications.items.some((n) => n.id === id && !n.readAt));
+    if (!fresh.length) return;
+    applyRead(fresh, Date.now());
+    await api.readNotifications({ ids: fresh }).catch(() => {});
+  },
+  async readAll() {
+    applyRead("all", Date.now());
+    await api.readNotifications({ all: true }).catch(() => {});
   },
 };
 
@@ -419,6 +475,20 @@ function handle(e: ServerEvent) {
     case "runners.updated":
       for (const fn of codingListeners) fn(e);
       break;
+    case "notification.created": {
+      const fresh = !state.notifications.items.some((n) => n.id === e.notification.id);
+      set((s) => (fresh ? { notifications: { ...s.notifications, items: [e.notification, ...s.notifications.items], unread: s.notifications.unread + (e.notification.readAt ? 0 : 1) } } : {}));
+      // Pop up what you asked for, unless you're already looking at that agent's chat.
+      const here = e.notification.botId && location.pathname === `/app/bot/${e.notification.botId}`;
+      if (fresh && !here && document.visibilityState === "visible" && getToastCategories().includes(e.notification.category)) {
+        const tone = e.notification.kind.endsWith(".failed") ? "err" : undefined;
+        toast(e.notification.title, tone);
+      }
+      break;
+    }
+    case "notifications.read":
+      applyRead(e.all ? "all" : e.ids, e.at);
+      break;
     case "memory.written":
       set({ lastMemory: e.item });
       toast(`Memory saved · ${e.item.content.slice(0, 64)}`);
@@ -456,6 +526,7 @@ function connect() {
       try {
         const [bots, approvals, projects] = await Promise.all([api.bots(), api.approvals(), api.projects()]);
         set({ bots: Object.fromEntries(bots.map((b) => [b.id, b])), approvals, projects });
+        notes.load().catch(() => {});
         for (const id of Object.keys(state.boards)) refreshBoard(id, 0);
         for (const id of Object.keys(state.messages)) actions.loadMessages(id).catch(() => {});
       } catch {
