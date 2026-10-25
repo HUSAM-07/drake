@@ -487,6 +487,23 @@ async function main() {
   const kinds = (k) => lsEntries.filter((e) => e.kind === k).length;
   ok(lsRun.engine === "workflows" && kinds("tool_call") === 1 && kinds("tool_result") === 1 && kinds("assistant") === 1 && lsRun.steps === 2, "with the head start, each step of a Workflows run ran exactly once");
 
+  console.log("widgets");
+  await say(primary.id, "show me the trace");
+  await waitIdle(primary.id, "widget run");
+  const wMsgs = (await api("GET", `/api/bots/${primary.id}/messages?limit=20`)).json;
+  const wRes = wMsgs.find((e) => e.kind === "tool_result" && e.toolName === "show_widget");
+  const wRun = await lastRun(primary.id);
+  ok(wRes?.data?.kind === "widget" && wRes.data.widget === "trace" && /^run_/.test(wRes.data.props.runId) && wRes.data.props.runId !== wRun.id, "asked for the trace, the agent shows its latest finished run as a widget");
+  ok((await lastAssistant(primary.id))?.text === "Here's where the time went: most of it was the model call.", "and says what it shows");
+  const cmd = await api("POST", `/api/bots/${primary.id}/widgets`, { widget: "context" });
+  ok(cmd.status === 201 && cmd.json.kind === "system_note" && cmd.json.data?.widget === "context" && cmd.json.data.reason === "command" && cmd.json.data.snapshot?.used > 0, "/context posts a context snapshot straight into the chat (no run)");
+  const badWidget = await api("POST", `/api/bots/${primary.id}/widgets`, { widget: "pie" });
+  ok(badWidget.status === 400 && badWidget.json.error === "unknown_widget" && /Valid widgets: trace, context/.test(badWidget.json.detail), "an unknown widget is refused with the valid ones");
+  ok(events.some((e) => e.type === "message" && e.entry?.id === cmd.json.id), "the widget note arrives live over the socket");
+  await say(primary.id, "hello after the widget");
+  await waitIdle(primary.id, "post-widget run");
+  ok(!JSON.stringify((await (await fetch(`${FAKE}/last-messages`)).json()).messages).includes("What's in context right now"), "widget notes never reach the model");
+
   console.log("context map");
   const cm = await api("GET", `/api/bots/${primary.id}/context`);
   const cmItems = cm.json.items ?? [];

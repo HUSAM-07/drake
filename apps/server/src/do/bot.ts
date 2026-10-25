@@ -42,6 +42,8 @@ import {
   type TranscriptEntry,
   type WakeEvent,
   type WakeKind,
+  type WidgetData,
+  type WidgetName,
 } from "@shipwith/core";
 import { deliverProactive, deliverReply, notifyApproval } from "../connectors/delivery";
 import { googleAvailable, googleTool } from "../connectors/google";
@@ -535,6 +537,37 @@ export class BotAgent extends DurableObject<Env> {
     });
   }
 
+  /**
+   * Resolves a widget for the chat: a Context snapshot of this moment, or the run a trace shows
+   * (the latest finished run on the thread unless one is named; the current run when there's none).
+   */
+  async resolveWidget(thread: string, widget: WidgetName, props: Record<string, string>, currentRunId?: string): Promise<{ output: string; data: WidgetData }> {
+    if (widget === "context") {
+      const snapshot = await this.contextMap(thread);
+      const pct = Math.round((snapshot.used / snapshot.window) * 100);
+      return { output: `Showed your context: ~${Math.round(snapshot.used / 1000)}k of ${Math.round(snapshot.window / 1000)}k tokens (${pct}%) in use.`, data: { kind: "widget", widget, props: {}, snapshot } };
+    }
+    const runs = this.sql.exec<{ data: string }>(`SELECT data FROM runs ORDER BY started_at DESC LIMIT 50`).toArray().map((r) => JSON.parse(r.data) as RunRecord);
+    const run = props.runId
+      ? runs.find((r) => r.id === props.runId)
+      : (runs.find((r) => r.thread === thread && r.id !== currentRunId && (r.status === "completed" || r.status === "failed")) ?? runs.find((r) => r.id === currentRunId));
+    if (!run) throw new Error(props.runId ? `No run ${props.runId} here` : "There's no run to show yet");
+    const secs = run.endedAt ? ((run.endedAt - run.startedAt) / 1000).toFixed(1) : null;
+    return {
+      output: `Showed the trace of run ${run.id}${secs ? ` (${secs}s, $${run.usage.cost.toFixed(4)}, ${run.steps} steps)` : " (still running)"}.`,
+      data: { kind: "widget", widget, props: { runId: run.id } },
+    };
+  }
+
+  /** /trace, /context: a widget posted straight into the chat, with no model call (never sent to the model). */
+  async postWidget(widget: WidgetName, thread = "dm"): Promise<TranscriptEntry> {
+    const { data } = await this.resolveWidget(thread, widget, {});
+    const label = widget === "trace" ? "Trace of the latest run" : "What's in context right now";
+    const entry = this.appendEntry({ thread, kind: "system_note", role: "user", text: label, visible: true, surface: "web", data: { ...data, reason: "command" } satisfies WidgetData });
+    this.emitNow({ type: "message", botId: this.config().id, entry });
+    return entry;
+  }
+
   /** A run and its trace spans (see Span in @shipwith/core), oldest first. */
   async trace(runId: string): Promise<{ run: RunRecord; spans: Span[] } | null> {
     const row = this.sql.exec<{ data: string }>(`SELECT data FROM runs WHERE id = ?`, runId).toArray()[0];
@@ -783,6 +816,7 @@ export class BotAgent extends DurableObject<Env> {
       },
       memoryWrite: (scope, content, tags) => self.addMemory(scope, content, tags),
       google: googleAvailable(self.env) ? (tool, args) => googleTool(self.env, cfg.accountId, tool, args) : undefined,
+      showWidget: (widget, props) => self.resolveWidget(run.thread, widget, props, run.id),
       async createTask(i) {
         const me = await self.env.DB.prepare(`SELECT project_id FROM bots WHERE id = ?`).bind(cfg.id).first<{ project_id: string | null }>();
         const project = i.project ? await findProject(self.env, cfg.accountId, i.project) : me?.project_id ? await getProject(self.env, cfg.accountId, me.project_id) : null;

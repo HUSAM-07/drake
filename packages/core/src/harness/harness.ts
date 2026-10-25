@@ -1,7 +1,7 @@
 // The thick-server harness: executes one durable step of a run against a host store.
 // The host (BotAgent Durable Object, or an in-memory store in tests) persists everything;
 // the harness holds no state between steps, so any step can be retried or replayed.
-import { buildContext, buildSystemPrompt, planCompaction, summarise } from "../context";
+import { buildContext, buildSystemPrompt, entryTokens, planCompaction, summarise } from "../context";
 import type { LLM } from "../llm/openrouter";
 import type { ServerEvent } from "../protocol";
 import { approvalTtlMs, autoReview } from "../review";
@@ -20,7 +20,8 @@ import type {
   WakeEvent,
 } from "../types";
 import { addUsage } from "../types";
-import { id, safeJsonParse } from "../util";
+import { estimateTokens, id, safeJsonParse } from "../util";
+import type { WidgetData } from "../widgets";
 import { executeTool } from "./execute";
 import { argSummary, clip, llmName, modelFamily, modelLabel, toolService, usageFields } from "./spans";
 import type {
@@ -174,7 +175,35 @@ export class Harness {
     store.setCompaction(run.thread, summary, entries[cut - 1].id);
     this.addUsage(run, usage);
     store.emit({ type: "run.step", botId: run.botId, runId, step: "compacted", detail: `${cut} entries summarised` });
+    await this.compactionNote(run, entries, cut, prev, summary);
     return { compacted: true };
+  }
+
+  /**
+   * Compaction is the moment to show the person their context: a UI-only note (never sent to the
+   * model) with a Context Map of what's in memory now and the history tokens before and after.
+   */
+  private async compactionNote(run: RunRecord, entries: TranscriptEntry[], cut: number, prev: string | null, summary: string): Promise<void> {
+    const { store, runtime } = this.deps;
+    const before = entries.reduce((n, e) => n + entryTokens(e), estimateTokens(prev ?? ""));
+    const after = entries.slice(cut).reduce((n, e) => n + entryTokens(e), estimateTokens(summary));
+    let data: WidgetData = { kind: "widget", widget: "context", props: {} };
+    try {
+      if (runtime.showWidget) data = (await runtime.showWidget("context", {})).data;
+    } catch {
+      // The note still says what happened; the map can be opened from there.
+    }
+    const entry = store.append({
+      runId: run.id,
+      thread: run.thread,
+      kind: "system_note",
+      role: "user",
+      text: `Earlier messages were summarised to keep the conversation within the context window (${cut} messages, ~${Math.round(before / 1000)}k → ~${Math.round(after / 1000)}k tokens).`,
+      visible: true,
+      surface: "system",
+      data: { ...data, reason: "compaction", tokens: { before, after } } satisfies WidgetData,
+    });
+    store.emit({ type: "message", botId: run.botId, entry });
   }
 
   private async model(runId: string, iteration: number, last: boolean): Promise<ModelOutput> {

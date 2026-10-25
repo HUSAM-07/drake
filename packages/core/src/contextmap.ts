@@ -7,6 +7,7 @@ import { toSchemas } from "./harness/tools";
 import { contextWindow, modelLabel, modelVendor } from "./models";
 import type { ToolCall, TranscriptEntry } from "./types";
 import { estimateTokens, safeJsonParse } from "./util";
+import { isWidgetData } from "./widgets";
 
 export type ContextKind = "system" | "tools" | "memory" | "file" | "chat" | "result" | "web" | "image";
 
@@ -121,6 +122,7 @@ export function contextMap(p: ContextMapInputs): ContextMapData {
   let images = 0;
   const groups = new Map<string, ContextItem & { calls: number; last: number }>();
   for (const e of p.history) {
+    if (e.kind === "system_note" && isWidgetData(e.data)) continue; // UI only, never sent to the model
     if (e.kind === "user" || e.kind === "system_note") {
       chat += tok(e.kind === "user" ? wakeEnvelope(e, p.tz) : e.text) + 4;
       images += (e.attachments ?? []).filter((x) => x.kind === "image").length;

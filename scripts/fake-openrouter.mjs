@@ -30,6 +30,8 @@ const port = Number(process.env.PORT ?? 8790);
 const outbox = [];
 /** System prompt of the latest main-model call (not the gate/review/summary helpers), for prompt assertions. */
 let lastBotSystem = "";
+/** Messages of that same call, for checks that something never reaches the model. */
+let lastBotMessages = [];
 
 // ---------------------------------------------------------------- fake OpenID Connect providers
 // One RSA key signs every id_token (published at /google/certs and /apple/auth/keys); a second,
@@ -87,6 +89,11 @@ function reply(body) {
     if (!rounds) return { tool_calls: [call("edit_file", { path: "index.html", old: "<h1>Todo</h1>", new: "<h1>Todo</h1>\n<button id=\"dark\">Dark mode</button>" }), call("write_file", { path: "FEATURE.md", content: "Dark mode, by the shipwith agent.\n" })] };
     if (rounds === 2) return { tool_calls: [call("shell", { command: "ls" })] };
     return { content: "Added a dark mode toggle (shipwith agent)." };
+  }
+  // Widgets: "show me the trace" → show_widget, then a sentence about it.
+  if (/show me the trace/i.test(u) && has("show_widget")) {
+    if (last?.role === "tool") return { content: /Showed the trace of run/.test(text(last)) ? "Here's where the time went: most of it was the model call." : `Couldn't show it: ${text(last)}` };
+    return { tool_calls: [call("show_widget", { widget: "trace" })] };
   }
   if (sys.startsWith("You are the wake-up gate")) return { content: JSON.stringify({ proceed: /URGENT|deploy failed/i.test(u), reason: "scripted gate" }) };
   if (sys.startsWith("You are Auto Review")) return { content: JSON.stringify(/publish|deploy|rm /i.test(u) ? { verdict: "ask", reason: "externally visible action" } : { verdict: "allow", reason: "in scope" }) };
@@ -179,6 +186,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname.startsWith("/supabase/")) return handleSupabase(req, url, raw, json);
   if (url.pathname === "/last-system") return json(200, { system: lastBotSystem });
+  if (url.pathname === "/last-messages") return json(200, { messages: lastBotMessages });
   if (url.pathname.startsWith("/telegram/")) {
     const method = url.pathname.split("/").pop();
     const body = raw ? JSON.parse(raw) : {};
@@ -296,7 +304,10 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname.endsWith("/chat/completions")) {
     const body = JSON.parse(raw);
     const sys0 = text(body.messages?.[0]);
-    if (/running on shipwith/.test(sys0)) lastBotSystem = sys0;
+    if (/running on shipwith/.test(sys0)) {
+      lastBotSystem = sys0;
+      lastBotMessages = body.messages;
+    }
     const r = reply(body);
     if (r.delay) await new Promise((done) => setTimeout(done, r.delay));
     return json(200, {

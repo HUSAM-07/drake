@@ -1,6 +1,7 @@
 // Tool registry. Core tools are always in the prompt; deferred tools are discovered with
 // `tool_search` and appended to the run's tool list (append-only → prompt cache stays warm).
 import type { ToolSchema } from "../llm/openrouter";
+import { widgetCatalogPrompt, widgetNames, type WidgetData, type WidgetName } from "../widgets";
 import type { MemoryItem, MemoryScope, Routine, Skill } from "../types";
 import type { ToolContext } from "./execute";
 
@@ -39,6 +40,8 @@ export interface ToolRuntime {
   google?: (tool: GoogleToolName, args: Record<string, unknown>) => Promise<string>;
   /** Put a task on a project's Delegate board. Returns text for the model. */
   createTask?: (input: { title: string; body: string; project?: string; agent?: string }) => Promise<string>;
+  /** Resolves a widget for the chat (a context snapshot, a trace's run id). Returns text for the model and the widget. */
+  showWidget?: (widget: WidgetName, props: Record<string, string>) => Promise<{ output: string; data: WidgetData }>;
   /** The account's connected Supabase (Management API). */
   supabase?: (tool: SupabaseToolName, args: Record<string, unknown>, ctx: ToolContext) => Promise<{ ok: boolean; output: string; data?: unknown }>;
 }
@@ -89,6 +92,22 @@ export const TOOLS: ToolDef[] = [
     core: true,
     sensitive: false,
     parentOnly: true,
+  },
+  {
+    name: "show_widget",
+    description: widgetCatalogPrompt(),
+    parameters: {
+      type: "object",
+      properties: {
+        widget: { type: "string", enum: widgetNames(), description: "Which widget." },
+        runId: str("trace only: the run to show (default: your latest finished run here)."),
+      },
+      required: ["widget"],
+    },
+    core: true,
+    sensitive: false,
+    parentOnly: true,
+    keywords: ["trace", "context", "memory", "timing", "cost", "widget"],
   },
   {
     name: "shell",

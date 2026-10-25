@@ -1,5 +1,6 @@
 import {
   Activity,
+  Archive,
   Layers,
   ArrowUp,
   Bell,
@@ -28,7 +29,7 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import type { Approval, Attachment, BotSummary, MigrationView, SupabaseStatus, ToolCall } from "@shipwith/core";
+import { isWidgetData, type Approval, type Attachment, type BotSummary, type MigrationView, type RunRecord, type SupabaseStatus, type ToolCall, type WidgetData } from "@shipwith/core";
 import type { Entry } from "../lib/api";
 import { api } from "../lib/api";
 import { ACCEPTED_IMAGES, prepareImage } from "../lib/images";
@@ -36,6 +37,7 @@ import { actions, freshIds, toast, useStore } from "../lib/store";
 import { MigrationCard, SupabaseMark, SupabaseStatusLine } from "./MigrationCard";
 import { liquidSpring, materialize } from "../lib/liquid";
 import { Markdown } from "./Markdown";
+import { RunReceipt, WidgetActions, WidgetView } from "./widgets";
 import { Avatar, clock, LiquidButton, statusColor, statusLabel, Thinking } from "./ui";
 
 // ---------------------------------------------------------------- helpers
@@ -66,6 +68,7 @@ const TOOL: Record<string, { label: string; verb: string; icon: ReactNode }> = {
   delete_routine: { label: "Removed a routine", verb: "remove a routine", icon: <CalendarClock size={13} /> },
   save_skill: { label: "Saved a skill", verb: "save a skill", icon: <Sparkles size={13} /> },
   load_skill: { label: "Loaded a skill", verb: "load a skill", icon: <Sparkles size={13} /> },
+  show_widget: { label: "Showed a widget", verb: "show a widget", icon: <Layers size={13} /> },
 };
 const toolMeta = (name: string) => TOOL[name] ?? { label: name, verb: `use ${name}`, icon: <Wrench size={13} /> };
 
@@ -253,6 +256,8 @@ type Row =
   /** Supabase schema / dry-run / query calls in a row collapse into one status line that updates in place. */
   | { kind: "supabase"; key: string; call: ToolCall; result?: Entry; botId: string }
   | { kind: "migration"; call: ToolCall; result?: Entry; approval?: Approval }
+  /** A widget: one the agent showed (show_widget) or the app posted (/trace, compaction). */
+  | { kind: "widget"; key: string; data: WidgetData; botId: string; label?: string; runId: string | null }
   | { kind: "note"; entry: Entry };
 
 const SUPABASE_STATUS_TOOLS = new Set(["supabase_schema", "supabase_dry_run", "supabase_query"]);
@@ -278,16 +283,20 @@ function buildRows(entries: Entry[], bot: BotSummary, approvals: Approval[]): Ro
           if (last?.kind === "supabase") Object.assign(last, { call: c, result });
           else rows.push({ kind: "supabase", key: `${e.id}-sb`, call: c, result, botId: bot.id });
         } else if (c.function.name === "supabase_apply_migration") rows.push({ kind: "migration", call: c, result, approval });
+        else if (c.function.name === "show_widget" && isWidgetData(result?.data)) rows.push({ kind: "widget", key: c.id, data: result.data, botId: bot.id, runId: e.runId ?? null });
         else if (last?.kind === "tools") last.calls.push({ call: c, result, approval });
         else rows.push({ kind: "tools", key: `${e.id}-${c.id}`, calls: [{ call: c, result, approval }] });
       }
       for (const c of e.toolCalls ?? []) if (c.function.name === "send_to_user") rows.push({ kind: "send", entry: e, text: String(args(c).text ?? ""), bot });
-    } else if (e.kind === "system_note") rows.push({ kind: "note", entry: e });
+    } else if (e.kind === "system_note") {
+      if (isWidgetData(e.data)) rows.push({ kind: "widget", key: e.id, data: e.data, botId: bot.id, label: e.text, runId: e.runId ?? null });
+      else rows.push({ kind: "note", entry: e });
+    }
   }
   return rows;
 }
 
-const rowKey = (r: Row) => (r.kind === "tools" || r.kind === "supabase" ? r.key : r.kind === "migration" ? r.call.id : r.kind === "send" ? `${r.entry.id}-send` : r.entry.id);
+const rowKey = (r: Row) => (r.kind === "tools" || r.kind === "supabase" || r.kind === "widget" ? r.key : r.kind === "migration" ? r.call.id : r.kind === "send" ? `${r.entry.id}-send` : r.entry.id);
 
 /** The Supabase project a call targets, for "Reading acme-prod's schema" before the result names it. */
 function useSupabaseName(call: ToolCall, botId: string | undefined): string | null {
@@ -464,6 +473,17 @@ function RowView({ row }: { row: Row }) {
           <MigrationRow call={row.call} result={row.result} approval={row.approval} />
         </div>
       );
+    case "widget":
+      return (
+        <div className="min-w-0 space-y-2 pl-[42px] max-sm:pl-0">
+          {row.label && row.data.reason !== "asked" && (
+            <div className="flex items-center gap-1.5 text-[12.5px] text-muted">
+              {row.data.reason === "compaction" ? <Archive size={12} /> : <Layers size={12} />} {row.label}
+            </div>
+          )}
+          <WidgetView botId={row.botId} data={row.data} />
+        </div>
+      );
     case "note":
       return <div className="mx-auto max-w-md rounded-[16px] bg-surface-2 px-4 py-2.5 text-center text-[13px] text-muted">{row.entry.text}</div>;
   }
@@ -495,6 +515,38 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
   }, [bot.id, entries?.length]);
 
   const rows = useMemo(() => buildRows(entries ?? [], bot, approvals), [entries, bot, approvals]);
+  // Run receipts: each run's record, loaded once and kept current by run.status events.
+  const liveRun = useStore((s) => s.runs[bot.id]);
+  const [runs, setRuns] = useState<Record<string, RunRecord>>({});
+  useEffect(() => {
+    setRuns({});
+    api.runs(bot.id, 50).then((list) => setRuns(Object.fromEntries(list.map((r) => [r.id, r])))).catch(() => {});
+  }, [bot.id]);
+  useEffect(() => {
+    if (liveRun) setRuns((m) => ({ ...m, [liveRun.id]: liveRun }));
+  }, [liveRun]);
+  /** The row each run's receipt sits under: its last message in the feed. */
+  const receiptAt = useMemo(() => {
+    const at = new Map<number, string>();
+    const seen = new Set<string>();
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const r = rows[i];
+      const runId = r.kind === "widget" ? r.runId : r.kind === "assistant" || r.kind === "send" || r.kind === "note" ? r.entry.runId : null;
+      if (runId && !seen.has(runId) && !(r.kind === "widget" && r.data.reason === "command")) {
+        seen.add(runId);
+        at.set(i, runId);
+      }
+    }
+    return at;
+  }, [rows]);
+  const widgetActions = useMemo(() => ({ botId: bot.id, ask: (text: string) => actions.send(bot.id, text) }), [bot.id]);
+  const commands = useMemo<Command[]>(
+    () => [
+      { name: "trace", description: "Where the latest run's time and money went", icon: <Activity size={16} />, run: () => api.postWidget(bot.id, "trace").catch((e) => toast((e as Error).message, "err")) },
+      { name: "context", description: "What fills the context window right now", icon: <Layers size={16} />, run: () => api.postWidget(bot.id, "context").catch((e) => toast((e as Error).message, "err")) },
+    ],
+    [bot.id],
+  );
   const orphanApprovals = approvals.filter((a) => a.botId === bot.id && !(entries ?? []).some((e) => e.toolCalls?.some((c) => c.id === a.toolCallId)));
 
   useLayoutEffect(() => {
@@ -570,13 +622,24 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
               <Thinking />
             </div>
           )}
-          <AnimatePresence initial={false}>
-            {rows.map((r) => (
-              <motion.div key={rowKey(r)} layout="position" initial={{ opacity: 0, y: 10, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={spring}>
-                <RowView row={r} />
-              </motion.div>
-            ))}
-          </AnimatePresence>
+          <WidgetActions.Provider value={widgetActions}>
+            <AnimatePresence initial={false}>
+              {rows.map((r, i) => {
+                const runId = receiptAt.get(i);
+                const run = runId ? runs[runId] : undefined;
+                return (
+                  <motion.div key={rowKey(r)} layout="position" initial={{ opacity: 0, y: 10, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={spring}>
+                    <RowView row={r} />
+                    {run && (
+                      <div className="mt-1.5 pl-[42px] max-sm:pl-0">
+                        <RunReceipt key={run.id} botId={bot.id} run={run} />
+                      </div>
+                    )}
+                  </motion.div>
+                );
+              })}
+            </AnimatePresence>
+          </WidgetActions.Provider>
           {orphanApprovals.map((a) => (
             <ApprovalCard key={a.id} approval={a} />
           ))}
@@ -594,7 +657,8 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
         key={bot.id}
         allowImages
         mentions={mentions}
-        placeholder={mentions.length ? "Ask anything, or type @ for connectors" : `Message ${bot.name}`}
+        commands={commands}
+        placeholder={mentions.length ? "Ask anything, @ for connectors, / for views" : `Message ${bot.name}, or / for views`}
         chip={
           project && (
             <Link to={`/app/project/${project.id}`} className="inline-flex items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-1 text-[12.5px] text-text-2 shadow-[inset_0_0_0_1px_var(--line)] hover:text-text">
@@ -621,6 +685,14 @@ export interface Mention {
   name: string;
   description: string;
   icon: ReactNode;
+}
+
+/** A "/" command: runs in the app, no message is sent. */
+export interface Command {
+  name: string;
+  description: string;
+  icon: ReactNode;
+  run: () => void;
 }
 
 /** Text with complete @Mentions (and the one being typed) in the mention colour. */
@@ -660,6 +732,7 @@ export function Composer({
   notice,
   allowImages = false,
   mentions = [],
+  commands = [],
   chip,
 }: {
   placeholder: string;
@@ -670,6 +743,8 @@ export function Composer({
   allowImages?: boolean;
   /** Connectors offered when you type "@". */
   mentions?: Mention[];
+  /** Views offered when the message starts with "/" (e.g. /trace). */
+  commands?: Command[];
   /** A small pill inside the composer, e.g. the agent's project. */
   chip?: ReactNode;
 }) {
@@ -680,13 +755,25 @@ export function Composer({
   const mirror = useRef<HTMLDivElement>(null);
   // "@Sup|" before the caret opens the connector card; the rest of the name shows as ghost text.
   const at = mentions.length ? /(^|\s)@(\w*)$/.exec(text.slice(0, caret)) : null;
-  const query = at?.[2] ?? "";
-  const matches = at ? mentions.filter((m) => m.name.toLowerCase().startsWith(query.toLowerCase())) : [];
+  // "/tr" at the start offers the matching commands in the same card.
+  const slash = commands.length ? /^\/(\w*)$/.exec(text) : null;
+  const query = slash ? slash[1] : (at?.[2] ?? "");
+  const matches: (Mention & { command?: Command })[] = slash
+    ? commands.filter((c) => c.name.startsWith(query.toLowerCase())).map((c) => ({ name: `/${c.name}`, description: c.description, icon: c.icon, command: c }))
+    : at
+      ? mentions.filter((m) => m.name.toLowerCase().startsWith(query.toLowerCase()))
+      : [];
   const open = matches.length > 0 && dismissed !== text;
   const choice = open ? matches[Math.min(pick, matches.length - 1)] : null;
-  const ghost = choice && caret === text.length ? choice.name.slice(query.length) : "";
+  const ghost = choice && !slash && caret === text.length ? choice.name.slice(query.length) : "";
   useEffect(() => setPick(0), [query]);
-  const accept = (m: Mention) => {
+  const runCommand = (c: Command) => {
+    c.run();
+    setText("");
+    setCaret(0);
+  };
+  const accept = (m: Mention & { command?: Command }) => {
+    if (m.command) return runCommand(m.command);
     const before = text.slice(0, caret).replace(/@(\w*)$/, `@${m.name} `);
     const next = before + text.slice(caret).replace(/^\w+/, "");
     setText(next);
@@ -732,6 +819,8 @@ export function Composer({
   const attachments = pending.flatMap((p) => (p.attachment ? [p.attachment] : []));
   const submit = () => {
     const t = text.trim();
+    const exact = commands.find((c) => t === `/${c.name}`);
+    if (exact && attachments.length === 0) return runCommand(exact);
     if ((!t && attachments.length === 0) || uploading) return;
     onSend(t, attachments);
     setText("");
