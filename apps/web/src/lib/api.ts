@@ -1,5 +1,5 @@
 // Thin REST client for the shipwith app server.
-import type { Approval, Attachment, BotSummary, Group, MemoryItem, Project, Routine, RunRecord, Skill, Span, Task, TranscriptEntry } from "@shipwith/core";
+import type { Approval, Attachment, BotSummary, ContextMapData, Group, MemoryItem, Project, Routine, RunRecord, Skill, Span, Task, TranscriptEntry } from "@shipwith/core";
 import type { PreparedImage } from "./images";
 
 const TOKEN_KEY = "shipwith.token";
@@ -161,6 +161,8 @@ export const api = {
   read: (id: string) => req("POST", `/api/bots/${id}/read`),
   runs: (id: string, limit = 30) => req<RunRecord[]>("GET", `/api/bots/${id}/runs?limit=${limit}`),
   cancelRun: (id: string, runId: string) => req<RunRecord>("POST", `/api/bots/${id}/runs/${runId}/cancel`),
+  /** What fills the bot's next model call (the Context Map). */
+  context: (id: string) => req<ContextMapData & { defaultModel: string }>("GET", `/api/bots/${id}/context`),
   /** A run with its trace spans (every model and tool call: time, tokens, cost). */
   trace: (id: string, runId: string) => req<{ run: RunRecord; spans: Span[] }>("GET", `/api/bots/${id}/runs/${runId}/trace`),
 

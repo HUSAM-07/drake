@@ -673,6 +673,13 @@ api.get("/bots/:id/runs", async (c) => {
   return r ? c.json(await botStub(c.env, r.id).runs(Number(c.req.query("limit") ?? 20))) : notFound(c);
 });
 
+// The context map: what fills the bot's next model call, item by item.
+api.get("/bots/:id/context", async (c) => {
+  const r = await ownBot(c);
+  // defaultModel lets the agent switcher size the windows of bots that use the default.
+  return r ? send({ ...(await botStub(c.env, r.id).contextMap(c.req.query("thread") || "dm")), defaultModel: c.env.DEFAULT_MODEL }) : notFound(c);
+});
+
 // The trace waterfall: a run with every model and tool call it made (time, tokens, cost).
 api.get("/bots/:id/runs/:runId/trace", async (c) => {
   const r = await ownBot(c);

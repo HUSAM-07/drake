@@ -31,6 +31,16 @@ export function modelLabel(model: string | null | undefined): string {
   return id.split("-").map(cap).join(" ");
 }
 
+/** A model's context window in tokens (the Context Map's "/ 200k"); conservative where unsure. */
+export function contextWindow(model: string | null | undefined): number {
+  const m = (model ?? "").toLowerCase();
+  if (m.includes("claude")) return 200_000;
+  if (m.includes("gemini") || m.includes("gpt-4.1")) return 1_000_000;
+  if (m.includes("gpt-5")) return 400_000;
+  if (/(^|[/-])o\d/.test(m)) return 200_000;
+  return 128_000;
+}
+
 /** Rough $/min of agent run time by model tier, before an agent has history of its own. */
 export function fallbackCostPerMin(model: string | null | undefined): number {
   const m = (model ?? "").toLowerCase();

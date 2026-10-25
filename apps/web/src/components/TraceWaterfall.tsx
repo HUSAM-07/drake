@@ -110,14 +110,19 @@ function Figma() {
 }
 
 function SpanIcon({ span }: { span: Span }) {
-  const s = span.service ?? "";
-  if (span.kind !== "tool") {
+  return <ServiceIcon service={span.service} model={span.kind !== "tool"} />;
+}
+
+/** A model vendor's mark (model = true) or a tool service's icon, sized for a 22px tile. */
+export function ServiceIcon({ service, model = false, size = 13 }: { service?: string; model?: boolean; size?: number }) {
+  const s = service ?? "";
+  if (model) {
     if (s === "anthropic") return <Claude />;
-    if (s === "openai") return <Aperture size={13} className="text-[var(--tw-text)]" />;
-    if (s === "google") return <Sparkle size={13} className="text-[#5b8def]" />;
-    return <Bot size={13} className="text-[var(--tw-muted)]" />;
+    if (s === "openai") return <Aperture size={size} className="text-[var(--tw-text,currentColor)]" />;
+    if (s === "google") return <Sparkle size={size} className="fill-current text-[#4f7bff]" />;
+    return <Bot size={size} className="text-[var(--tw-muted,currentColor)]" />;
   }
-  const i = 13;
+  const i = size;
   switch (s) {
     case "github": return <GithubIcon size={i} className="text-[var(--tw-text)]" />;
     case "slack": return <SlackIcon size={i} className="text-[#E8A33D]" />;
@@ -145,7 +150,7 @@ function SpanIcon({ span }: { span: Span }) {
 // ---------------------------------------------------------------- bits
 
 /** Numbers that roll: each character slides when it changes (keyed from the right, so "9.9s" → "10s" reads well). */
-function Roll({ text, className = "" }: { text: string; className?: string }) {
+export function Roll({ text, className = "" }: { text: string; className?: string }) {
   const chars = [...text];
   return (
     <span className={`inline-flex tabular-nums ${className}`} aria-label={text}>

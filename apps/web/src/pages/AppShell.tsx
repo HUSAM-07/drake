@@ -12,6 +12,7 @@ import { morphSpring } from "../lib/liquid";
 import { api, getToken, setToken } from "../lib/api";
 import { actions, disconnect, useStore } from "../lib/store";
 import { CliApprovePage, ComputerPage, ConnectPage, GroupPage, InboxPage, OpenRouterCallbackPage, SettingsPage, SkillsPage } from "./AppPages";
+import { ContextPage } from "./ContextPage";
 import { TracePage } from "./TracePage";
 
 function BotRoute({ panelOpen, setPanelOpen }: { panelOpen: boolean; setPanelOpen: (v: boolean) => void }) {
@@ -120,6 +121,7 @@ export function AppShell() {
           <Route index element={<Home />} />
           <Route path="bot/:id" element={<BotRoute panelOpen={panelOpen} setPanelOpen={setPanelOpen} />} />
           <Route path="bot/:id/run/:runId" element={<TracePage />} />
+          <Route path="bot/:id/context" element={<ContextPage />} />
           <Route path="group/:id" element={<GroupPage />} />
           <Route path="project/:id" element={<ProjectPage onNewAgent={(pid) => setNewBot(pid)} />} />
           <Route path="inbox" element={<InboxPage />} />
