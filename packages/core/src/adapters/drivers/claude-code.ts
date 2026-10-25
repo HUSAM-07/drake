@@ -1,0 +1,156 @@
+// Claude Code driver: the unmodified `claude` binary, signed in with the user's own Claude plan or
+// key through Anthropic's own flow (on their machine, or in their Computer). We never see or keep
+// their credentials; we only start the binary and read its stream-json output.
+//
+// One process per turn: `claude -p <prompt> --output-format stream-json --verbose`, continuing the
+// conversation with `--resume <session_id>`. plan turns use `--permission-mode plan` (read-only);
+// build turns accept edits and may run the listed tools inside the worktree.
+import type { AgentDriver, AgentEvent, AgentSession, DriverStatus, ItemKind, SessionOptions, TurnInput } from "../agent";
+import { Channel, type ProcessHandle, type ProcessHost } from "../process";
+
+const BUILD_TOOLS = ["Bash", "Read", "Edit", "MultiEdit", "Write", "Glob", "Grep", "LS", "TodoWrite", "WebFetch", "WebSearch"];
+const MAX_OUTPUT = 4000;
+
+const kindOf = (tool: string): ItemKind =>
+  tool === "Bash" ? "command" : /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(tool) ? "file_change" : /^Web(Fetch|Search)$/.test(tool) ? "web" : "tool";
+
+const clip = (s: string) => (s.length > MAX_OUTPUT ? `${s.slice(0, MAX_OUTPUT)}…` : s);
+
+/** A one-line description of a tool call ("npm test", "src/app.ts"). */
+function describe(tool: string, input: Record<string, unknown>): string {
+  const s = (k: string) => (typeof input[k] === "string" ? (input[k] as string) : "");
+  return s("command") || s("file_path") || s("path") || s("pattern") || s("url") || s("query") || s("description") || tool;
+}
+
+function resultText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) return content.map((c) => (typeof c?.text === "string" ? c.text : "")).join("");
+  return "";
+}
+
+export function claudeArgs(input: TurnInput, opts: Pick<SessionOptions, "model">, resume: string | null): string[] {
+  const args = ["-p", input.prompt, "--output-format", "stream-json", "--verbose"];
+  if (input.mode === "plan") args.push("--permission-mode", "plan");
+  else args.push("--permission-mode", "acceptEdits", "--allowedTools", BUILD_TOOLS.join(","));
+  if (resume) args.push("--resume", resume);
+  if (opts.model) args.push("--model", opts.model);
+  return args;
+}
+
+/** Maps one stream-json line to events. `items` remembers tool calls so results can update them. */
+export function mapClaudeLine(line: string, items: Map<string, { kind: ItemKind; name: string; detail: string }>): { events: AgentEvent[]; sessionId?: string } {
+  let msg: any;
+  try {
+    msg = JSON.parse(line);
+  } catch {
+    return { events: [] };
+  }
+  const events: AgentEvent[] = [];
+  if (msg.type === "system" && msg.subtype === "init") {
+    return { events: [{ type: "session.updated", sessionId: msg.session_id, model: msg.model }], sessionId: msg.session_id };
+  }
+  if (msg.type === "assistant" && Array.isArray(msg.message?.content)) {
+    msg.message.content.forEach((block: any, i: number) => {
+      if (block.type === "text" && block.text?.trim()) events.push({ type: "message.updated", id: `${msg.message.id ?? "m"}:${i}`, text: block.text, done: true });
+      if (block.type === "tool_use") {
+        const input = (block.input ?? {}) as Record<string, unknown>;
+        if (block.name === "TodoWrite" && Array.isArray(input.todos)) {
+          events.push({ type: "plan.updated", steps: (input.todos as any[]).map((t) => ({ text: String(t.content ?? t.activeForm ?? ""), status: t.status ?? "pending" })) });
+        }
+        const item = { kind: kindOf(block.name), name: block.name, detail: describe(block.name, input) };
+        items.set(block.id, item);
+        events.push({ type: "item.updated", id: block.id, ...item, status: "running" });
+      }
+    });
+  }
+  if (msg.type === "user" && Array.isArray(msg.message?.content)) {
+    for (const block of msg.message.content) {
+      if (block.type !== "tool_result") continue;
+      const item = items.get(block.tool_use_id) ?? { kind: "tool" as ItemKind, name: "tool", detail: "" };
+      events.push({ type: "item.updated", id: block.tool_use_id, ...item, status: block.is_error ? "failed" : "done", output: clip(resultText(block.content)) });
+    }
+  }
+  if (msg.type === "result") {
+    const u = msg.usage ?? {};
+    const cached = (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
+    events.push({ type: "usage.updated", tokensIn: (u.input_tokens ?? 0) + cached, tokensOut: u.output_tokens ?? 0, cachedTokens: u.cache_read_input_tokens ?? 0, costUsd: typeof msg.total_cost_usd === "number" ? msg.total_cost_usd : null });
+    const failed = msg.is_error || (msg.subtype && msg.subtype !== "success");
+    events.push({ type: "turn.terminal", status: failed ? "failed" : "completed", result: typeof msg.result === "string" ? msg.result : "", ...(failed ? { error: typeof msg.result === "string" && msg.result ? msg.result : String(msg.subtype ?? "error") } : {}) });
+    return { events, sessionId: msg.session_id };
+  }
+  return { events };
+}
+
+class ClaudeSession implements AgentSession {
+  sessionId: string | null;
+  private proc: ProcessHandle | null = null;
+  private interrupted = false;
+
+  constructor(private opts: SessionOptions) {
+    this.sessionId = opts.resume ?? null;
+  }
+
+  runTurn(input: TurnInput): AsyncIterable<AgentEvent> {
+    const out = new Channel<AgentEvent>();
+    void this.drive(input, out).finally(() => out.close());
+    return out;
+  }
+
+  private async drive(input: TurnInput, out: Channel<AgentEvent>): Promise<void> {
+    this.interrupted = false;
+    const items = new Map<string, { kind: ItemKind; name: string; detail: string }>();
+    let done = false;
+    try {
+      this.proc = await this.opts.host.spawn("claude", claudeArgs(input, this.opts, this.sessionId), { cwd: this.opts.cwd, env: this.opts.env });
+      for await (const line of this.proc.lines) {
+        const { events, sessionId } = mapClaudeLine(line, items);
+        if (sessionId) this.sessionId = sessionId;
+        for (const e of events) {
+          if (e.type === "turn.terminal") done = true;
+          out.push(e);
+        }
+      }
+      const code = await this.proc.exited;
+      if (!done) {
+        const status = this.interrupted ? "interrupted" : "failed";
+        out.push({ type: "turn.terminal", status, result: "", error: this.interrupted ? undefined : this.proc.stderr().trim().slice(-500) || `claude exited with code ${code}` });
+      }
+    } catch (err) {
+      if (!done) out.push({ type: "turn.terminal", status: "failed", result: "", error: (err as Error).message });
+    } finally {
+      this.proc = null;
+    }
+  }
+
+  async interrupt(): Promise<void> {
+    this.interrupted = true;
+    await this.proc?.kill();
+  }
+
+  async close(): Promise<void> {
+    await this.interrupt();
+  }
+}
+
+export const claudeCodeDriver: AgentDriver = {
+  id: "claude-code",
+  label: "Claude Code",
+  capabilities: { hosts: ["node", "container"], subscriptionLogin: true, resume: true, interrupt: true },
+
+  async probe(host: ProcessHost): Promise<DriverStatus> {
+    const v = await host.exec("claude --version", { timeoutMs: 20_000 }).catch(() => null);
+    if (!v || v.exitCode !== 0) return { installed: false, version: null, signedIn: null };
+    const version = v.stdout.trim().split(/\s+/)[0] || null;
+    const s = await host.exec("claude auth status", { timeoutMs: 20_000 }).catch(() => null);
+    let account: string | null = null;
+    try {
+      const j = JSON.parse(s?.stdout ?? "");
+      account = j.email ?? j.account?.email ?? null;
+    } catch {
+      account = s?.stdout.match(/[\w.+-]+@[\w-]+\.[\w.]+/)?.[0] ?? null;
+    }
+    return { installed: true, version, signedIn: s ? s.exitCode === 0 : null, account };
+  },
+
+  openSession: (opts) => new ClaudeSession(opts),
+};

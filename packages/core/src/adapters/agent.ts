@@ -1,0 +1,119 @@
+// AgentDriver: one coding agent (Claude Code, Codex, our own harness…) behind one interface,
+// after T3 Code's ProviderAdapterV2. A driver opens a session on a ProcessHost and runs turns;
+// every turn yields the same normalised AgentEvent union whatever the agent, so the pipeline,
+// the trace and the UI never learn a driver's wire format.
+//
+// Events are upserts of entities (a message, a command, a file change), not deltas: the latest
+// event for an id is its current state. Only output.delta is a delta (not persisted).
+import type { ProcessHost, ProcessHostKind } from "./process";
+
+export type DriverId = "claude-code" | "codex" | "shipwith";
+
+export type ItemKind = "command" | "file_change" | "tool" | "reasoning" | "web";
+export type ItemStatus = "running" | "done" | "failed";
+
+export type AgentEvent =
+  | { type: "session.updated"; sessionId: string; model?: string }
+  | { type: "message.updated"; id: string; text: string; done: boolean }
+  | { type: "item.updated"; id: string; kind: ItemKind; name: string; detail: string; status: ItemStatus; output?: string }
+  | { type: "output.delta"; itemId: string; delta: string }
+  | { type: "request.updated"; id: string; kind: "command" | "file_change" | "permission"; detail: string; status: "pending" | "accepted" | "declined" }
+  | { type: "plan.updated"; steps: { text: string; status: "pending" | "in_progress" | "completed" }[] }
+  | { type: "usage.updated"; tokensIn: number; tokensOut: number; cachedTokens: number; costUsd: number | null }
+  | { type: "turn.terminal"; status: "completed" | "interrupted" | "failed"; result: string; error?: string };
+
+/** plan: read-only, ends with a written spec. build: may edit files and run commands in cwd. */
+export type TurnMode = "plan" | "build";
+
+export interface TurnInput {
+  prompt: string;
+  mode: TurnMode;
+}
+
+export interface DriverCapabilities {
+  /** Hosts this driver may run on. Codex is local only until OpenAI approves hosted sign-in. */
+  hosts: ProcessHostKind[];
+  /** Uses the user's own subscription login (Claude Max, ChatGPT plan) rather than an API key. */
+  subscriptionLogin: boolean;
+  resume: boolean;
+  interrupt: boolean;
+}
+
+export interface DriverStatus {
+  installed: boolean;
+  version: string | null;
+  /** Signed in to the agent's own account (we never see the credentials). */
+  signedIn: boolean | null;
+  account?: string | null;
+}
+
+export interface SessionOptions {
+  host: ProcessHost;
+  cwd: string;
+  /** A previous session to continue (Claude Code session id, Codex thread id). */
+  resume?: string | null;
+  model?: string | null;
+  /** auto: accept the agent's approval requests inside cwd (the worktree is the sandbox). */
+  approvals?: "auto" | "decline";
+  env?: Record<string, string>;
+}
+
+export interface AgentSession {
+  /** The driver's own session id once known (for resume), else null. */
+  readonly sessionId: string | null;
+  runTurn(input: TurnInput): AsyncIterable<AgentEvent>;
+  interrupt(): Promise<void>;
+  close(): Promise<void>;
+}
+
+export interface AgentDriver {
+  id: DriverId;
+  label: string;
+  capabilities: DriverCapabilities;
+  probe(host: ProcessHost): Promise<DriverStatus>;
+  openSession(opts: SessionOptions): AgentSession;
+}
+
+export const DRIVER_LABELS: Record<DriverId, string> = {
+  "claude-code": "Claude Code",
+  codex: "Codex",
+  shipwith: "shipwith agent",
+};
+
+/** The registry: drivers by id, so hosts and the pipeline pick one by name. */
+export class DriverRegistry {
+  private drivers = new Map<DriverId, AgentDriver>();
+  register(d: AgentDriver): this {
+    this.drivers.set(d.id, d);
+    return this;
+  }
+  get(id: DriverId): AgentDriver {
+    const d = this.drivers.get(id);
+    if (!d) throw new Error(`No agent driver "${id}"`);
+    return d;
+  }
+  has(id: string): id is DriverId {
+    return this.drivers.has(id as DriverId);
+  }
+  list(): AgentDriver[] {
+    return [...this.drivers.values()];
+  }
+  /** The drivers allowed on a host kind. */
+  forHost(kind: ProcessHostKind): AgentDriver[] {
+    return this.list().filter((d) => d.capabilities.hosts.includes(kind) || kind === "fake");
+  }
+}
+
+/** Collects a turn: the final result text, the session's usage and the terminal status. */
+export async function collectTurn(events: AsyncIterable<AgentEvent>, onEvent?: (e: AgentEvent) => void | Promise<void>) {
+  let terminal: Extract<AgentEvent, { type: "turn.terminal" }> = { type: "turn.terminal", status: "failed", result: "", error: "The agent exited without finishing the turn" };
+  let usage: Extract<AgentEvent, { type: "usage.updated" }> | null = null;
+  let lastMessage = "";
+  for await (const e of events) {
+    await onEvent?.(e);
+    if (e.type === "usage.updated") usage = e;
+    if (e.type === "message.updated") lastMessage = e.text;
+    if (e.type === "turn.terminal") terminal = e;
+  }
+  return { ...terminal, result: terminal.result || lastMessage, usage };
+}

@@ -16,3 +16,5 @@ export * from "./harness/inline";
 export * from "./models";
 export * from "./sql";
 export * from "./contextmap";
+export * from "./adapters";
+export * from "./coding";
