@@ -6,6 +6,7 @@
 //   history (compaction summary + verbatim tail)                   ← breakpoint 2
 //   newest user/wake message (time, surface, events)               ← volatile
 import type { LLM } from "./llm/openrouter";
+import { isWidgetData } from "./widgets";
 import type { BotConfig, ChatMessage, MemoryItem, TranscriptEntry } from "./types";
 import { estimateTokens, formatLocalTime, truncate } from "./util";
 
@@ -129,6 +130,8 @@ export function transcriptToMessages(entries: TranscriptEntry[], tz: string): Ch
         out.push({ role: "user", content: `<conversation_summary>\n${e.text}\n</conversation_summary>` });
         break;
       case "system_note":
+        // Widgets the app showed (a /context command, the compaction map) are for the person, not the model.
+        if (isWidgetData(e.data)) break;
         out.push({ role: "user", content: `<note>${e.text}</note>` });
         break;
       case "assistant":

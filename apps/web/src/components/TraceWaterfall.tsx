@@ -18,21 +18,22 @@ export function fmtDur(ms: number): string {
   if (s < 60) return `${Math.floor(s)}s`;
   return `${Math.floor(s / 60)}m ${String(Math.floor(s % 60)).padStart(2, "0")}s`;
 }
-const fmtTick = (sec: number) => (sec < 60 ? `${sec}s` : sec % 60 ? `${Math.floor(sec / 60)}m ${sec % 60}s` : `${sec / 60}m`);
+const fmtTick = (sec: number) => (sec === 0 ? "0s" : sec < 1 ? `${Math.round(sec * 1000)}ms` : sec < 60 ? `${+sec.toFixed(1)}s` : sec % 60 ? `${Math.floor(sec / 60)}m ${sec % 60}s` : `${sec / 60}m`);
 export const fmtCost = (c: number) => (c === 0 ? "$0" : c < 0.001 ? `$${c.toFixed(4)}` : c < 0.01 ? `$${c.toFixed(3)}` : `$${c.toFixed(2)}`);
 const fmtTokens = (n: number) => (n < 1000 ? String(n) : n < 100_000 ? `${(n / 1000).toFixed(1)}k` : `${Math.round(n / 1000)}k`);
 
 /**
  * The time axis: a "nice" step that keeps it to about four labels, and an end snapped up to the
- * next tick with a little room past the latest moment. It re-scales in steps as a run grows.
+ * next tick with a little room past the latest moment. A live run starts on a 9s axis and re-scales
+ * in steps as it grows; a finished run fits its own length, down to milliseconds.
  */
-const STEPS = [1, 2, 5, 10, 15, 20, 30, 60, 90, 120, 300, 600, 900, 1800, 3600];
-function axis(elapsedMs: number) {
-  const raw = Math.max(9, (elapsedMs / 1000) * 1.1);
+const STEPS = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 20, 30, 60, 90, 120, 300, 600, 900, 1800, 3600];
+function axis(elapsedMs: number, live: boolean) {
+  const raw = Math.max(live ? 9 : 0.04, (elapsedMs / 1000) * 1.1);
   const step = STEPS.find((s) => raw / s < 4.6) ?? 3600;
-  const end = Math.ceil(raw / step) * step;
+  const end = Math.ceil(raw / step - 1e-9) * step;
   const ticks: number[] = [];
-  for (let t = 0; t < end; t += step) ticks.push(t);
+  for (let i = 0; i * step < end - 1e-9; i++) ticks.push(+(i * step).toFixed(3));
   return { domain: end * 1000, ticks };
 }
 
@@ -200,7 +201,7 @@ export function TraceWaterfall({ title, status, spans, now, className = "" }: { 
   const t0 = roots.length ? Math.min(...roots.map((r) => r.start)) : now;
   const tEnd = live ? Math.max(now, t0) : Math.max(t0, ...roots.map((r) => r.end));
   const elapsed = tEnd - t0;
-  const { domain, ticks } = axis(elapsed);
+  const { domain, ticks } = axis(elapsed, live);
   const pct = (t: number) => ((t - t0) / domain) * 100;
 
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());

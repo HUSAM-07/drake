@@ -1,5 +1,6 @@
 // Tool execution. Pure dispatch over the host-provided ToolRuntime.
 import { describeCron, isValidCron } from "../cron";
+import { validateWidget } from "../widgets";
 import type { MemoryScope } from "../types";
 import { truncate } from "../util";
 import { GOOGLE_TOOLS, searchTools, TOOL_MAP, type GoogleToolName, type ToolRuntime } from "./tools";
@@ -151,6 +152,13 @@ export async function executeTool(
         if (!rt.supabase) return { ok: false, output: "Supabase isn't connected. Ask the user to connect it under Connect Apps." };
         const r = await rt.supabase(name, args, ctx);
         return { ok: r.ok, output: truncate(r.output, MAX_OUTPUT), data: r.data };
+      }
+      case "show_widget": {
+        const v = validateWidget(args.widget, { runId: args.runId });
+        if (!v.ok) return { ok: false, output: v.error };
+        if (!rt.showWidget) return { ok: false, output: "Widgets can't be shown here." };
+        const r = await rt.showWidget(v.widget, v.props);
+        return { ok: true, output: r.output, data: r.data };
       }
       case "create_task": {
         if (!rt.createTask) return { ok: false, output: "The Delegate board isn't available here." };

@@ -18,3 +18,4 @@ export * from "./sql";
 export * from "./contextmap";
 export * from "./adapters";
 export * from "./coding";
+export * from "./widgets";

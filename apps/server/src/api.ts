@@ -6,6 +6,7 @@ import {
   BOT_EMOJIS,
   id as newId,
   isValidCron,
+  validateWidget,
   pick,
   slugify,
   type Approval,
@@ -682,6 +683,20 @@ api.get("/bots/:id/context", async (c) => {
   const r = await ownBot(c);
   // defaultModel lets the agent switcher size the windows of bots that use the default.
   return r ? send({ ...(await botStub(c.env, r.id).contextMap(c.req.query("thread") || "dm")), defaultModel: c.env.DEFAULT_MODEL }) : notFound(c);
+});
+
+// /trace and /context in the composer: the widget is posted straight into the chat, no model call.
+api.post("/bots/:id/widgets", async (c) => {
+  const r = await ownBot(c);
+  if (!r) return notFound(c);
+  const b = await body<{ widget: string; thread: string }>(c);
+  const v = validateWidget(b.widget, {});
+  if (!v.ok) return c.json({ error: "unknown_widget", detail: v.error }, 400);
+  try {
+    return c.json(await botStub(c.env, r.id).postWidget(v.widget, b.thread || "dm"), 201);
+  } catch (err) {
+    return c.json({ error: "widget_unavailable", detail: (err as Error).message }, 409);
+  }
 });
 
 // The trace waterfall: a run with every model and tool call it made (time, tokens, cost).

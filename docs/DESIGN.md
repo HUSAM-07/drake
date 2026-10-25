@@ -191,6 +191,24 @@ breakpoints:
   and `marked` (`components/Markdown.tsx`) live outside `ui.tsx`, so the landing
   and sign-in pages don't download them. Keep heavy dependencies out of `ui.tsx`.
 
+## 8. Widgets in the chat
+
+The Trace Waterfall and the Context Map also live **inside conversations**, as widgets. Their full pages are still there, one click away (**Full view**).
+
+| Moment | How it appears |
+|---|---|
+| You ask ("where did the time go?", "what's in your memory?") | The agent calls `show_widget`, and the widget renders under its reply. |
+| `/trace`, `/context` in the composer | Posted at once, with no model call. They share the card that "@" mentions use. |
+| Compaction | A note with the tokens before → after, and the Context Map at that moment. |
+| Every finished reply | A quiet receipt ("4.2s · $0.018 · 3 steps") that opens the trace inline. Failed runs open it already expanded. |
+
+Rules:
+- **One catalog** (`packages/core/src/widgets.ts`) drives the tool description, the validator and the renderer (`apps/web/src/components/widgets/`). Bad calls return a diagnostic listing the valid widgets.
+- **The model names a widget and an id; the server resolves the data.** A trace is fetched live by run id. A context map stores a snapshot, which the Then/Now toggle compares with the current one.
+- **The person sees widget notes, the model doesn't.** They're `system_note` entries with widget `data`, and they're skipped when building the model's context and the Context Map.
+- **Follow-up questions are buttons**, only on a click, once per widget, at most 500 characters.
+- **To add a widget:** add it to the catalog, then to `REGISTRY`.
+
 ## Sources
 
 - Vercel Geist font (Sans, Mono, Pixel): npm `geist@1.8.1`; *Introducing Geist Pixel*: <https://vercel.com/blog/introducing-geist-pixel>

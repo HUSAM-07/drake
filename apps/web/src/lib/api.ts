@@ -165,6 +165,8 @@ export const api = {
   /** What fills the bot's next model call (the Context Map). */
   context: (id: string) => req<ContextMapData & { defaultModel: string }>("GET", `/api/bots/${id}/context`),
   /** A run with its trace spans (every model and tool call: time, tokens, cost). */
+  /** /trace, /context: posts the widget into the chat (no model call). */
+  postWidget: (id: string, widget: "trace" | "context") => req<Entry>("POST", `/api/bots/${id}/widgets`, { widget }),
   trace: (id: string, runId: string) => req<{ run: RunRecord; spans: Span[] }>("GET", `/api/bots/${id}/runs/${runId}/trace`),
 
   approvals: () => req<Approval[]>("GET", "/api/approvals"),
