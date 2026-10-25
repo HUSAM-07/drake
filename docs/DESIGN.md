@@ -155,6 +155,42 @@ settle like a liquid rather than snapping into place.
 - **Pixel type:** Geist Pixel for the "machine" voice: *always‑on*, uptime
   numerals and step numbers.
 
+## 7. Every screen size, and the installed app
+
+Phones (375px) up to wide desktops share one layout, which adapts at Tailwind's
+breakpoints:
+
+| Width | Sidebar | Bot panel | Page chrome |
+|---|---|---|---|
+| < 768 (`md`) | Drawer behind the glass menu button, `inert` while closed | Overlay with a scrim | Icon-only header actions, 28px titles, dialogs as bottom sheets |
+| 768–1279 | Docked, 272px (312px from `lg`) | Overlay with a scrim | Labelled actions, centred dialogs |
+| ≥ 1280 (`xl`) | Docked, 312px | Docked, 380px | |
+
+- **Shrink, don't overflow.** `<main>` gives every page `min-width: 0`
+  (`*:min-w-0`), so long, `truncate`d text can't push a page wider than the screen.
+- **Size components by their container** when the container's width varies with
+  the sidebar: the Delegate board goes two-column with `@container` / `@2xl:`,
+  not a viewport breakpoint.
+- **Wide data scrolls sideways, inside its card:** the trace waterfall keeps a
+  600px minimum (720px from `sm`) and its own `overflow-x-auto`; its metrics
+  wrap to two rows of three instead.
+- **Safe areas.** `index.html` uses `viewport-fit=cover`. The app shell pads
+  itself with the `safe-area` utility; anything `fixed` adds
+  `env(safe-area-inset-*)` itself (drawer, menu button, bot panel, sheet bottoms).
+- **Touch.** Inputs are 16px on coarse pointers (iOS zooms anything smaller).
+  Controls that appear on hover are always visible on touch (`pointer-coarse:`).
+  Delegate cards lift with a long press, so a swipe still scrolls.
+- **Installable (PWA).** `public/manifest.webmanifest` (start URL `/app`,
+  standalone, black theme), icons from `scripts/brand-assets.mjs` (the mark sits
+  inside the maskable safe zone), and `apps/web/sw.js`, which the build emits
+  as `/sw.js` with the precache list filled in (`serviceWorker()` in
+  `vite.config.ts`). Pages are network-first with the cached shell as a 3-second
+  fallback, `/assets/*` is cache-first, and `/api`, `/hooks`, `/internal` and
+  `/f` never touch the worker. The Worker serves `/assets/*` as `immutable`.
+- **Loading.** Routes are lazy chunks (`main.tsx`). React Aria (`components/aria.tsx`)
+  and `marked` (`components/Markdown.tsx`) live outside `ui.tsx`, so the landing
+  and sign-in pages don't download them. Keep heavy dependencies out of `ui.tsx`.
+
 ## Sources
 
 - Vercel Geist font (Sans, Mono, Pixel): npm `geist@1.8.1`; *Introducing Geist Pixel*: <https://vercel.com/blog/introducing-geist-pixel>

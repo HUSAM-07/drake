@@ -6,7 +6,8 @@ import { BOT_EMOJIS } from "@shipwith/core";
 import { api } from "../lib/api";
 import { actions, toast, useStore } from "../lib/store";
 import { materialize, morphSpring } from "../lib/liquid";
-import { Avatar, Field, Modal } from "./ui";
+import { Modal } from "./aria";
+import { Avatar, Field } from "./ui";
 
 const TEMPLATES = [
   { name: "Researcher", emoji: "🦉", color: "#af52de", role: "Deep research specialist. Investigate questions thoroughly using the web and your computer, cite sources, and deliver crisp written briefs. Delegate parallel threads to sub-agents." },

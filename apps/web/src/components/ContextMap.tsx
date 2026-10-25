@@ -168,6 +168,9 @@ function AgentPicker({ agents, selected, onSelect }: { agents: ContextAgent[]; s
 const HEIGHT = 260;
 const GAP = 3;
 const MIN_USED = 0.07;
+/** On a phone 7% of the width is a sliver, so the used part gets at least half. */
+const MIN_USED_NARROW = 0.5;
+const NARROW = 560;
 
 export function ContextMap({
   data,
@@ -201,7 +204,8 @@ export function ContextMap({
 
   // The used part gets a share of the width equal to its share of the window (with a floor so
   // small contexts stay readable); the free window takes the rest.
-  const usedW = width ? Math.min(width, Math.max(width * MIN_USED, (width * used) / data.window)) : 0;
+  const minUsed = width < NARROW ? MIN_USED_NARROW : MIN_USED;
+  const usedW = width ? Math.min(width, Math.max(width * minUsed, (width * used) / data.window)) : 0;
   const rects = useMemo(
     () =>
       squarify(

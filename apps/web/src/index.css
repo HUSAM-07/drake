@@ -2,6 +2,12 @@
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
+/* Keeps content clear of the notch, the home indicator and rounded corners
+   (index.html opts into the full screen with viewport-fit=cover). */
+@utility safe-area {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
 /* =====================================================================
    shipwith · Monochrome Liquid Glass
    - Marketing site: Vercel Ship language (Geist Sans/Mono/Pixel, pure
@@ -272,7 +278,27 @@
   #root {
     height: 100%;
   }
+  /* The dynamic viewport tracks mobile browser chrome, so the composer never hides behind it. */
+  #root {
+    height: 100dvh;
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* No double-tap-to-zoom delay on controls. */
+  a,
+  button,
+  input,
+  select,
+  textarea,
+  label,
+  [role="button"] {
+    touch-action: manipulation;
+  }
   body {
+    overscroll-behavior-y: none;
     background: var(--bg);
     color: var(--text);
     font-family: var(--font-sans);
@@ -556,6 +582,12 @@
     background: var(--bg-2);
     border-color: var(--text);
     box-shadow: 0 0 0 4px var(--accent-soft);
+  }
+  /* iOS zooms the page into any focused field under 16px. */
+  @media (pointer: coarse) {
+    .input {
+      font-size: 16px;
+    }
   }
   textarea.input {
     height: auto;

@@ -43,11 +43,11 @@ export function TraceDemoPage() {
 
   const live = t < DEMO_LENGTH;
   return (
-    <div className="flex min-h-full items-start justify-center bg-[color-mix(in_oklab,var(--bg)_85%,#1b1b1e)] px-4 py-10 sm:py-16">
+    <div className="flex min-h-full items-start justify-center bg-[color-mix(in_oklab,var(--bg)_85%,#1b1b1e)] px-4 pt-[calc(env(safe-area-inset-top)+4.5rem)] pb-10 sm:py-16">
       <div className="w-full max-w-[900px]">
         <TraceWaterfall title={DEMO_TITLE} status={live ? "live" : "done"} spans={demoSpans(t, origin.current)} now={origin.current + t} />
       </div>
-      <div className="fixed top-4 right-4 flex flex-col gap-2">
+      <div className="fixed top-[calc(env(safe-area-inset-top)+1rem)] right-4 flex gap-2 sm:flex-col">
         <button className="btn btn-glass btn-icon h-9 w-9" aria-label="Replay" onClick={() => setEpoch((e) => e + 1)}>
           <RotateCcw size={15} />
         </button>

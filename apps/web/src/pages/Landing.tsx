@@ -190,7 +190,7 @@ export function Landing() {
   return (
     <div className="min-h-full overflow-x-hidden bg-bg text-text">
       {/* nav */}
-      <header className="sticky top-0 z-40 border-b border-line bg-[color-mix(in_oklab,var(--bg)_72%,transparent)] backdrop-blur-xl backdrop-saturate-150">
+      <header className="sticky top-0 z-40 border-b border-line bg-[color-mix(in_oklab,var(--bg)_72%,transparent)] pt-[env(safe-area-inset-top)] backdrop-blur-xl backdrop-saturate-150">
         <nav className="mx-auto flex h-16 max-w-[1200px] items-center gap-6 px-5 sm:px-6">
           <Link to="/" className="flex items-center gap-2.5">
             <Logo size={26} />

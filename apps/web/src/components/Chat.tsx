@@ -35,7 +35,8 @@ import { ACCEPTED_IMAGES, prepareImage } from "../lib/images";
 import { actions, freshIds, toast, useStore } from "../lib/store";
 import { MigrationCard, SupabaseMark, SupabaseStatusLine } from "./MigrationCard";
 import { liquidSpring, materialize } from "../lib/liquid";
-import { Avatar, clock, LiquidButton, Markdown, statusColor, statusLabel, Thinking } from "./ui";
+import { Markdown } from "./Markdown";
+import { Avatar, clock, LiquidButton, statusColor, statusLabel, Thinking } from "./ui";
 
 // ---------------------------------------------------------------- helpers
 
@@ -198,7 +199,7 @@ function BotHeader({ bot, onTogglePanel, panelOpen }: { bot: BotSummary; onToggl
     if (!run) actions.loadLatestRun(bot.id).catch(() => {});
   }, [bot.id]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start gap-2 p-3 pl-14 md:pl-4">
+    <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start gap-1.5 p-3 pl-16 sm:gap-2 md:pl-4">
       <div className="glass lens pointer-events-auto flex min-w-0 items-center gap-2.5 rounded-full py-1.5 pr-4 pl-1.5">
         <Avatar emoji={bot.emoji} color={bot.color} size={32} />
         <div className="relative min-w-0">
@@ -212,22 +213,22 @@ function BotHeader({ bot, onTogglePanel, panelOpen }: { bot: BotSummary; onToggl
       </div>
       <div className="flex-1" />
       <div className="pointer-events-auto">
-        <LiquidButton to={`/app/bot/${bot.id}/context`} className="btn-glass h-11 px-4 text-[14px]" title="See what fills this bot's context window">
-          <Layers size={14} /> Context
+        <LiquidButton to={`/app/bot/${bot.id}/context`} className="btn-glass h-11 w-11 px-0 text-[14px] sm:w-auto sm:px-4" title="See what fills this bot's context window" aria-label="Context">
+          <Layers size={14} /> <span className="hidden sm:inline">Context</span>
         </LiquidButton>
       </div>
       {run && (
         <div className="pointer-events-auto">
-          <LiquidButton to={`/app/bot/${bot.id}/run/${run.id}`} className="btn-glass h-11 px-4 text-[14px]" title={active ? "Watch this run's trace live" : "See where the last run's time and money went"}>
-            <Activity size={14} /> Trace
+          <LiquidButton to={`/app/bot/${bot.id}/run/${run.id}`} className="btn-glass h-11 w-11 px-0 text-[14px] sm:w-auto sm:px-4" title={active ? "Watch this run's trace live" : "See where the last run's time and money went"} aria-label="Trace">
+            <Activity size={14} /> <span className="hidden sm:inline">Trace</span>
           </LiquidButton>
         </div>
       )}
       <AnimatePresence>
         {active && (
           <motion.div key="stop" {...materialize} className="pointer-events-auto">
-            <LiquidButton className="btn-glass h-11 px-4 text-[14px]" onClick={() => api.cancelRun(bot.id, run.id)} title="Stop the current run">
-              <Square size={12} fill="currentColor" /> Stop
+            <LiquidButton className="btn-glass h-11 w-11 px-0 text-[14px] sm:w-auto sm:px-4" onClick={() => api.cancelRun(bot.id, run.id)} title="Stop the current run" aria-label="Stop">
+              <Square size={12} fill="currentColor" /> <span className="hidden sm:inline">Stop</span>
             </LiquidButton>
           </motion.div>
         )}

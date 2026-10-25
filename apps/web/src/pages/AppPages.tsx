@@ -4,7 +4,8 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { MemoryItem, Skill } from "@shipwith/core";
 import { ApprovalCard, Composer } from "../components/Chat";
 import { SupabaseMark } from "../components/MigrationCard";
-import { AppleLogo, Avatar, clock, Empty, Field, GoogleLogo, Markdown, SlackIcon, Thinking } from "../components/ui";
+import { Markdown } from "../components/Markdown";
+import { AppleLogo, Avatar, clock, Empty, Field, GoogleLogo, SlackIcon, Thinking } from "../components/ui";
 import { api, type ConnectorInfo, type GoogleStatus, type OpenRouterStatus, type SignInMethods } from "../lib/api";
 import { startOpenRouterConnect, takeOpenRouterVerifier } from "../lib/openrouter";
 import { actions, toast, useStore } from "../lib/store";
@@ -16,7 +17,7 @@ export function PageHeader({ title, sub, icon, actions: right }: { title: string
       <div className="mx-auto flex max-w-[860px] items-end gap-3">
         <span className="squircle mb-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-[13px] bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.4),0_6px_16px_-8px_rgb(255_255_255/0.25)]">{icon}</span>
         <div className="min-w-0 flex-1">
-          <h1 className="text-[34px] leading-[41px] font-semibold tracking-[-0.045em]">{title}</h1>
+          <h1 className="truncate text-[28px] leading-[34px] font-semibold tracking-[-0.045em] sm:text-[34px] sm:leading-[41px]">{title}</h1>
           {sub && <div className="truncate text-[15px] text-muted">{sub}</div>}
         </div>
         {right}
@@ -306,7 +307,7 @@ export function SkillsPage() {
           {shared?.map((m) => (
             <div key={m.id} className="group flex items-start gap-2 rounded-[16px] bg-surface shadow-[0_0_0_0.5px_var(--line)] px-3 py-2.5 text-[13px]">
               <span className="flex-1">{m.content}</span>
-              <button className="opacity-0 group-hover:opacity-100" onClick={async () => { await api.deleteShared(m.id); load(); }} aria-label="Forget"><Trash2 size={13} className="text-muted hover:text-err" /></button>
+              <button className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" onClick={async () => { await api.deleteShared(m.id); load(); }} aria-label="Forget"><Trash2 size={13} className="text-muted hover:text-err" /></button>
             </div>
           ))}
           {shared?.length === 0 && <div className="text-sm text-muted">Facts every bot should know land here.</div>}

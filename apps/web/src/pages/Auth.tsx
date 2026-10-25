@@ -85,7 +85,7 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
   };
 
   return (
-    <div className="relative isolate flex min-h-full items-center justify-center overflow-hidden px-4 py-12">
+    <div className="relative isolate flex min-h-full items-center justify-center overflow-hidden px-4 pt-[calc(env(safe-area-inset-top)+3rem)] pb-[calc(env(safe-area-inset-bottom)+8rem)] sm:py-12">
       <div className="pointer-events-none absolute inset-0 -z-10 bg-bg">
         <div className="grid-bg absolute inset-0 [mask-image:radial-gradient(60%_60%_at_50%_45%,#000_20%,transparent_80%)]" />
         <motion.div animate={{ x: [0, 40, 0], y: [0, -30, 0] }} transition={{ duration: 20, repeat: Infinity, ease: "easeInOut" }} className="absolute top-[8%] left-[18%] h-[420px] w-[420px] rounded-full bg-[var(--text)] opacity-[0.09] blur-[100px]" />

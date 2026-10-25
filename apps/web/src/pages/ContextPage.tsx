@@ -59,8 +59,8 @@ export function ContextPage() {
         sub={bot ? `What fills ${bot.name}'s next model call` : undefined}
         icon={bot ? <Avatar emoji={bot.emoji} color={bot.color} size={40} /> : <Layers size={21} strokeWidth={2.2} />}
         actions={
-          <button className="btn btn-ghost h-9" onClick={() => navigate(`/app/bot/${id}`)}>
-            <ArrowLeft size={15} /> Back to chat
+          <button className="btn btn-ghost h-9 max-sm:w-9 max-sm:px-0" onClick={() => navigate(`/app/bot/${id}`)} aria-label="Back to chat">
+            <ArrowLeft size={15} /> <span className="hidden sm:inline">Back to chat</span>
           </button>
         }
       />

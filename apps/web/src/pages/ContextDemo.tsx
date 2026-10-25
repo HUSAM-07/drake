@@ -42,11 +42,11 @@ export function ContextDemoPage() {
   };
 
   return (
-    <div className="flex min-h-full w-full items-start justify-center bg-[var(--bg)] px-4 py-10 sm:py-16">
+    <div className="flex min-h-full w-full items-start justify-center bg-[var(--bg)] px-4 pt-[calc(env(safe-area-inset-top)+4.5rem)] pb-10 sm:py-16">
       <div className="w-full max-w-[900px]">
         <ContextMap data={demoContext(agent, t)} agents={DEMO_AGENTS} agentId={agent} onSelectAgent={setAgent} />
       </div>
-      <div className="fixed top-4 right-4 flex flex-col gap-2">
+      <div className="fixed top-[calc(env(safe-area-inset-top)+1rem)] right-4 flex gap-2 sm:flex-col">
         <button className="btn btn-glass btn-icon h-9 w-9" aria-label="Replay" onClick={() => setEpoch((e) => e + 1)}>
           <RotateCcw size={15} />
         </button>
