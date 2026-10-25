@@ -315,6 +315,17 @@ async function main() {
   const kinds = (k) => lsEntries.filter((e) => e.kind === k).length;
   ok(lsRun.engine === "workflows" && kinds("tool_call") === 1 && kinds("tool_result") === 1 && kinds("assistant") === 1 && lsRun.steps === 2, "with the head start, each step of a Workflows run ran exactly once");
 
+  console.log("context map");
+  const cm = await api("GET", `/api/bots/${primary.id}/context`);
+  const cmItems = cm.json.items ?? [];
+  const cmKinds = new Set(cmItems.map((i) => i.kind));
+  ok(cm.status === 200 && ["system", "tools", "chat", "image"].every((k) => cmKinds.has(k)), "the context map has the system prompt, tools, chat and the image");
+  ok(cmItems.some((i) => i.kind === "file" && i.name === "hello.md" && i.tokens > 0), "the file the bot wrote is its own tile");
+  ok(cmItems.some((i) => i.kind === "result" && i.name === "ls /workspace" && i.service === "terminal"), "the shell call's result is a tile named for its command");
+  ok(cm.json.used === cmItems.reduce((n, i) => n + i.tokens, 0) && cm.json.window > cm.json.used && cmItems.every((i) => i.tokens > 0), "used is the sum of the tiles and fits in the window");
+  ok(cmItems.find((i) => i.id === "tools")?.tools?.some((t) => t.name === "shell"), "the tool definitions tile lists its tools");
+  ok((await api("GET", "/api/bots/bot_nope/context")).status === 404, "an unknown bot has no context map");
+
   console.log("auto review + approvals");
   await say(primary.id, "deploy it");
   const pending = await until(async () => {

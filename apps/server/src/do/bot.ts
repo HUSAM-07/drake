@@ -11,6 +11,9 @@ import {
   id as newId,
   nextCronRun,
   rankMemories,
+  contextMap,
+  CORE_TOOL_NAMES,
+  DEFAULT_LIMITS,
   PlanHandoff,
   runPlan,
   safeJsonParse,
@@ -20,6 +23,7 @@ import {
   type BotConfig,
   type BotStatus,
   type BotSummary,
+  type ContextMapData,
   type HarnessStore,
   type MemoryItem,
   type MemoryScope,
@@ -511,6 +515,24 @@ export class BotAgent extends DurableObject<Env> {
     const r = this.sql.exec<{ data: string }>(`SELECT data FROM runs WHERE id = ?`, runId).toArray()[0];
     if (!r) throw new Error(`unknown run ${runId}`);
     return JSON.parse(r.data) as RunRecord;
+  }
+
+  /** What fills this bot's next model call on a thread (the Context Map). */
+  async contextMap(thread = "dm"): Promise<ContextMapData> {
+    await this.loadAccountContext();
+    const store = this.store();
+    const bot = this.config();
+    // The tools the next call sends: core, plus whatever the active (or latest) run on this thread loaded.
+    const run = this.sql.exec<{ data: string }>(`SELECT data FROM runs ORDER BY started_at DESC LIMIT 20`).toArray().map((r) => JSON.parse(r.data) as RunRecord).find((r) => r.thread === thread);
+    return contextMap({
+      prompt: { bot, coreMemory: store.coreMemory(), skills: store.skillsIndex(), team: store.team(), connections: store.connections?.() ?? [], project: store.project?.() ?? null },
+      model: bot.model || this.env.DEFAULT_MODEL,
+      tools: [...CORE_TOOL_NAMES, ...(run && ACTIVE.has(run.status) ? run.loadedTools : [])],
+      summary: store.compaction(thread)?.summary ?? null,
+      history: store.history(thread),
+      compactAt: DEFAULT_LIMITS.compactAtTokens,
+      tz: bot.timezone,
+    });
   }
 
   /** A run and its trace spans (see Span in @shipwith/core), oldest first. */

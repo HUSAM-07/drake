@@ -1,5 +1,6 @@
 import {
   Activity,
+  Layers,
   ArrowUp,
   Bell,
   Bot as BotIcon,
@@ -210,6 +211,11 @@ function BotHeader({ bot, onTogglePanel, panelOpen }: { bot: BotSummary; onToggl
         </div>
       </div>
       <div className="flex-1" />
+      <div className="pointer-events-auto">
+        <LiquidButton to={`/app/bot/${bot.id}/context`} className="btn-glass h-11 px-4 text-[14px]" title="See what fills this bot's context window">
+          <Layers size={14} /> Context
+        </LiquidButton>
+      </div>
       {run && (
         <div className="pointer-events-auto">
           <LiquidButton to={`/app/bot/${bot.id}/run/${run.id}`} className="btn-glass h-11 px-4 text-[14px]" title={active ? "Watch this run's trace live" : "See where the last run's time and money went"}>

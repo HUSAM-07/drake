@@ -15,3 +15,4 @@ export { argSummary, clip, llmName, modelFamily, toolService, usageFields } from
 export * from "./harness/inline";
 export * from "./models";
 export * from "./sql";
+export * from "./contextmap";

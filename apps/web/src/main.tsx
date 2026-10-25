@@ -7,6 +7,7 @@ import { AppShell } from "./pages/AppShell";
 import { AuthPage } from "./pages/Auth";
 import { Landing } from "./pages/Landing";
 import { PrivacyPage, TermsPage } from "./pages/Legal";
+import { ContextDemoPage } from "./pages/ContextDemo";
 import { TraceDemoPage } from "./pages/TraceDemo";
 
 // shipwith is black by default; light is an explicit opt-in from the sidebar toggle.
@@ -32,6 +33,7 @@ createRoot(document.getElementById("root")!).render(
         <Route path="/privacy" element={<PrivacyPage />} />
         <Route path="/terms" element={<TermsPage />} />
         <Route path="/trace-demo" element={<TraceDemoPage />} />
+        <Route path="/context-demo" element={<ContextDemoPage />} />
         <Route path="/app/*" element={<AppShell />} />
         <Route path="*" element={<Landing />} />
       </Routes>
