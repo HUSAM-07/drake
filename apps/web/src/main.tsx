@@ -14,6 +14,7 @@ const AuthPage = lazy(() => import("./pages/Auth").then((m) => ({ default: m.Aut
 const PrivacyPage = lazy(() => import("./pages/Legal").then((m) => ({ default: m.PrivacyPage })));
 const TermsPage = lazy(() => import("./pages/Legal").then((m) => ({ default: m.TermsPage })));
 const TraceDemoPage = lazy(() => import("./pages/TraceDemo").then((m) => ({ default: m.TraceDemoPage })));
+const BrandPage = lazy(() => import("./pages/BrandPage").then((m) => ({ default: m.BrandPage })));
 const ContextDemoPage = lazy(() => import("./pages/ContextDemo").then((m) => ({ default: m.ContextDemoPage })));
 
 initTheme();
@@ -57,6 +58,7 @@ createRoot(document.getElementById("root")!).render(
           <Route path="/signup" element={<AuthPage mode="signup" />} />
           <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="/terms" element={<TermsPage />} />
+          <Route path="/brand" element={<BrandPage />} />
           <Route path="/trace-demo" element={<TraceDemoPage />} />
           <Route path="/context-demo" element={<ContextDemoPage />} />
           <Route path="/app/*" element={<AppShell />} />

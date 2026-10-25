@@ -88,10 +88,7 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
   return (
     <div className="relative isolate flex min-h-full items-center justify-center overflow-hidden px-4 pt-[calc(env(safe-area-inset-top)+3rem)] pb-[calc(env(safe-area-inset-bottom)+8rem)] sm:py-12">
       <div className="pointer-events-none absolute inset-0 -z-10 bg-background">
-        <div className="grid-bg absolute inset-0 [mask-image:radial-gradient(60%_60%_at_50%_45%,#000_20%,transparent_80%)]" />
-        <motion.div animate={{ x: [0, 40, 0], y: [0, -30, 0] }} transition={{ duration: 20, repeat: Infinity, ease: "easeInOut" }} className="absolute top-[8%] left-[18%] h-[420px] w-[420px] rounded-full bg-foreground opacity-[0.09] blur-[100px]" />
-        <motion.div animate={{ x: [0, -40, 0], y: [0, 30, 0] }} transition={{ duration: 24, repeat: Infinity, ease: "easeInOut" }} className="absolute right-[14%] bottom-[6%] h-[460px] w-[460px] rounded-full bg-foreground opacity-[0.07] blur-[110px]" />
-        {/* Something for the glass to refract: two cloud characters peeking out from behind the card.
+        {/* Two cloud characters peeking out from behind the card.
             They float and blink on their own, and their eyes follow the pointer when it's over them. */}
         {/* Phones: one peeks over the card's top corner, the other sits in the space below it. */}
         <div className="pointer-events-auto absolute top-[3%] left-[2%] w-[140px] sm:top-[14%] sm:left-[calc(50%-340px)] sm:w-[230px]">
@@ -103,7 +100,7 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
       </div>
 
       <motion.div initial={{ opacity: 0, y: 20, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: "spring", stiffness: 200, damping: 24 }} className="w-full max-w-[420px]">
-        <div className="glass glass-strong rounded-[40px] px-7 pt-9 pb-7 sm:px-9">
+        <div className="rounded-3xl bg-card px-7 pt-9 pb-7 ring-1 ring-border sm:px-9">
           <div className="relative flex flex-col items-center text-center">
             <Link to="/">
               <motion.span whileHover={{ rotate: -6, scale: 1.06 }} transition={{ type: "spring", stiffness: 400, damping: 14 }} className="inline-block drop-shadow-[0_14px_30px_rgb(255_255_255/0.18)]">

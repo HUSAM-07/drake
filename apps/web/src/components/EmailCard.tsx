@@ -14,6 +14,15 @@ function args(c: ToolCall): { to?: string; subject?: string; body?: string; cc?:
   }
 }
 
+/** "jonas.weber@northwind.io" → "Jonas Weber" (all the card has to go on). */
+const nameFrom = (addr: string) =>
+  addr
+    .replace(/@.*/, "")
+    .split(/[._-]+/)
+    .filter(Boolean)
+    .map((w) => w[0].toUpperCase() + w.slice(1))
+    .join(" ");
+
 export function EmailCard({ call, result, approval, agent }: { call: ToolCall; result?: Entry; approval?: Approval; agent: string }) {
   const a = args(call);
   const to = (a.to ?? "").split(",")[0].trim();
@@ -26,7 +35,7 @@ export function EmailCard({ call, result, approval, agent }: { call: ToolCall; r
       account={a.subject ?? "(no subject)"}
       amount=""
       agent={agent}
-      contacts={[{ name: to.replace(/@.*/, ""), email: to }]}
+      contacts={[{ name: nameFrom(to), email: to }]}
       attachment={null}
       tones={[{ id: "agent", label: "As written", body: () => a.body ?? "" }]}
       link={null}
