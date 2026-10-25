@@ -45,7 +45,7 @@ const spring = { type: "spring" as const, stiffness: 520, damping: 40, mass: 0.7
 
 // ---------------------------------------------------------------- pieces
 
-function Services({ task, size = 15 }: { task: Task; size?: number }) {
+export function Services({ task, size = 15 }: { task: Task; size?: number }) {
   if (!task.services.length) return null;
   return (
     <span className="flex items-center gap-1">
@@ -60,7 +60,7 @@ function Estimate({ task }: { task: Task }) {
   return task.estimating ? <span className="animate-pulse text-tertiary">Estimating…</span> : <span>~{task.estimateMin} min</span>;
 }
 
-function Spinner() {
+export function Spinner() {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" className="bd-spin shrink-0" aria-hidden>
       <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2" />
@@ -69,7 +69,7 @@ function Spinner() {
   );
 }
 
-function CardBody({ task }: { task: Task }) {
+export function CardBody({ task }: { task: Task }) {
   return (
     <>
       <GripVertical size={14} className="mt-[3px] shrink-0 text-tertiary" />
@@ -84,7 +84,7 @@ function CardBody({ task }: { task: Task }) {
   );
 }
 
-const cardClass = "flex w-full items-start gap-2 rounded-xl select-none [-webkit-touch-callout:none] bg-elevated px-3 py-2.5 text-left shadow-card";
+export const cardClass = "flex w-full items-start gap-2 rounded-xl select-none [-webkit-touch-callout:none] bg-elevated px-3 py-2.5 text-left shadow-card";
 
 function Switch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
   return (

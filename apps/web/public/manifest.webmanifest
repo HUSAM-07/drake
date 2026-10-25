@@ -2,7 +2,7 @@
   "id": "/app",
   "name": "shipwith",
   "short_name": "shipwith",
-  "description": "Always-on AI teammates with their own computer, memory and schedule.",
+  "description": "Always-on AI teammates with a shared cloud computer, memory and a schedule.",
   "lang": "en",
   "dir": "ltr",
   "start_url": "/app",

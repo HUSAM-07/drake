@@ -26,10 +26,13 @@ export function Iphone({
   videoSrc,
   className,
   style,
+  children,
   ...props
 }: IphoneProps) {
   const hasVideo = !!videoSrc
   const hasMedia = hasVideo || !!src
+  // The screen is punched out of the frame whenever something shows through it.
+  const punch = hasMedia || !!children
 
   return (
     <div
@@ -63,6 +66,22 @@ export function Iphone({
         </div>
       )}
 
+      {/* shipwith: live content on the screen (the landing page's scripted scenes). */}
+      {!hasMedia && children && (
+        <div
+          className="absolute z-0 overflow-hidden"
+          style={{
+            left: `${LEFT_PCT}%`,
+            top: `${TOP_PCT}%`,
+            width: `${WIDTH_PCT}%`,
+            height: `${HEIGHT_PCT}%`,
+            borderRadius: `${RADIUS_H}% / ${RADIUS_V}%`,
+          }}
+        >
+          {children}
+        </div>
+      )}
+
       {!hasVideo && src && (
         <div
           className="pointer-events-none absolute z-0 overflow-hidden"
@@ -89,7 +108,7 @@ export function Iphone({
         className="absolute inset-0 size-full"
         style={{ transform: "translateZ(0)" }}
       >
-        <g mask={hasMedia ? "url(#screenPunch)" : undefined}>
+        <g mask={punch ? "url(#screenPunch)" : undefined}>
           <path
             d="M2 73C2 32.6832 34.6832 0 75 0H357C397.317 0 430 32.6832 430 73V809C430 849.317 397.317 882 357 882H75C34.6832 882 2 849.317 2 809V73Z"
             className="fill-device"
@@ -125,7 +144,7 @@ export function Iphone({
         <path
           d={`M${SCREEN_X} 75C${SCREEN_X} 44.2101 46.2101 ${SCREEN_Y} 77 ${SCREEN_Y}H355C385.79 ${SCREEN_Y} 410.75 44.2101 410.75 75V807C410.75 837.79 385.79 862.75 355 862.75H77C46.2101 862.75 ${SCREEN_X} 837.79 ${SCREEN_X} 807V75Z`}
           className="fill-device stroke-device stroke-[0.5]"
-          mask={hasMedia ? "url(#screenPunch)" : undefined}
+          mask={punch ? "url(#screenPunch)" : undefined}
         />
 
         <path

@@ -171,7 +171,7 @@ function Cell({ col, value, labels }: { col: MigrationColumn; value: unknown; la
 
 const LABELISH = /^(name|title|body|email|slug|username|label|subject)$/;
 
-function pickColumns(t: MigrationTable): MigrationColumn[] {
+function pickColumns(t: MigrationTable, max = MAX_COLS): MigrationColumn[] {
   const pk = t.columns.filter((c) => c.pk);
   const label = t.columns.filter((c) => !c.pk && LABELISH.test(c.name)).slice(0, 2);
   const touched = t.columns.filter((c) => c.touched);
@@ -180,18 +180,19 @@ function pickColumns(t: MigrationTable): MigrationColumn[] {
   const out: MigrationColumn[] = [];
   for (const c of [...pk.slice(0, 1), ...label.slice(0, 1), ...touched, ...label.slice(1), ...rest]) if (!out.includes(c)) out.push(c);
   // Keep the table's own column order among the ones shown.
-  const picked = out.slice(0, MAX_COLS);
+  const picked = out.slice(0, max);
   return t.columns.filter((c) => picked.includes(c));
 }
 
-function Grid({ table, scan }: { table: MigrationTable; scan: (Scan & { p: number }) | null }) {
-  const cols = pickColumns(table);
+function Grid({ table, scan, compact = false }: { table: MigrationTable; scan: (Scan & { p: number }) | null; compact?: boolean }) {
+  // Compact (phone-width, e.g. the landing page mockups): three columns and no minimum width.
+  const cols = pickColumns(table, compact ? 3 : MAX_COLS);
   const tmpl = `36px ${cols.map((c) => (c.pk ? "minmax(84px,0.7fr)" : c.touched ? "minmax(148px,1fr)" : "minmax(96px,1.3fr)")).join(" ")}`;
   const slots = Array.from({ length: ROWS }, (_, i) => i);
   return (
     // Narrow screens scroll the grid sideways instead of squeezing the columns.
     <div className="relative overflow-x-auto overflow-y-hidden">
-      <div className="min-w-[460px]">
+      <div className={compact ? "" : "min-w-[460px]"}>
       <div className="grid border-b border-border text-[14px]" style={{ gridTemplateColumns: tmpl }}>
         <span />
         {cols.map((c) => (
@@ -245,7 +246,7 @@ function useTicker(on: boolean): number {
   return now;
 }
 
-export function MigrationCard({ view: latest, live }: { view: MigrationView; live: boolean }) {
+export function MigrationCard({ view: latest, live, compact = false }: { view: MigrationView; live: boolean; compact?: boolean }) {
   const { shown: v, scan } = usePlayback(latest, live);
   const done = v.status === "applied" || v.status === "failed";
   const now = useTicker(!done);
@@ -330,7 +331,7 @@ export function MigrationCard({ view: latest, live }: { view: MigrationView; liv
         </div>
       )}
 
-      {table ? <Grid table={table} scan={scan} /> : v.status === "checking" ? <div className="px-4 py-6 text-[14px] text-muted-foreground">Dry-running the whole migration first…</div> : null}
+      {table ? <Grid table={table} scan={scan} compact={compact} /> : v.status === "checking" ? <div className="px-4 py-6 text-[14px] text-muted-foreground">Dry-running the whole migration first…</div> : null}
 
       <footer className="flex min-h-[52px] items-center gap-3 border-t border-border px-4 py-3 text-[14px]">
         {!done && step ? (
