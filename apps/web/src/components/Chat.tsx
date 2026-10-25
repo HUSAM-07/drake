@@ -14,7 +14,8 @@ import {
   FolderOpen,
   Globe,
   ImagePlus,
-  PanelRight,
+  MoreHorizontal,
+  Share,
   Search,
   Send,
   Sparkles,
@@ -28,7 +29,10 @@ import {
 } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { AddMenu, GoalChip, MicButton, ModelMenu, PermissionMenu, type ComposerControls } from "./chat/ComposerTools";
+import { MessageActions } from "./chat/MessageActions";
 import { isWidgetData, type Approval, type Attachment, type BotSummary, type MigrationView, type RunRecord, type SupabaseStatus, type ToolCall, type WidgetData } from "@shipwith/core";
 import type { Entry } from "../lib/api";
 import { api } from "../lib/api";
@@ -39,7 +43,7 @@ import { MigrationCard, SupabaseMark, SupabaseStatusLine } from "./MigrationCard
 import { liquidSpring, materialize } from "../lib/motion";
 import { Markdown } from "./Markdown";
 import { RunReceipt, WidgetActions, WidgetView } from "./widgets";
-import { Avatar, clock, LiquidButton, statusColor, statusLabel, Thinking } from "./ui";
+import { Avatar, clock, statusColor, statusLabel, Thinking } from "./ui";
 
 // ---------------------------------------------------------------- helpers
 
@@ -165,7 +169,7 @@ export function ApprovalCard({ approval, compact }: { approval: Approval; compac
             <Bell size={17} strokeWidth={2.4} />
           </span>
         ) : (
-          <Avatar emoji={bot.emoji} color={bot.color} size={36} />
+          <Avatar bot={bot} size={36} />
         )}
         <div className="min-w-0 flex-1">
           <div className="text-[16px] leading-tight font-semibold tracking-[-0.02em]">{compact ? `Allow ${bot?.name ?? "this bot"} to ${meta.verb}?` : `${bot?.name ?? "A bot"} wants to ${meta.verb}`}</div>
@@ -196,54 +200,82 @@ export function ApprovalCard({ approval, compact }: { approval: Approval; compac
   );
 }
 
-function BotHeader({ bot, onTogglePanel, panelOpen }: { bot: BotSummary; onTogglePanel: () => void; panelOpen: boolean }) {
+function BotHeader({ bot, onTogglePanel, panelOpen, onStartGroup, rows }: { bot: BotSummary; onTogglePanel: () => void; panelOpen: boolean; onStartGroup: () => void; rows: Row[] }) {
   const run = useStore((s) => s.runs[bot.id]);
   const active = run && ["queued", "running", "waiting_approval"].includes(run.status);
+  const navigate = useNavigate();
   useEffect(() => {
     if (!run) actions.loadLatestRun(bot.id).catch(() => {});
   }, [bot.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const copyConversation = () => {
+    const md = transcriptMarkdown(bot, rows);
+    if (!md.trim()) return toast("Nothing to copy yet");
+    navigator.clipboard.writeText(md).then(() => toast("Conversation copied"));
+  };
+  const iconBtn = "pointer-events-auto flex h-9 w-9 items-center justify-center rounded-full text-foreground-2 transition-colors hover:bg-accent hover:text-foreground data-[state=open]:bg-accent";
   return (
-    <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start gap-1.5 p-3 pl-16 sm:gap-2 md:pl-4">
-      <div className="glass lens pointer-events-auto flex min-w-0 items-center gap-2.5 rounded-full py-1.5 pr-4 pl-1.5">
-        <Avatar emoji={bot.emoji} color={bot.color} size={32} />
-        <div className="relative min-w-0">
-          <h1 className="truncate text-[15px] leading-tight font-semibold tracking-[-0.02em]">{bot.name}</h1>
-          <div className="flex items-center gap-1.5 text-[12px] leading-tight text-muted-foreground">
-            <span className={`h-1.5 w-1.5 rounded-full ${bot.status === "working" ? "orb-pulse" : ""}`} style={{ background: statusColor(bot.status), color: statusColor(bot.status) }} />
-            {statusLabel(bot.status)}
-            {run?.usage?.cost ? <span className="hidden sm:inline">· ${run.usage.cost.toFixed(4)}</span> : null}
-          </div>
-        </div>
-      </div>
+    <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center gap-1 p-3 pl-16 md:pl-4">
+      <button
+        type="button"
+        onClick={onTogglePanel}
+        aria-pressed={panelOpen}
+        title={panelOpen ? "Close the editor" : `Edit ${bot.name}`}
+        className="pointer-events-auto flex min-w-0 items-center gap-2 rounded-full bg-background/80 py-1 pr-3.5 pl-1 ring-1 ring-border backdrop-blur transition-colors hover:bg-accent aria-pressed:ring-strong"
+      >
+        <Avatar bot={bot} size={24} />
+        <span className="truncate text-[14px] font-medium tracking-[-0.015em]">{bot.name}</span>
+        {bot.status !== "idle" && <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${bot.status === "working" ? "orb-pulse" : ""}`} style={{ background: statusColor(bot.status), color: statusColor(bot.status) }} title={statusLabel(bot.status)} />}
+      </button>
       <div className="flex-1" />
-      <div className="pointer-events-auto">
-        <LiquidButton to={`/app/bot/${bot.id}/context`} className="btn-glass h-11 w-11 px-0 text-[14px] sm:w-auto sm:px-4" title="See what fills this bot's context window" aria-label="Context">
-          <Layers size={14} /> <span className="hidden sm:inline">Context</span>
-        </LiquidButton>
-      </div>
-      {run && (
-        <div className="pointer-events-auto">
-          <LiquidButton to={`/app/bot/${bot.id}/run/${run.id}`} className="btn-glass h-11 w-11 px-0 text-[14px] sm:w-auto sm:px-4" title={active ? "Watch this run's trace live" : "See where the last run's time and money went"} aria-label="Trace">
-            <Activity size={14} /> <span className="hidden sm:inline">Trace</span>
-          </LiquidButton>
-        </div>
-      )}
       <AnimatePresence>
         {active && (
-          <motion.div key="stop" {...materialize} className="pointer-events-auto">
-            <LiquidButton className="btn-glass h-11 w-11 px-0 text-[14px] sm:w-auto sm:px-4" onClick={() => api.cancelRun(bot.id, run.id)} title="Stop the current run" aria-label="Stop">
-              <Square size={12} fill="currentColor" /> <span className="hidden sm:inline">Stop</span>
-            </LiquidButton>
-          </motion.div>
+          <motion.button key="stop" {...materialize} type="button" onClick={() => api.cancelRun(bot.id, run.id)} className="pointer-events-auto mr-1 inline-flex h-9 items-center gap-1.5 rounded-full bg-muted px-3 text-[13px] font-medium text-foreground transition-colors hover:bg-secondary" title="Stop the current run">
+            <Square size={11} weight="fill" /> Stop
+          </motion.button>
         )}
       </AnimatePresence>
-      <span className="pointer-events-auto">
-        <LiquidButton className={`btn-icon h-11 w-11 ${panelOpen ? "btn-primary" : "btn-glass"}`} onClick={onTogglePanel} aria-label="Bot details" title="Bot details">
-          <PanelRight size={18} />
-        </LiquidButton>
-      </span>
+      <button type="button" className={iconBtn} onClick={copyConversation} aria-label="Copy conversation" title="Copy conversation">
+        <Share size={17} />
+      </button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button type="button" className={iconBtn} aria-label="Conversation options">
+            <MoreHorizontal size={18} />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" sideOffset={6} className="w-[240px] rounded-2xl p-1.5">
+          <DropdownMenuLabel className="text-[12px] font-normal text-muted-foreground">In this conversation</DropdownMenuLabel>
+          <DropdownMenuItem onSelect={onTogglePanel} className="gap-2.5 rounded-lg py-2 text-[14px]">
+            <Avatar bot={bot} size={18} /> Edit {bot.name}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={onStartGroup} className="gap-2.5 rounded-lg py-2 text-[14px]">
+            <Users size={16} /> Start a group chat
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => navigate(`/app/bot/${bot.id}/context`)} className="gap-2.5 rounded-lg py-2 text-[14px]">
+            <Layers size={16} /> Context window
+          </DropdownMenuItem>
+          {run && (
+            <DropdownMenuItem onSelect={() => navigate(`/app/bot/${bot.id}/run/${run.id}`)} className="gap-2.5 rounded-lg py-2 text-[14px]">
+              <Activity size={16} /> {active ? "Watch the run live" : "Last run's trace"}
+              {run.usage?.cost ? <span className="ml-auto font-mono text-[11px] text-muted-foreground">${run.usage.cost.toFixed(3)}</span> : null}
+            </DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </header>
   );
+}
+
+/** The visible conversation as Markdown, for "Copy conversation". */
+function transcriptMarkdown(bot: BotSummary, rows: Row[]): string {
+  const out: string[] = [];
+  for (const r of rows) {
+    if (r.kind === "user" && r.entry.text) out.push(`**You:** ${r.entry.text}`);
+    else if (r.kind === "assistant") out.push(`**${bot.name}:** ${r.entry.text}`);
+    else if (r.kind === "send") out.push(`**${bot.name}:** ${r.text}`);
+  }
+  return out.join("\n\n");
 }
 
 // ---------------------------------------------------------------- feed
@@ -297,6 +329,22 @@ function buildRows(entries: Entry[], bot: BotSummary, approvals: Approval[]): Ro
     }
   }
   return rows;
+}
+
+function rowTime(r: Row): number | null {
+  if ("entry" in r) return r.entry.createdAt;
+  if (r.kind === "tools") return r.calls[0]?.result?.createdAt ?? null;
+  return null;
+}
+
+function dayLabel(at: number): string {
+  const d = new Date(at);
+  const today = new Date();
+  const y = new Date(today);
+  y.setDate(today.getDate() - 1);
+  if (d.toDateString() === today.toDateString()) return "Today";
+  if (d.toDateString() === y.toDateString()) return "Yesterday";
+  return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", ...(d.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}) });
 }
 
 const rowKey = (r: Row) => (r.kind === "tools" || r.kind === "supabase" || r.kind === "widget" ? r.key : r.kind === "migration" || r.kind === "email" ? r.call.id : r.kind === "send" ? `${r.entry.id}-send` : r.entry.id);
@@ -425,33 +473,32 @@ function RowView({ row }: { row: Row }) {
       );
     }
     case "assistant":
-    case "send":
+    case "send": {
+      const text = row.kind === "send" ? row.text : row.entry.text;
       return (
-        <div className="flex gap-3">
-          <Avatar emoji={row.bot.emoji} color={row.bot.color} size={30} />
-          <div className="min-w-0 flex-1 pt-0.5">
-            <div className="mb-1 flex items-center gap-2 text-[13px]">
-              <span className="font-semibold tracking-[-0.015em]">{row.bot.name}</span>
-              {row.kind === "send" && (
-                <span className="inline-flex h-5 items-center gap-1 rounded-full px-2 font-mono text-[10px] font-medium tracking-[0.04em] text-foreground-2 uppercase inset-ring inset-ring-strong">
-                  <Send size={9} strokeWidth={2.6} /> Sent to you
-                </span>
-              )}
-              <span className="text-[12px] text-tertiary">{clock(row.entry.createdAt)}</span>
-            </div>
-            {row.kind === "send" ? (
-              <div className="bubble-them inline-block max-w-full px-4 py-2.5">
-                <Markdown text={row.text} />
-              </div>
-            ) : (
-              <RevealMarkdown text={row.entry.text} reveal={freshIds.has(row.entry.id)} className={!row.entry.visible ? "opacity-60" : ""} />
-            )}
+        <div className="group flex flex-col items-start">
+          {row.kind === "send" && (
+            <span className="mb-1 inline-flex h-5 items-center gap-1 rounded-full px-2 font-mono text-[10px] font-medium tracking-[0.04em] text-foreground-2 uppercase inset-ring inset-ring-strong">
+              <Send size={9} strokeWidth={2.6} /> Sent to you
+            </span>
+          )}
+          <div className={`bubble-them max-w-[min(88%,640px)] px-4 py-2.5 ${!row.entry.visible && row.kind === "assistant" ? "opacity-60" : ""}`}>
+            {row.kind === "send" ? <Markdown text={row.text} /> : <RevealMarkdown text={row.entry.text} reveal={freshIds.has(row.entry.id)} />}
+          </div>
+          <div className="mt-1 flex min-h-7 flex-wrap items-center gap-x-2 pl-1">
+            <span className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
+              <Avatar bot={row.bot} size={16} />
+              <span className="font-medium text-foreground-2">{row.bot.name}</span>
+              <span className="text-tertiary">{clock(row.entry.createdAt)}</span>
+            </span>
+            <MessageActions bot={row.bot} entryId={row.entry.id} text={text} feedback={row.entry.feedback} className="transition-opacity sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100 pointer-coarse:opacity-100" />
           </div>
         </div>
       );
+    }
     case "tools":
       return (
-        <div className="space-y-1.5 pl-[42px]">
+        <div className="space-y-1.5">
           {row.calls.map((c) => (
             <div key={c.call.id}>
               <ToolChip call={c.call} result={c.result} />
@@ -466,25 +513,25 @@ function RowView({ row }: { row: Row }) {
       );
     case "supabase":
       return (
-        <div className="pl-[42px]">
+        <div>
           <SupabaseRow call={row.call} result={row.result} botId={row.botId} />
         </div>
       );
     case "email":
       return (
-        <div className="pl-[42px]">
+        <div>
           <EmailCard call={row.call} result={row.result} approval={row.approval} agent={row.bot.name} />
         </div>
       );
     case "migration":
       return (
-        <div className="pl-[42px]">
+        <div>
           <MigrationRow call={row.call} result={row.result} approval={row.approval} />
         </div>
       );
     case "widget":
       return (
-        <div className="min-w-0 space-y-2 pl-[42px] max-sm:pl-0">
+        <div className="min-w-0 space-y-2">
           {row.label && row.data.reason !== "asked" && (
             <div className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
               {row.data.reason === "compaction" ? <Archive size={12} /> : <Layers size={12} />} {row.label}
@@ -505,7 +552,7 @@ const SUGGESTIONS = [
   { icon: <Brain size={15} />, text: "Remember that I prefer concise answers" },
 ];
 
-export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; panelOpen: boolean; onTogglePanel: () => void }) {
+export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot: BotSummary; panelOpen: boolean; onTogglePanel: () => void; onStartGroup: () => void }) {
   const entries = useStore((s) => s.messages[bot.id]);
   const approvals = useStore((s) => s.approvals);
   const activity = useStore((s) => s.activity[bot.id]);
@@ -546,6 +593,19 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
         at.set(i, runId);
       }
     }
+    return at;
+  }, [rows]);
+  /** A day chip ("Today", "Yesterday", "Mon 12 Oct") above the first row of each day. */
+  const dividerAt = useMemo(() => {
+    const at = new Map<number, string>();
+    let last = "";
+    rows.forEach((r, i) => {
+      const t = rowTime(r);
+      if (t == null) return;
+      const key = new Date(t).toDateString();
+      if (key !== last) at.set(i, dayLabel(t));
+      last = key;
+    });
     return at;
   }, [rows]);
   const widgetActions = useMemo(() => ({ botId: bot.id, ask: (text: string) => actions.send(bot.id, text) }), [bot.id]);
@@ -599,14 +659,16 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
 
   return (
     <div className="relative flex h-full min-w-0 flex-1 flex-col">
-      <BotHeader bot={bot} onTogglePanel={onTogglePanel} panelOpen={panelOpen} />
+      <BotHeader bot={bot} onTogglePanel={onTogglePanel} panelOpen={panelOpen} onStartGroup={onStartGroup} rows={rows} />
       <div ref={scroller} onScroll={onScroll} className="scroll-edge flex-1 overflow-y-auto">
         <div ref={content} className="mx-auto w-full max-w-[760px] space-y-5 px-4 pt-24 pb-40 sm:px-6">
           {entries && rows.length === 0 && (
             <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="flex flex-col items-center pt-[6vh] text-center">
-              <Avatar emoji={bot.emoji} color={bot.color} size={88} />
-              <h2 className="mt-6 text-[34px] leading-[41px] font-bold tracking-[-0.03em]">{bot.name}</h2>
-              <p className="mt-2 max-w-md text-[17px] leading-[22px] text-muted-foreground">{bot.role.split("\n")[0] || "Your always-on teammate. Give it a job and it keeps working after you close the tab."}</p>
+              <motion.span initial={{ scale: 0.6, rotate: -8 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 260, damping: 16 }}>
+                <Avatar bot={bot} size={76} />
+              </motion.span>
+              <h2 className="mt-5 text-[22px] leading-tight font-medium tracking-[-0.02em]">Say hello to {bot.name}</h2>
+              <p className="mt-2 max-w-md text-[15px] leading-snug text-muted-foreground">{bot.label || bot.role.split("\n")[0] || "Your always-on teammate. Give it a job and it keeps working after you close the tab."}</p>
               <div className="mt-9 grid w-full max-w-xl gap-2.5 sm:grid-cols-2">
                 {SUGGESTIONS.map((s) => (
                   <motion.button
@@ -615,7 +677,7 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
                     whileTap={{ scale: 0.97 }}
                     transition={spring}
                     onClick={() => actions.send(bot.id, s.text)}
-                    className="glass flex items-start gap-3 rounded-2xl p-3.5 text-left text-[15px] leading-snug tracking-[-0.015em]"
+                    className="flex items-start gap-3 rounded-2xl bg-card p-3.5 text-left text-[15px] leading-snug tracking-[-0.015em] transition-colors hover:bg-muted"
                   >
                     <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
                       {s.icon}
@@ -636,11 +698,17 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
               {rows.map((r, i) => {
                 const runId = receiptAt.get(i);
                 const run = runId ? runs[runId] : undefined;
+                const day = dividerAt.get(i);
                 return (
                   <motion.div key={rowKey(r)} layout="position" initial={{ opacity: 0, y: 10, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={spring}>
+                    {day && (
+                      <div className="mb-5 flex justify-center">
+                        <span className="rounded-full bg-muted px-3 py-1 text-[12px] font-medium text-muted-foreground">{day}</span>
+                      </div>
+                    )}
                     <RowView row={r} />
                     {run && (
-                      <div className="mt-1.5 pl-[42px] max-sm:pl-0">
+                      <div className="mt-1.5">
                         <RunReceipt key={run.id} botId={bot.id} run={run} />
                       </div>
                     )}
@@ -654,8 +722,8 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
           ))}
           <AnimatePresence>
             {working && (
-              <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={spring} className="flex items-center gap-3">
-                <Avatar emoji={bot.emoji} color={bot.color} size={30} />
+              <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={spring} className="flex items-center gap-2.5">
+                <Avatar bot={bot} size={22} />
                 <Thinking label={stepLabel} />
               </motion.div>
             )}
@@ -676,10 +744,24 @@ export function ChatView({ bot, panelOpen, onTogglePanel }: { bot: BotSummary; p
           )
         }
         onSend={(t, attachments) => actions.send(bot.id, t, attachments)}
+        toolbar={(c) => ({
+          left: (
+            <>
+              <AddMenu bot={bot} c={c} allowFiles />
+              <PermissionMenu bot={bot} />
+            </>
+          ),
+          right: (
+            <>
+              <ModelMenu bot={bot} />
+              <MicButton c={c} language={bot.language} />
+            </>
+          ),
+        })}
         hint={working ? "Working — new messages join the current run" : undefined}
         notice={
           needsKey && (
-            <Link to="/app/connect" className="glass flex items-center justify-between gap-3 rounded-2xl px-4 py-2.5 text-[13px] hover:text-foreground">
+            <Link to="/app/connect" className="flex items-center justify-between gap-3 rounded-2xl bg-card px-4 py-2.5 text-[13px] ring-1 ring-border hover:text-foreground">
               <span className="text-foreground-2">Connect your OpenRouter key so {bot.name} can reply.</span>
               <span className="shrink-0 font-medium">Connect →</span>
             </Link>
@@ -743,6 +825,7 @@ export function Composer({
   mentions = [],
   commands = [],
   chip,
+  toolbar,
 }: {
   placeholder: string;
   onSend: (text: string, attachments: Attachment[]) => void;
@@ -756,6 +839,8 @@ export function Composer({
   commands?: Command[];
   /** A small pill inside the composer, e.g. the agent's project. */
   chip?: ReactNode;
+  /** Controls under the input (Add, Permission, Model, mic), given a handle on the composer. */
+  toolbar?: (c: ComposerControls) => { left?: ReactNode; right?: ReactNode };
 }) {
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
@@ -826,17 +911,43 @@ export function Composer({
     });
   const uploading = pending.some((p) => !p.attachment);
   const attachments = pending.flatMap((p) => (p.attachment ? [p.attachment] : []));
+  const [goal, setGoal] = useState<string | null>(null);
   const submit = () => {
     const t = text.trim();
     const exact = commands.find((c) => t === `/${c.name}`);
     if (exact && attachments.length === 0) return runCommand(exact);
     if ((!t && attachments.length === 0) || uploading) return;
-    onSend(t, attachments);
+    // A goal rides on the next message, then clears.
+    onSend(goal ? `Goal: ${goal}\n\n${t}` : t, attachments);
+    setGoal(null);
     setText("");
     for (const p of pending) URL.revokeObjectURL(p.preview);
     setPending([]);
   };
   const ready = (!!text.trim() || attachments.length > 0) && !uploading;
+  const controls: ComposerControls = {
+    text,
+    setText: (t) => {
+      setText(t);
+      setCaret(t.length);
+    },
+    attach: () => fileInput.current?.click(),
+    insert: (piece) => {
+      const at = ref.current?.selectionStart ?? text.length;
+      const before = text.slice(0, at);
+      const lead = before && !/\s$/.test(before) ? " " : "";
+      const next = before + lead + piece + text.slice(at);
+      setText(next);
+      requestAnimationFrame(() => {
+        const pos = (before + lead + piece).length;
+        ref.current?.focus();
+        ref.current?.setSelectionRange(pos, pos);
+        setCaret(pos);
+      });
+    },
+    setGoal,
+  };
+  const tools = toolbar?.(controls);
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-3 pb-3 sm:px-6 sm:pb-5">
       <div className="pointer-events-auto mx-auto w-full max-w-[760px]">
@@ -881,7 +992,7 @@ export function Composer({
           )}
         </AnimatePresence>
         <div
-          className={`glass lens rounded-3xl p-1.5 ${allowImages ? "pl-1.5" : "pl-5"}`}
+          className="rounded-[26px] bg-background p-2 shadow-flyout ring-1 ring-border"
           onDragOver={allowImages ? (e) => e.preventDefault() : undefined}
           onDrop={
             allowImages
@@ -905,86 +1016,94 @@ export function Composer({
               ))}
             </div>
           )}
-          {chip && <div className="flex px-2 pt-1">{chip}</div>}
-          <div className="flex items-end gap-2">
-          {allowImages && (
-            <>
-              <button type="button" className="btn btn-ghost btn-icon h-10 w-10 shrink-0 text-foreground-2" onClick={() => fileInput.current?.click()} aria-label="Attach images">
-                <ImagePlus size={19} strokeWidth={2.2} />
-              </button>
-              <input
-                ref={fileInput}
-                type="file"
-                accept={ACCEPTED_IMAGES.join(",")}
-                multiple
-                hidden
-                onChange={(e) => {
-                  addFiles(e.target.files ?? []);
-                  e.target.value = "";
-                }}
-              />
-            </>
-          )}
-          <div className="relative min-w-0 flex-1">
-          {mentions.length > 0 && (
-            // Mirror under the transparent textarea: colours mentions and shows the ghost completion.
-            <div ref={mirror} aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden py-2.5 text-[16px] leading-[1.38] tracking-[-0.018em] break-words whitespace-pre-wrap">
-              {renderMentions(text, mentions)}
-              {ghost && <span className="text-brand opacity-45">{ghost}</span>}
+          {(chip || goal) && (
+            <div className="flex flex-wrap items-center gap-1.5 px-2 pt-1">
+              {chip}
+              {goal && <GoalChip goal={goal} onClear={() => setGoal(null)} />}
             </div>
           )}
-          <textarea
-            onScroll={(e) => mirror.current && (mirror.current.scrollTop = e.currentTarget.scrollTop)}
-            onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
-            onPaste={
-              allowImages
-                ? (e) => {
-                    const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
-                    if (files.length) {
-                      e.preventDefault();
-                      addFiles(files);
+          {allowImages && (
+            <input
+              ref={fileInput}
+              type="file"
+              accept={ACCEPTED_IMAGES.join(",")}
+              multiple
+              hidden
+              onChange={(e) => {
+                addFiles(e.target.files ?? []);
+                e.target.value = "";
+              }}
+            />
+          )}
+          <div className="relative min-w-0 px-2">
+            {mentions.length > 0 && (
+              // Mirror under the transparent textarea: colours mentions and shows the ghost completion.
+              <div ref={mirror} aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden px-2 py-2 text-[16px] leading-[1.38] tracking-[-0.018em] break-words whitespace-pre-wrap">
+                {renderMentions(text, mentions)}
+                {ghost && <span className="text-brand opacity-45">{ghost}</span>}
+              </div>
+            )}
+            <textarea
+              onScroll={(e) => mirror.current && (mirror.current.scrollTop = e.currentTarget.scrollTop)}
+              onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+              onPaste={
+                allowImages
+                  ? (e) => {
+                      const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
+                      if (files.length) {
+                        e.preventDefault();
+                        addFiles(files);
+                      }
                     }
-                  }
-                : undefined
-            }
-            ref={ref}
-            rows={1}
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value);
-              setCaret(e.target.selectionStart ?? e.target.value.length);
-            }}
-            onKeyDown={(e) => {
-              if (choice && (e.key === "Tab" || e.key === "Enter") && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                accept(choice);
-                return;
+                  : undefined
               }
-              if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-                e.preventDefault();
-                setPick((p) => (p + (e.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length);
-                return;
-              }
-              if (open && e.key === "Escape") {
-                e.preventDefault();
-                setDismissed(text);
-                return;
-              }
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                submit();
-              }
-            }}
-            placeholder={placeholder}
-            aria-label={placeholder}
-            className={`relative block max-h-[220px] w-full resize-none bg-transparent py-2.5 text-[16px] leading-[1.38] tracking-[-0.018em] outline-none placeholder:truncate placeholder:text-tertiary focus-visible:outline-none ${mentions.length ? "text-transparent caret-foreground" : ""}`}
-          />
+              ref={ref}
+              rows={1}
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                setCaret(e.target.selectionStart ?? e.target.value.length);
+              }}
+              onKeyDown={(e) => {
+                if (choice && (e.key === "Tab" || e.key === "Enter") && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  accept(choice);
+                  return;
+                }
+                if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                  e.preventDefault();
+                  setPick((p) => (p + (e.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length);
+                  return;
+                }
+                if (open && e.key === "Escape") {
+                  e.preventDefault();
+                  setDismissed(text);
+                  return;
+                }
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  submit();
+                }
+              }}
+              placeholder={placeholder}
+              aria-label={placeholder}
+              className={`relative block max-h-[220px] w-full resize-none bg-transparent py-2 text-[16px] leading-[1.38] tracking-[-0.018em] outline-none placeholder:truncate placeholder:text-tertiary focus-visible:outline-none ${mentions.length ? "text-transparent caret-foreground" : ""}`}
+            />
           </div>
-          <motion.span animate={{ scale: ready ? 1 : 0.86, opacity: ready ? 1 : 0.4 }} transition={liquidSpring} className="relative shrink-0">
-            <LiquidButton elastic={0.35} className="btn-primary btn-icon h-10 w-10" disabled={!ready} onClick={submit} aria-label="Send">
-              <ArrowUp size={20} strokeWidth={2.6} />
-            </LiquidButton>
-          </motion.span>
+          <div className="flex items-center gap-1 pt-0.5">
+            {tools?.left ??
+              (allowImages && (
+                <button type="button" className="flex h-9 w-9 items-center justify-center rounded-full text-foreground-2 transition-colors hover:bg-accent hover:text-foreground" onClick={() => fileInput.current?.click()} aria-label="Attach images">
+                  <ImagePlus size={18} />
+                </button>
+              ))}
+            <div className="flex-1" />
+            {tools?.right}
+            <motion.span animate={{ scale: ready ? 1 : 0.9, opacity: ready ? 1 : 0.35 }} transition={liquidSpring} className="relative ml-0.5 shrink-0">
+              <button type="button" className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary-hover disabled:pointer-events-none" disabled={!ready} onClick={submit} aria-label="Send">
+                <ArrowUp size={18} weight="bold" />
+              </button>
+            </motion.span>
           </div>
         </div>
       </div>

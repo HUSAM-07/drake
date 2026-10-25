@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Iphone } from "@/components/ui/iphone";
 import { ThinkingLoader } from "@/components/ui/thinking-loader";
 import { Avatar, Logo, Segmented } from "../components/ui";
+import { AVATAR_COLORS, AVATAR_SHAPES, CharacterAvatar, FACE_NAMES, SHAPES } from "@/components/avatar/CharacterAvatar";
 import { toast } from "../lib/store";
 import { useTheme } from "../lib/theme";
 import type { MigrationView, Task } from "@shipwith/core";
@@ -285,6 +286,27 @@ export function BrandPage() {
                   <Logo size={48} />
                 </div>
               </Iphone>
+            </div>
+          </div>
+        </Block>
+
+        <Block id="avatars" title="Agent avatars" sub="Every agent is a character: one of nine shapes, sixteen faces and nine palette colours (or a custom one), chosen in the agent editor. The character palette (--avatar-*) is for avatars only, never for UI chrome. Shapes are flat with one darker copy behind for depth.">
+          <div className="space-y-6 rounded-xl bg-card p-6">
+            <div className="flex flex-wrap items-end gap-5">
+              {AVATAR_SHAPES.map((shape, i) => (
+                <div key={shape} className="flex flex-col items-center gap-2">
+                  <CharacterAvatar shape={shape} face={i} color={AVATAR_COLORS[i]} size={64} />
+                  <span className="font-mono text-[12px] text-muted-foreground">{SHAPES[shape].label}</span>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-3">
+              {FACE_NAMES.map((name, face) => (
+                <div key={name} className="flex w-[72px] flex-col items-center gap-1.5" title={name}>
+                  <CharacterAvatar shape="pocket" face={face} color="violet" size={44} />
+                  <span className="truncate text-center text-[11px] text-muted-foreground">{name}</span>
+                </div>
+              ))}
             </div>
           </div>
         </Block>

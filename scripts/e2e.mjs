@@ -382,6 +382,132 @@ async function codingChecks(email) {
   if (failures) console.log(runnerLog.split("\n").slice(-30).join("\n"));
 }
 
+// ---------------------------------------------------------------- notification center + agent profile
+
+const notes = async () => (await api("GET", "/api/notifications?limit=100")).json;
+
+/** The newest run that started at or after `since` and has finished. */
+async function runAfter(botId, since, label) {
+  return until(async () => {
+    const r = await lastRun(botId);
+    return r && r.startedAt >= since && ["completed", "skipped", "failed", "cancelled"].includes(r.status) ? r : null;
+  }, label);
+}
+
+async function notificationChecks({ primary, builder, pending, routine, hookPath, ws }) {
+  console.log("notifications");
+  let feed = await notes();
+  const approvals = feed.items.filter((n) => n.kind === "approval");
+  const first = approvals.find((n) => n.data.approvalId === pending[0].id);
+  ok(first && first.category === "needs_you" && first.botId === primary.id && /needs your approval/.test(first.title) && /shell: npm publish/.test(first.body), "an approval request is a needs-you notification");
+  ok(approvals.length >= 2 && approvals.every((n) => n.readAt), "deciding an approval marks its notification read");
+  ok(events.some((e) => e.type === "notification.created" && e.notification.id === first?.id), "notifications are pushed over the realtime socket");
+  const ran = feed.items.find((n) => n.kind === "routine.done" && n.botId === primary.id);
+  ok(ran?.category === "scheduled" && ran.title === `${routine.name} ran` && /Standup in 5 minutes/.test(ran.body) && ran.data.routineId === routine.id, "a finished routine is a scheduled notification with what it said");
+  ok(feed.items.some((n) => n.kind === "message" && n.category === "scheduled" && /Standup/.test(n.body)), "a routine's send_to_user lands in the scheduled tab");
+  ok(feed.items.some((n) => n.kind === "message" && n.category === "needs_you" && /deploy failed/.test(n.body)), "an urgent background message needs you");
+  ok(!feed.items.some((n) => n.kind === "message" && /Echo:/.test(n.body)), "replies in a chat you're having don't notify");
+  const taskDone = feed.items.find((n) => n.kind === "task.done" && /Triage GitHub issues/.test(n.title));
+  ok(taskDone?.botId === builder.id && taskDone.category === "updates" && taskDone.link?.startsWith("/app/project/"), "a finished board task notifies with a link to the board");
+  ok(!feed.items.some((n) => n.kind.startsWith("task.") && /Long SLOW audit/.test(n.title)), "a cancelled task doesn't notify");
+  ok(feed.items.some((n) => n.kind === "coding.review" && /Spec ready for review/.test(n.title)) && feed.items.some((n) => n.kind === "coding.review" && /Pull request ready/.test(n.title)), "spec and PR reviews need you");
+  ok(feed.items.some((n) => n.kind === "coding.failed" && n.category === "needs_you"), "a failed coding task needs you");
+  ok(feed.unread === feed.items.filter((n) => !n.readAt).length, "the unread count matches the feed");
+  const page = await api("GET", `/api/notifications?limit=2&before=${feed.items[1].createdAt}`);
+  ok(page.json.items.length <= 2 && page.json.items.every((n) => n.createdAt < feed.items[1].createdAt), "the feed pages backwards by time");
+
+  // Opening a chat counts as seeing its background work.
+  ws.send(JSON.stringify({ type: "read", botId: builder.id }));
+  await until(async () => (await notes()).items.find((n) => n.id === taskDone.id)?.readAt, "read event marks the bot's notices read");
+  ok(events.some((e) => e.type === "notifications.read" && e.ids.includes(taskDone.id)), "opening a bot's chat marks its notices read, live");
+
+  console.log("notify switch");
+  ok((await api("PATCH", `/api/bots/${primary.id}`, { notify: false })).json.notify === false, "notifications can be turned off per agent");
+  const since = Date.now();
+  await api("POST", `/api/bots/${primary.id}/routines/${routine.id}/run`);
+  ok((await runAfter(primary.id, since, "silent routine run")).primaryKind === "routine", "the routine ran again");
+  await sleep(500);
+  ok(!(await notes()).items.some((n) => n.botId === primary.id && n.createdAt >= since && (n.kind === "routine.done" || n.kind === "message")), "with notifications off, finished work stays quiet");
+  await say(primary.id, "deploy it");
+  const quietAsk = await until(async () => (await notes()).items.find((n) => n.kind === "approval" && n.createdAt >= since && !n.readAt), "approval despite notify off");
+  ok(quietAsk.botId === primary.id, "approvals still notify with notifications off");
+  ok((await api("POST", "/api/notifications/read", { ids: [quietAsk.id] })).json.ids[0] === quietAsk.id, "mark one notification read");
+  await api("POST", `/api/approvals/${primary.id}/${quietAsk.data.approvalId}`, { decision: "reject" });
+  await runAfter(primary.id, since, "rejected again");
+  await api("PATCH", `/api/bots/${primary.id}`, { notify: true });
+
+  console.log("background failures");
+  // A fresh agent (bots cache the key for 30s) woken by a webhook with no key: the run fails unattended.
+  await api("DELETE", "/api/keys/openrouter");
+  const pager = (await api("POST", "/api/bots", { name: "Pager" })).json;
+  const pagerHook = new URL((await api("GET", `/api/bots/${pager.id}`)).json.webhookUrl).pathname;
+  const failSince = Date.now();
+  await api("POST", pagerHook, "deploy failed again", { "x-shipwith-event-id": "evt-nokey" });
+  const failedRun = await runAfter(pager.id, failSince, "keyless webhook run");
+  const failNote = await until(async () => (await notes()).items.find((n) => n.kind === "run.failed" && n.data.runId === failedRun.id), "run.failed notification");
+  ok(failedRun.status === "failed" && failNote.category === "needs_you" && failNote.botId === pager.id && failNote.link === `/app/bot/${pager.id}/run/${failedRun.id}`, "a failed background run needs you and links to its trace");
+  await api("PUT", "/api/keys/openrouter", { key: "sk-or-v1-e2e-pasted-1234" });
+
+  console.log("permission modes");
+  const asks = async () => (await api("GET", "/api/approvals")).json.filter((a) => a.status === "pending");
+  await api("PATCH", `/api/bots/${primary.id}`, { permission: "bypass" });
+  let t0 = Date.now();
+  await say(primary.id, "deploy it");
+  const bypassRun = await runAfter(primary.id, t0, "bypass run");
+  const bypassMsgs = (await api("GET", `/api/bots/${primary.id}/messages?limit=10`)).json.filter((e) => e.runId === bypassRun.id);
+  ok(bypassRun.status === "completed" && !(await asks()).length && bypassMsgs.some((e) => e.kind === "tool_result" && e.toolName === "shell" && !/Not executed/.test(e.text)), "Bypass all runs a sensitive command without asking");
+  await api("PATCH", `/api/bots/${primary.id}`, { permission: "manual" });
+  await say(primary.id, "please write a file");
+  const manualAsk = await until(async () => (await asks()).find((a) => a.tool === "write_file"), "manual approval");
+  ok(/Manual mode/.test(manualAsk.reason), "Manual asks before a change Auto would allow");
+  t0 = Date.now() - 60_000;
+  await api("POST", `/api/approvals/${primary.id}/${manualAsk.id}`, { decision: "reject" });
+  await until(async () => (await lastRun(primary.id))?.status === "completed", "manual rejected");
+  t0 = Date.now();
+  await say(primary.id, "remember that I like brevity");
+  ok((await runAfter(primary.id, t0, "manual memory")).status === "completed" && !(await asks()).length, "Manual still runs tools that change nothing outside the agent");
+  await api("PATCH", `/api/bots/${primary.id}`, { permission: "plan" });
+  t0 = Date.now();
+  await say(primary.id, "hello in plan mode");
+  await runAfter(primary.id, t0, "plan run");
+  ok(/# Plan first/.test((await (await fetch(`${FAKE}/last-system`)).json()).system), "Plan mode tells the agent to propose a plan first");
+  ok((await api("PATCH", `/api/bots/${primary.id}`, { permission: "yolo" })).status === 400, "an unknown permission mode is refused");
+  await api("PATCH", `/api/bots/${primary.id}`, { permission: "auto" });
+
+  console.log("agent profile");
+  const fresh = (await api("POST", "/api/bots", { name: "Product planner" })).json;
+  ok(["star", "heart", "cloud", "diamond", "shield", "slender", "pocket", "petal", "flower"].includes(fresh.avatar?.shape) && fresh.avatar.face >= 0 && fresh.avatar.face < 16, "a new agent gets a character avatar");
+  ok(["blue", "teal", "violet", "pink", "red", "orange", "cyan", "lime", "green"].includes(fresh.color) && fresh.permission === "auto" && fresh.notify === true && fresh.language === "auto", "with a named colour and default settings");
+  const profile = { avatar: { shape: "heart", face: 7 }, color: "#3a7bd5", label: "Manager, marketing", language: "ar", voice: { name: "Alice", rate: 1.25 } };
+  await api("PATCH", `/api/bots/${fresh.id}`, profile);
+  const got = (await api("GET", `/api/bots/${fresh.id}`)).json;
+  ok(got.avatar.shape === "heart" && got.avatar.face === 7 && got.color === "#3a7bd5" && got.label === profile.label && got.language === "ar" && got.voice.name === "Alice" && got.voice.rate === 1.25, "the editor's profile round-trips");
+  ok((await api("PATCH", `/api/bots/${fresh.id}`, { color: "not a colour" })).status === 400 && (await api("PATCH", `/api/bots/${fresh.id}`, { language: "<script>" })).status === 400, "bad colours and languages are refused");
+  ok((await api("PATCH", `/api/bots/${fresh.id}`, { avatar: { shape: "blob", face: 99 } })).json.avatar.shape !== "blob", "an unknown shape falls back to a real one");
+  t0 = Date.now();
+  await say(fresh.id, "hello planner");
+  await runAfter(fresh.id, t0, "arabic run");
+  ok(/Reply in Arabic/.test((await (await fetch(`${FAKE}/last-system`)).json()).system), "the agent's language goes into its prompt");
+
+  const hired = await api("POST", "/api/bots", { name: "Launch Writer", role: "Write launch posts.", label: "Writing", color: "pink", avatar: { shape: "heart", face: 7 } });
+  ok(hired.status === 201 && hired.json.avatar.shape === "heart" && hired.json.avatar.face === 7 && hired.json.label === "Writing" && hired.json.color === "pink", "a Marketplace teammate is created with its character and label");
+  ok((await api("POST", "/api/bots", { name: "Bad", color: "chartreuse" })).status === 400, "an unknown colour name is refused on create");
+
+  console.log("feedback");
+  const reply = await lastAssistant(fresh.id);
+  ok((await api("POST", `/api/bots/${fresh.id}/feedback`, { entryId: reply.id, value: "up" })).status === 200, "rate a reply helpful");
+  ok((await lastAssistant(fresh.id)).feedback === "up", "the rating comes back with the message");
+  await api("POST", `/api/bots/${fresh.id}/feedback`, { entryId: reply.id, value: null });
+  ok((await lastAssistant(fresh.id)).feedback === null, "a rating can be cleared");
+  ok((await api("POST", `/api/bots/${fresh.id}/feedback`, { entryId: reply.id, value: "meh" })).status === 400 && (await api("POST", `/api/bots/${fresh.id}/feedback`, { entryId: "ent_nope", value: "up" })).status === 404, "bad ratings are refused");
+
+  const all = await api("POST", "/api/notifications/read", { all: true });
+  const after = await notes();
+  ok(all.status === 200 && after.unread === 0 && after.items.every((n) => n.readAt), "mark all read clears the feed");
+  ok(events.some((e) => e.type === "notifications.read" && e.all), "mark all read is pushed live");
+  ok((await api("POST", "/api/notifications/read", {})).status === 400, "marking read needs ids or all");
+}
+
 async function main() {
   const email = `e2e-${Date.now()}@shipwith.test`;
   console.log("auth");
@@ -832,6 +958,8 @@ async function main() {
   ok((await api("GET", `/api/bots/${legacy.id}`)).json.projectId === null && !(await api("GET", "/api/projects")).json.some((p) => p.id === side.id), "deleting a project keeps its agents");
 
   await codingChecks(email);
+
+  await notificationChecks({ primary, builder, pending, routine: routines[0], hookPath, ws });
 
   console.log("summary");
   const list = (await api("GET", "/api/bots")).json;

@@ -54,6 +54,109 @@ export interface BotConfig {
   quietHours?: { start: number; end: number; tz: string } | null;
   timezone: string;
   createdAt: number;
+  /** Character avatar (colour is `color`). Missing on old bots: derived from the id. */
+  avatar?: BotAvatar | null;
+  /** Short label under the name ("Manager, marketing"). */
+  label?: string;
+  /** "auto" or a BCP 47 tag: voice input and the reply language. */
+  language?: string;
+  /** Notify when background work finishes (failures and approvals always notify). */
+  notify?: boolean;
+  /** Read-aloud voice (a speechSynthesis voice name) and speed. */
+  voice?: BotVoice | null;
+  /** How much the agent may do without asking. */
+  permission?: PermissionMode;
+}
+
+export interface BotAvatar {
+  shape: AvatarShape;
+  /** Index into the 16 faces. */
+  face: number;
+}
+
+export const AVATAR_SHAPES = ["star", "heart", "cloud", "diamond", "shield", "slender", "pocket", "petal", "flower"] as const;
+export type AvatarShape = (typeof AVATAR_SHAPES)[number];
+export const AVATAR_FACES = 16;
+/** Named avatar colours (tokens --avatar-<name>); anything else in `color` is a custom hex. */
+export const AVATAR_COLORS = ["blue", "teal", "violet", "pink", "red", "orange", "cyan", "lime", "green"] as const;
+
+const LEGACY_COLORS: Record<string, (typeof AVATAR_COLORS)[number]> = {
+  "#f97316": "orange", "#22c55e": "green", "#3b82f6": "blue", "#a855f7": "violet",
+  "#ef4444": "red", "#eab308": "lime", "#14b8a6": "teal", "#ec4899": "pink",
+};
+
+/** A bot's colour as an avatar colour name, or a custom #hex. Old bots' palette hexes map to names. */
+export function avatarColor(color: string | null | undefined): string {
+  const c = (color ?? "").trim().toLowerCase();
+  if ((AVATAR_COLORS as readonly string[]).includes(c)) return c;
+  if (LEGACY_COLORS[c]) return LEGACY_COLORS[c];
+  return /^#[0-9a-f]{6}$/.test(c) ? c : "violet";
+}
+
+export interface BotVoice {
+  name: string | null;
+  rate: number;
+}
+
+/**
+ * auto: ask only for risky actions (the default). manual: ask before every action with side
+ * effects. plan: propose a plan and wait for a go-ahead first. bypass: never ask.
+ */
+export type PermissionMode = "auto" | "manual" | "plan" | "bypass";
+export const PERMISSION_MODES: PermissionMode[] = ["auto", "manual", "plan", "bypass"];
+
+/** Stable avatar for a bot that never chose one. */
+export function defaultAvatar(seed: string): BotAvatar {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
+  h >>>= 0;
+  return { shape: AVATAR_SHAPES[h % AVATAR_SHAPES.length], face: (h >>> 8) % AVATAR_FACES };
+}
+
+export function parseAvatar(raw: unknown, seed: string): BotAvatar {
+  const v = (typeof raw === "string" ? safeJson(raw) : raw) as Partial<BotAvatar> | null;
+  const d = defaultAvatar(seed);
+  return {
+    shape: v && AVATAR_SHAPES.includes(v.shape as AvatarShape) ? (v.shape as AvatarShape) : d.shape,
+    face: v && Number.isInteger(v.face) && v.face! >= 0 && v.face! < AVATAR_FACES ? v.face! : d.face,
+  };
+}
+
+function safeJson(s: string): unknown {
+  try {
+    return JSON.parse(s);
+  } catch {
+    return null;
+  }
+}
+
+export type NotificationKind =
+  | "approval"
+  | "message"
+  | "routine.done"
+  | "routine.failed"
+  | "run.failed"
+  | "task.done"
+  | "task.failed"
+  | "coding.review"
+  | "coding.deployed"
+  | "coding.failed";
+
+/** The notification panel's tabs. */
+export type NotificationCategory = "needs_you" | "scheduled" | "updates";
+
+export interface Notification {
+  id: string;
+  botId: string | null;
+  kind: NotificationKind;
+  category: NotificationCategory;
+  title: string;
+  body: string;
+  /** In-app path to open. */
+  link: string | null;
+  data: { approvalId?: string; runId?: string; taskId?: string; projectId?: string; routineId?: string; [k: string]: unknown };
+  createdAt: number;
+  readAt: number | null;
 }
 
 export type ChatRole = "system" | "user" | "assistant" | "tool";
@@ -120,6 +223,8 @@ export interface TranscriptEntry {
   attachments?: Attachment[] | null;
   /** Structured result a tool returned for the UI (e.g. a migration card's final state). */
   data?: unknown;
+  /** The human's rating of an assistant message. */
+  feedback?: "up" | "down" | null;
   createdAt: number;
 }
 

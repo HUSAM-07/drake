@@ -1,34 +1,30 @@
-import { Blocks, Check, Cpu, Hash, Inbox, Plus, Search, Settings, Sparkles } from "@/components/icons";
+import { Bell, Check, Cpu, Hash, Plus, Search, Settings, Sparkles, Storefront, Users } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { BOT_EMOJIS } from "@shipwith/core";
+import { TEAMMATES, type Teammate } from "../lib/teammates";
+import { CharacterAvatar } from "./avatar/CharacterAvatar";
 import { api } from "../lib/api";
 import { actions, toast, useStore } from "../lib/store";
 import { materialize, morphSpring } from "../lib/motion";
 import { Modal } from "./controls";
 import { Avatar, Field } from "./ui";
 
-const TEMPLATES = [
-  { name: "Researcher", emoji: "🦉", role: "Deep research specialist. Investigate questions thoroughly using the web and your computer, cite sources, and deliver crisp written briefs. Delegate parallel threads to sub-agents." },
-  { name: "Inbox Triage", emoji: "🐝", role: "Watch incoming events and webhooks. Ignore noise. When something needs the human, send one short message with the decision they need to make." },
-  { name: "Engineer", emoji: "🦖", role: "Software engineer with a Linux computer. Clone repos, write and run code, run tests, and report what changed. Ask before pushing or deploying." },
-  { name: "Chief of Staff", emoji: "🦊", role: "Keep the human organised: daily briefings, follow-ups on open loops, reminders, and coordination with the other bots on the team." },
-];
 
 export function NewBotDialog({ open, onClose, projectId = null }: { open: boolean; onClose: () => void; projectId?: string | null }) {
   const projects = useStore((s) => s.projects);
-  const [form, setForm] = useState({ name: "", role: "", emoji: "", projectId: "" });
+  const [form, setForm] = useState({ name: "", role: "", template: null as Teammate | null, projectId: "" });
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
   useEffect(() => {
-    if (open) setForm({ name: "", role: "", emoji: "", projectId: projectId ?? "" });
+    if (open) setForm({ name: "", role: "", template: null, projectId: projectId ?? "" });
   }, [open, projectId]);
   const create = async () => {
     if (!form.name.trim()) return;
     setBusy(true);
     try {
-      const bot = await api.createBot({ name: form.name.trim(), role: form.role, emoji: form.emoji || undefined, projectId: form.projectId || null });
+      const t = form.template;
+      const bot = await api.createBot({ name: form.name.trim(), role: form.role, projectId: form.projectId || null, ...(t ? { label: t.label, color: t.color, avatar: { shape: t.shape, face: t.face } } : {}) });
       actions.upsertBot(bot);
       onClose();
       // Adding an agent from a project's board keeps you on the board.
@@ -40,40 +36,29 @@ export function NewBotDialog({ open, onClose, projectId = null }: { open: boolea
     }
   };
   return (
-    <Modal open={open} onClose={onClose} title="New bot" width={560}>
+    <Modal open={open} onClose={onClose} title="New agent" width={560}>
       <div className="space-y-4">
         <div>
           <span className="label">Start from a template</span>
           <div className="mt-2 grid grid-cols-2 gap-2">
-            {TEMPLATES.map((t) => (
+            {TEAMMATES.slice(0, 6).map((t) => (
               <button
                 key={t.name}
-                onClick={() => setForm({ ...form, name: t.name, role: t.role, emoji: t.emoji })}
-                className={`flex items-center gap-3 rounded-2xl px-3 py-3 text-left text-[15px] transition-all duration-300 ${form.name === t.name ? "bg-secondary ring-2 ring-foreground" : "bg-muted inset-ring inset-ring-border hover:bg-secondary"}`}
+                onClick={() => setForm({ ...form, name: t.name, role: t.role, template: t })}
+                className={`flex items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors ${form.template === t ? "bg-secondary ring-2 ring-foreground" : "bg-muted hover:bg-secondary"}`}
               >
-                <Avatar emoji={t.emoji} size={34} />
-                <span className="font-semibold tracking-[-0.015em]">{t.name}</span>
+                <CharacterAvatar shape={t.shape} face={t.face} color={t.color} size={32} />
+                <span className="min-w-0">
+                  <span className="block truncate text-[14.5px] font-medium">{t.name}</span>
+                  <span className="block truncate text-[12px] text-muted-foreground">{t.label}</span>
+                </span>
               </button>
             ))}
           </div>
         </div>
-        <div className="flex items-end gap-2">
-          <Field label="Emoji">
-            <select className="input w-16 px-2 text-lg" value={form.emoji} onChange={(e) => setForm({ ...form, emoji: e.target.value })}>
-              <option value="">✨</option>
-              {BOT_EMOJIS.map((e) => (
-                <option key={e} value={e}>
-                  {e}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <div className="flex-1">
-            <Field label="Name">
-              <input className="input" placeholder="e.g. Scout" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} onKeyDown={(e) => e.key === "Enter" && create()} />
-            </Field>
-          </div>
-        </div>
+        <Field label="Name">
+          <input className="input" placeholder="e.g. Scout" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} onKeyDown={(e) => e.key === "Enter" && create()} />
+        </Field>
         {projects.length > 0 && (
           <Field label="Project" hint="Agents in a project take tasks from its Delegate board.">
             <select className="input" value={form.projectId} onChange={(e) => setForm({ ...form, projectId: e.target.value })}>
@@ -92,7 +77,7 @@ export function NewBotDialog({ open, onClose, projectId = null }: { open: boolea
         <div className="flex justify-end gap-2">
           <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
           <button className="btn btn-primary" disabled={!form.name.trim() || busy} onClick={create}>
-            {busy ? "Creating…" : "Create bot"}
+            {busy ? "Creating…" : "Create agent"}
           </button>
         </div>
       </div>
@@ -100,54 +85,63 @@ export function NewBotDialog({ open, onClose, projectId = null }: { open: boolea
   );
 }
 
-export function NewGroupDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const bots = useStore((s) => Object.values(s.bots));
-  const [name, setName] = useState("");
+/** "Chat with your agents": pick who joins (2–6), and the group is named after them. */
+export function NewGroupDialog({ open, onClose, preselect = [] }: { open: boolean; onClose: () => void; preselect?: string[] }) {
+  const bots = useStore((s) => Object.values(s.bots).filter((b) => !b.hidden));
   const [picked, setPicked] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
   useEffect(() => {
-    if (open) {
-      setName("");
-      setPicked([]);
-    }
-  }, [open]);
+    if (open) setPicked(preselect.slice(0, 6));
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const names = picked.map((id) => bots.find((b) => b.id === id)?.name ?? "").filter(Boolean);
+  const name = names.length <= 3 ? names.join(names.length === 2 ? " & " : ", ") : `${names.slice(0, 2).join(", ")} & ${names.length - 2} more`;
   const create = async () => {
+    setBusy(true);
     try {
-      const g = await api.createGroup({ name, botIds: picked });
+      const g = await api.createGroup({ name: name.slice(0, 60), botIds: picked });
       actions.setGroups(await api.groups());
       onClose();
       navigate(`/app/group/${g.id}`);
     } catch (err) {
       toast((err as Error).message, "err");
+    } finally {
+      setBusy(false);
     }
   };
+  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length < 6 ? [...p, id] : p));
   return (
-    <Modal open={open} onClose={onClose} title="New group">
-      <div className="space-y-4">
-        <Field label="Name">
-          <input className="input" placeholder="War room" value={name} onChange={(e) => setName(e.target.value)} />
-        </Field>
-        <div>
-          <span className="label">Members (2–6)</span>
-          <div className="mt-2 space-y-1">
-            {bots.map((b) => {
-              const on = picked.includes(b.id);
-              return (
-                <button key={b.id} onClick={() => setPicked(on ? picked.filter((x) => x !== b.id) : picked.length < 6 ? [...picked, b.id] : picked)} className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-[15px] transition-colors ${on ? "bg-secondary" : "hover:bg-muted"}`}>
-                  <Avatar emoji={b.emoji} color={b.color} size={24} />
-                  <span className="flex-1">{b.name}</span>
-                  <span className={`flex h-[22px] w-[22px] items-center justify-center rounded-full border-2 transition-colors ${on ? "border-foreground bg-primary text-primary-foreground" : "border-strong"}`}>{on && <Check size={13} strokeWidth={3.2} />}</span>
-                </button>
-              );
-            })}
-          </div>
-          {bots.length < 2 && <p className="mt-2 text-xs text-muted-foreground">Create at least two bots first.</p>}
+    <Modal open={open} onClose={onClose} title="Chat with your agents" width={540}>
+      <div className="flex flex-col items-center pt-2 text-center">
+        <span className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
+          <Users size={26} />
+        </span>
+        <p className="text-[14px] text-muted-foreground">Choose who's joining the conversation.</p>
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          {bots.map((b) => {
+            const on = picked.includes(b.id);
+            return (
+              <motion.button
+                key={b.id}
+                type="button"
+                layout
+                aria-pressed={on}
+                onClick={() => toggle(b.id)}
+                whileTap={{ scale: 0.96 }}
+                className={`flex h-10 items-center gap-2 rounded-full py-1 pr-4 pl-1.5 text-[14px] transition-colors ${on ? "bg-primary text-primary-foreground" : "bg-muted text-foreground hover:bg-secondary"}`}
+              >
+                <Avatar bot={b} size={26} />
+                {b.name}
+                {on && <Check size={13} weight="bold" />}
+              </motion.button>
+            );
+          })}
         </div>
-        <p className="text-xs text-muted-foreground">Your messages wake every member. Bots wake each other only when they @mention one another.</p>
-        <div className="flex justify-end gap-2">
-          <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary" disabled={!name.trim() || picked.length < 2} onClick={create}>Create group</button>
-        </div>
+        {bots.length < 2 && <p className="mt-4 text-[13px] text-muted-foreground">Create at least two agents first.</p>}
+        <p className="mt-5 text-[12.5px] text-muted-foreground">Your messages wake everyone. Agents wake each other only when they @mention one another.</p>
+        <button className="btn btn-primary mt-5 h-11 w-full" disabled={picked.length < 2 || busy} onClick={create}>
+          {busy ? "Starting…" : picked.length < 2 ? "Pick at least two" : `Start chat with ${picked.length}`}
+        </button>
       </div>
     </Modal>
   );
@@ -167,14 +161,14 @@ export function CommandPalette({ open, onClose, onNewBot }: { open: boolean; onC
   }, [open]);
   const items = useMemo(() => {
     const all = [
-      ...Object.values(bots).map((b) => ({ id: b.id, label: b.name, sub: `@${b.handle}`, icon: <Avatar emoji={b.emoji} color={b.color} size={22} />, go: () => navigate(`/app/bot/${b.id}`) })),
+      ...Object.values(bots).map((b) => ({ id: b.id, label: b.name, sub: `@${b.handle}`, icon: <Avatar bot={b} size={22} />, go: () => navigate(`/app/bot/${b.id}`) })),
       ...groups.map((g) => ({ id: g.id, label: g.name, sub: "group", icon: <Hash size={16} />, go: () => navigate(`/app/group/${g.id}`) })),
       { id: "new", label: "New bot", sub: "create", icon: <Plus size={16} />, go: onNewBot },
-      { id: "inbox", label: "Inbox", sub: "approvals", icon: <Inbox size={16} />, go: () => navigate("/app/inbox") },
+      { id: "inbox", label: "Notifications", sub: "inbox", icon: <Bell size={16} />, go: () => navigate("/app/inbox") },
       { id: "computer", label: "Computer", sub: "files", icon: <Cpu size={16} />, go: () => navigate("/app/computer") },
       { id: "skills", label: "Skills & memory", sub: "", icon: <Sparkles size={16} />, go: () => navigate("/app/skills") },
-      { id: "connect", label: "Connect apps", sub: "Telegram, Slack", icon: <Blocks size={16} />, go: () => navigate("/app/connect") },
-      { id: "settings", label: "Settings", sub: "", icon: <Settings size={16} />, go: () => navigate("/app/settings") },
+      { id: "connect", label: "Marketplace", sub: "connect apps, hire teammates", icon: <Storefront size={16} />, go: () => navigate("/app/settings/marketplace", { state: { fromApp: true } }) },
+      { id: "settings", label: "Settings", sub: "", icon: <Settings size={16} />, go: () => navigate("/app/settings/general", { state: { fromApp: true } }) },
     ];
     const needle = q.toLowerCase();
     return all.filter((x) => !needle || `${x.label} ${x.sub}`.toLowerCase().includes(needle));

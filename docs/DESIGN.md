@@ -120,11 +120,11 @@ glyph. Swapping a glyph is a one-line change, and the guard rejects any other ic
 
 | Library | What we take | Licence |
 | --- | --- | --- |
-| **shadcn/ui** (new-york, Radix) | Primitives: button, input, textarea, select, switch, tabs, dialog, sheet, dropdown-menu, tooltip, badge, card, command, sonner, label, separator | MIT |
+| **shadcn/ui** (new-york, Radix) | Primitives: button, input, textarea, select, switch, tabs, dialog, sheet, dropdown-menu, popover, tooltip, badge, card, command, sonner, label, separator | MIT |
 | **Magic UI** | iphone (with live children), marquee, number-ticker, blur-fade, terminal | MIT |
 | **AffectUI** (free components only) | email-draft-clean (the Gmail approval card), thinking-loader (the "working" pill) | MIT |
 | **Spectrum UI** | Reference for agent blocks (approval card, status tracker, agent steps) | Apache-2.0 |
-| **BoardUI** | Reference only; we don't install it, since its React Aria base would duplicate shadcn | MIT |
+| **BoardUI** | Reference only; we don't install it, since its React Aria base would duplicate shadcn. The settings modal, Marketplace, notification center and multi-agent chat follow its structure, rebuilt with our primitives (its multi-agent chat template is Pro, so nothing is copied) | MIT |
 
 They install through the registries in `apps/web/components.json`:
 
@@ -152,8 +152,17 @@ context map, so ours stay our own designs.
 
 **Product components**, each shown on /brand:
 
-- the chat (bubbles, wake chips, tool chips and run receipts);
-- the composer (with `@` mentions and the project chip);
+- the chat: day chips, your ink bubbles on the right, the agent's tone bubbles on the left with
+  a name chip under each reply, and the reply actions (Copy, Helpful, Unhelpful, Read aloud) that
+  show on hover and stay visible on touch screens; wake chips, tool chips and run receipts;
+- the composer: the input on top, then a toolbar of Add (files, goal, plan mode, connectors),
+  Permission, Model (a provider rail plus search), the mic and Send; `@` mentions and the project chip;
+- the agent editor: the character (expression wheel, shape arc, colours), Name / Label /
+  Description rows, Language, Notifications and Voice;
+- the settings modal: a left nav (an icon rail on phones) and the Marketplace (teammates row,
+  tools grid, a detail view per app);
+- the notification center: a popover from the sidebar bell on desktop, a bottom sheet on
+  phones, and the Inbox page;
 - the Delegate board (cards, agent rows, queue chips);
 - the migration card and the Supabase status line;
 - the email card;
@@ -167,6 +176,19 @@ context map, so ours stay our own designs.
 - **Fields:** 8px radius on the paper colour, with a hairline that turns ink on focus.
 - **Radii:** `rounded-md`/`lg` for controls, `rounded-xl` for cards, `rounded-2xl` for sheets,
   and full pills for buttons and chips.
+
+**Agent avatars.** Every agent is a character: one of nine shapes (Star, Heart, Cloud, Diamond,
+Shield, Slender, Pocket, Petal, Flower), sixteen faces, and a colour
+(`components/avatar/CharacterAvatar.tsx`). The colour is one of the nine character tokens
+(`--avatar-blue` … `--avatar-green`) or a custom hex the person picked. The character palette is
+for avatars only: never use it for UI chrome, states or charts. Shapes are flat, with one darker
+copy behind for depth, and faces are drawn in `--avatar-ink`.
+
+**Notifications.** Three tabs: Needs you (approvals, reviews, failures), Scheduled (routines)
+and everything else. An unread notice gets a `bg-card` row and an orange dot; the bell's badge is
+the one place orange counts something. Approvals carry Allow / Don't allow inline. Opening an
+agent's chat marks its background notices read. Pop-up toasts are opt-in per category in
+Settings → Notifications (Needs you is on by default).
 
 ## 5. Layout and responsiveness
 

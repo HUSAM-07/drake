@@ -35,7 +35,7 @@ import type {
   StepOutput,
   ToolOutput,
 } from "./plan";
-import { CORE_TOOL_NAMES, isSensitive, TOOL_MAP, toSchemas, type ToolRuntime } from "./tools";
+import { CORE_TOOL_NAMES, isSensitive, NO_SIDE_EFFECTS, TOOL_MAP, toSchemas, type ToolRuntime } from "./tools";
 
 export type NewEntry = Omit<TranscriptEntry, "id" | "botId" | "createdAt"> & { createdAt?: number };
 
@@ -279,9 +279,15 @@ export class Harness {
     const name = found.call.function.name;
     const args = safeJsonParse<Record<string, unknown> | null>(found.call.function.arguments, null);
     if (!args || !TOOL_MAP.has(name)) return { verdict: "allow", reason: "invalid call; tool step will report the error" };
-    if (!isSensitive(name, args)) return { verdict: "allow", reason: "not sensitive" };
-
+    const mode = store.bot().permission ?? "auto";
+    // Manual: every action with side effects waits for the human, whatever Auto Review thinks.
+    const manual = mode === "manual" && !NO_SIDE_EFFECTS.has(name);
     const unattended = isUnattended(run.primaryKind);
+    if (!isSensitive(name, args)) {
+      if (!manual) return { verdict: "allow", reason: "not sensitive" };
+      return this.ask(run, callId, name, args, "Manual mode: asks before every change.", unattended);
+    }
+
     store.emit({ type: "run.step", botId: run.botId, runId, step: "reviewing", detail: name });
     const reviewStarted = this.now();
     const result = await autoReview(this.deps.llm, this.deps.models.review, {
@@ -298,8 +304,17 @@ export class Harness {
       const m = this.deps.models.review;
       this.span(run, { id: `${runId}:review:${callId}`, parentId: `${runId}:root`, kind: "llm", name: "Auto review", detail: modelLabel(m), service: modelFamily(m), startedAt: reviewStarted, endedAt: this.now(), status: "done", ...usageFields(result.usage), input: clip(`${name} ${found.call.function.arguments}`, 300), output: clip(`${result.verdict}: ${result.reason}`) });
     }
+    // Bypass turns "ask" into "allow"; a deny (e.g. exfiltration) still stands.
+    if (result.verdict === "ask" && mode === "bypass") return { verdict: "allow", reason: `bypass: ${result.reason}` };
+    if (result.verdict === "allow" && manual) return this.ask(run, callId, name, args, `Manual mode: ${result.reason}`, unattended);
     if (result.verdict !== "ask") return { verdict: result.verdict, reason: `${result.by}: ${result.reason}` };
+    return this.ask(run, callId, name, args, result.reason, unattended);
+  }
 
+  /** Park the run on a human decision. */
+  private ask(run: RunRecord, callId: string, name: string, args: Record<string, unknown>, reason: string, unattended: boolean): ReviewOutput {
+    const { store } = this.deps;
+    const runId = run.id;
     const ttl = approvalTtlMs(unattended);
     const approval: Approval = {
       id: id("apr"),
@@ -308,7 +323,7 @@ export class Harness {
       toolCallId: callId,
       tool: name,
       args: args as Approval["args"],
-      reason: result.reason,
+      reason,
       unattended,
       status: "pending",
       createdAt: this.now(),
@@ -319,7 +334,7 @@ export class Harness {
     store.saveRun(run);
     store.emit({ type: "approval.requested", botId: run.botId, approval });
     store.emit({ type: "run.status", botId: run.botId, run });
-    return { verdict: "ask", reason: result.reason, approvalId: approval.id, timeoutMs: ttl };
+    return { verdict: "ask", reason, approvalId: approval.id, timeoutMs: ttl };
   }
 
   private async approval(approvalId: string, mode: "check" | "expire"): Promise<ApprovalOutput> {

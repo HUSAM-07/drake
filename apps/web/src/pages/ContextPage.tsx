@@ -57,7 +57,7 @@ export function ContextPage() {
       <PageHeader
         title="Context"
         sub={bot ? `What fills ${bot.name}'s next model call` : undefined}
-        icon={bot ? <Avatar emoji={bot.emoji} color={bot.color} size={40} /> : <Layers size={21} strokeWidth={2.2} />}
+        icon={bot ? <Avatar bot={bot} size={40} /> : <Layers size={21} strokeWidth={2.2} />}
         actions={
           <button className="btn btn-ghost h-9 max-sm:w-9 max-sm:px-0" onClick={() => navigate(`/app/bot/${id}`)} aria-label="Back to chat">
             <ArrowLeft size={15} /> <span className="hidden sm:inline">Back to chat</span>

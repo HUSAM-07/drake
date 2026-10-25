@@ -39,6 +39,15 @@ const SUBAGENT_RULES = `# You are a sub-agent
 You were spawned by a parent bot to complete one focused task with a fresh context.
 Work autonomously with your tools, then reply with a concise final report: what you did, what you found, and anything the parent must know. Your final message is returned to the parent; nobody else sees it.`;
 
+/** "ar" → "Arabic", "en-GB" → "British English"; the tag itself if the runtime has no names. */
+export function languageName(tag: string): string {
+  try {
+    return new Intl.DisplayNames(["en"], { type: "language" }).of(tag) ?? tag;
+  } catch {
+    return tag;
+  }
+}
+
 export function buildSystemPrompt(p: PromptInputs): string {
   const parts: string[] = [];
   parts.push(
@@ -48,6 +57,11 @@ export function buildSystemPrompt(p: PromptInputs): string {
     "",
     p.subagent ? SUBAGENT_RULES : OPERATING_RULES,
   );
+  const lang = p.bot.language && p.bot.language !== "auto" ? languageName(p.bot.language) : null;
+  if (lang) parts.push("", `# Language\nReply in ${lang} unless the human writes to you in another language.`);
+  if (!p.subagent && p.bot.permission === "plan") {
+    parts.push("", `# Plan first\nBefore any action that changes something (writing files, sending, creating, deploying, migrating), reply with a short numbered plan and wait for the human to say go. Reading and searching are fine without asking. In background work, send the plan with send_to_user instead of acting.`);
+  }
   if (!p.subagent && p.team.length > 0) {
     parts.push(
       "",

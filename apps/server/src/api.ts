@@ -2,16 +2,23 @@ import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import {
+  AVATAR_COLORS,
   BOT_COLORS,
   BOT_EMOJIS,
+  PERMISSION_MODES,
+  avatarColor,
+  parseAvatar,
   id as newId,
   isValidCron,
   validateWidget,
   pick,
   slugify,
   type Approval,
+  type BotAvatar,
   type BotConfig,
   type BotSummary,
+  type BotVoice,
+  type PermissionMode,
   type StepInput,
 } from "@shipwith/core";
 import {
@@ -47,6 +54,7 @@ import { IMAGE_TYPES, loadAttachments, MAX_UPLOAD_BYTES, storeImage, verifyFileS
 import { createLinkCode, handleTelegramUpdate, setupTelegram, type TelegramConfig } from "./connectors/telegram";
 import type { AccountRow, AccountSettings, BotRow, Env } from "./env";
 import { codingApi, codingPublic } from "./coding-api";
+import { listNotifications, markNotificationsRead, pruneNotifications } from "./notifications";
 
 export const app = new Hono<AppEnv>();
 
@@ -73,7 +81,24 @@ function rowToConfig(r: BotRow): BotConfig {
     timezone: r.timezone,
     heartbeatMinutes: r.heartbeat_minutes,
     createdAt: r.created_at,
+    avatar: parseAvatar(r.avatar, r.id),
+    label: r.label ?? "",
+    language: r.language || "auto",
+    notify: r.notify !== 0,
+    voice: parseVoice(r.voice),
+    permission: (PERMISSION_MODES as string[]).includes(r.permission ?? "") ? (r.permission as PermissionMode) : "auto",
   };
+}
+
+function parseVoice(raw: string | null | undefined): BotVoice | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as Partial<BotVoice>;
+    const rate = typeof v.rate === "number" && v.rate >= 0.5 && v.rate <= 2 ? v.rate : 1;
+    return { name: typeof v.name === "string" ? v.name.slice(0, 120) : null, rate };
+  } catch {
+    return null;
+  }
 }
 
 async function summarise(env: Env, r: BotRow): Promise<BotSummary> {
@@ -111,7 +136,7 @@ export const PRIMARY_ROLE = `You are the user's primary assistant: a proactive g
 - Keep track of what the user cares about and follow up on open loops.
 - When a task would benefit from a specialist, suggest creating a dedicated bot for it.`;
 
-export async function createBot(env: Env, accountId: string, input: Partial<{ name: string; handle: string; role: string; emoji: string; color: string; model: string; timezone: string; heartbeatMinutes: number | null; section: string; projectId: string | null }>): Promise<BotRow> {
+export async function createBot(env: Env, accountId: string, input: Partial<{ name: string; handle: string; role: string; emoji: string; color: string; model: string; timezone: string; heartbeatMinutes: number | null; section: string; projectId: string | null; avatar: BotAvatar; label: string }>): Promise<BotRow> {
   const name = (input.name ?? "").trim() || "New Bot";
   let handle = slugify(input.handle || name);
   for (let i = 2; ; i++) {
@@ -127,7 +152,7 @@ export async function createBot(env: Env, accountId: string, input: Partial<{ na
     role: input.role ?? "",
     model: input.model || null,
     emoji: input.emoji || pick(BOT_EMOJIS, handle + accountId),
-    color: input.color || pick(BOT_COLORS, accountId + handle),
+    color: input.color || pick([...AVATAR_COLORS], accountId + handle),
     timezone: input.timezone || "UTC",
     section: input.section ?? null,
     project_id: input.projectId ?? null,
@@ -136,12 +161,14 @@ export async function createBot(env: Env, accountId: string, input: Partial<{ na
     heartbeat_minutes: input.heartbeatMinutes ?? null,
     webhook_secret: randomToken(18),
     created_at: Date.now(),
+    avatar: input.avatar ? JSON.stringify(parseAvatar(input.avatar, handle)) : null,
+    label: (input.label ?? "").trim().slice(0, 60),
   };
   await env.DB.prepare(
-    `INSERT INTO bots (id, account_id, name, handle, role, model, emoji, color, timezone, section, project_id, pinned, hidden, heartbeat_minutes, webhook_secret, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`,
+    `INSERT INTO bots (id, account_id, name, handle, role, model, emoji, color, timezone, section, project_id, pinned, hidden, heartbeat_minutes, webhook_secret, created_at, avatar, label)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?)`,
   )
-    .bind(row.id, accountId, row.name, row.handle, row.role, row.model, row.emoji, row.color, row.timezone, row.section, row.project_id, row.heartbeat_minutes, row.webhook_secret, row.created_at)
+    .bind(row.id, accountId, row.name, row.handle, row.role, row.model, row.emoji, row.color, row.timezone, row.section, row.project_id, row.heartbeat_minutes, row.webhook_secret, row.created_at, row.avatar, row.label)
     .run();
   await botStub(env, row.id).init(rowToConfig(row));
   return row;
@@ -558,8 +585,9 @@ api.get("/bots", async (c) => {
 });
 
 api.post("/bots", async (c) => {
-  const b = await body<{ name: string; handle: string; role: string; emoji: string; color: string; model: string; timezone: string; heartbeatMinutes: number | null; section: string; projectId: string | null }>(c);
+  const b = await body<{ name: string; handle: string; role: string; emoji: string; color: string; model: string; timezone: string; heartbeatMinutes: number | null; section: string; projectId: string | null; avatar: BotAvatar; label: string }>(c);
   if (!b.name?.trim()) return c.json({ error: "name_required" }, 400);
+  if (b.color !== undefined && b.color !== avatarColor(b.color)) return c.json({ error: "bad_color" }, 400);
   const settings = JSON.parse(c.get("account").settings || "{}") as AccountSettings;
   const project = b.projectId ? await getProject(c.env, c.get("account").id, b.projectId) : null;
   if (b.projectId && !project) return c.json({ error: "project_not_found" }, 400);
@@ -579,8 +607,11 @@ api.get("/bots/:id", async (c) => {
 api.patch("/bots/:id", async (c) => {
   const r = await ownBot(c);
   if (!r) return notFound(c);
-  const b = await body<{ name: string; role: string; emoji: string; color: string; model: string | null; timezone: string; heartbeatMinutes: number | null; section: string | null; projectId: string | null; pinned: boolean; hidden: boolean }>(c);
+  const b = await body<{ name: string; role: string; emoji: string; color: string; model: string | null; timezone: string; heartbeatMinutes: number | null; section: string | null; projectId: string | null; pinned: boolean; hidden: boolean; avatar: BotAvatar; label: string; language: string; notify: boolean; voice: BotVoice | null; permission: PermissionMode }>(c);
   if (b.projectId && !(await getProject(c.env, r.account_id, b.projectId))) return c.json({ error: "project_not_found" }, 400);
+  if (b.permission !== undefined && !PERMISSION_MODES.includes(b.permission)) return c.json({ error: "bad_permission" }, 400);
+  if (b.color !== undefined && b.color !== avatarColor(b.color) && b.color !== r.color) return c.json({ error: "bad_color" }, 400);
+  if (b.language !== undefined && !/^(auto|[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*)$/.test(b.language)) return c.json({ error: "bad_language" }, 400);
   const next: BotRow = {
     ...r,
     name: b.name?.trim() || r.name,
@@ -594,9 +625,15 @@ api.patch("/bots/:id", async (c) => {
     project_id: b.projectId === undefined ? r.project_id : b.projectId || null,
     pinned: b.pinned === undefined ? r.pinned : b.pinned ? 1 : 0,
     hidden: b.hidden === undefined ? r.hidden : b.hidden ? 1 : 0,
+    avatar: b.avatar === undefined ? r.avatar : JSON.stringify(parseAvatar(b.avatar, r.id)),
+    label: b.label === undefined ? r.label : String(b.label).trim().slice(0, 60),
+    language: b.language === undefined ? r.language : b.language,
+    notify: b.notify === undefined ? r.notify : b.notify ? 1 : 0,
+    voice: b.voice === undefined ? r.voice : b.voice ? JSON.stringify(parseVoice(JSON.stringify(b.voice))) : null,
+    permission: b.permission ?? r.permission,
   };
-  await c.env.DB.prepare(`UPDATE bots SET name=?, role=?, emoji=?, color=?, model=?, timezone=?, heartbeat_minutes=?, section=?, project_id=?, pinned=?, hidden=? WHERE id = ?`)
-    .bind(next.name, next.role, next.emoji, next.color, next.model, next.timezone, next.heartbeat_minutes, next.section, next.project_id, next.pinned, next.hidden, r.id)
+  await c.env.DB.prepare(`UPDATE bots SET name=?, role=?, emoji=?, color=?, model=?, timezone=?, heartbeat_minutes=?, section=?, project_id=?, pinned=?, hidden=?, avatar=?, label=?, language=?, notify=?, voice=?, permission=? WHERE id = ?`)
+    .bind(next.name, next.role, next.emoji, next.color, next.model, next.timezone, next.heartbeat_minutes, next.section, next.project_id, next.pinned, next.hidden, next.avatar ?? null, next.label ?? "", next.language ?? "auto", next.notify ?? 1, next.voice ?? null, next.permission ?? "auto", r.id)
     .run();
   await botStub(c.env, r.id).configure(rowToConfig(next));
   const hub = hubStub(c.env, r.account_id);
@@ -730,6 +767,32 @@ api.post("/approvals/:botId/:approvalId", async (c) => {
   if (b.decision !== "approve" && b.decision !== "reject") return c.json({ error: "decision must be approve|reject" }, 400);
   const a = (await botStub(c.env, c.req.param("botId")).resolveApproval(c.req.param("approvalId"), b.decision)) as unknown as Approval;
   return send(a);
+});
+
+// ---------------------------------------------------------------- notifications
+
+api.get("/notifications", async (c) => {
+  const before = Number(c.req.query("before") ?? 0) || undefined;
+  const a = c.get("account");
+  if (!before) c.executionCtx.waitUntil(pruneNotifications(c.env, a.id).catch(() => {}));
+  return send(await listNotifications(c.env, a.id, { before, limit: Number(c.req.query("limit") ?? 50) }));
+});
+
+api.post("/notifications/read", async (c) => {
+  const b = await body<{ ids: string[]; all: boolean }>(c);
+  const a = c.get("account");
+  if (b.all === true) return send({ ids: await markNotificationsRead(c.env, a.id, { all: true }) });
+  if (!Array.isArray(b.ids)) return c.json({ error: "ids_or_all_required" }, 400);
+  return send({ ids: await markNotificationsRead(c.env, a.id, { ids: b.ids }) });
+});
+
+api.post("/bots/:id/feedback", async (c) => {
+  const r = await ownBot(c);
+  if (!r) return notFound(c);
+  const b = await body<{ entryId: string; value: "up" | "down" | null }>(c);
+  if (typeof b.entryId !== "string" || !(b.value === "up" || b.value === "down" || b.value === null)) return c.json({ error: "bad_feedback" }, 400);
+  const ok = await botStub(c.env, r.id).setFeedback(b.entryId, b.value);
+  return ok ? c.json({ ok: true }) : notFound(c);
 });
 
 // ---------------------------------------------------------------- routines
