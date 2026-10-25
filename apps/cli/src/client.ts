@@ -8,6 +8,8 @@ export interface Config {
   server: string;
   token?: string;
   email?: string;
+  /** This machine's id as a coding-agent runner (`shipwith runner`). */
+  runnerId?: string;
 }
 
 // The CLI was called drake-cli before; its env vars and config still work as a fallback.

@@ -27,6 +27,9 @@
     "APPLE_TEAM_ID": "3ZX78AU65R",
     "APPLE_KEY_ID": "BSN8N72CYU",
     "APPLE_SERVICES_ID": "si.shipwith.web",
+    // The shipwith GitHub App (coding agents). Its private key and webhook secret are Worker secrets.
+    "GITHUB_APP_ID": "5466570",
+    "GITHUB_APP_SLUG": "shipwith",
     "OPENROUTER_BASE_URL": "https://openrouter.ai/api/v1",
     "DEFAULT_MODEL": "anthropic/claude-sonnet-4.5",
     "FAST_MODEL": "anthropic/claude-haiku-4.5",

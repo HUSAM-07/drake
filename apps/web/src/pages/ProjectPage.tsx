@@ -11,8 +11,9 @@ import { Field, Segmented, timeAgo } from "../components/ui";
 import { api } from "../lib/api";
 import { actions, board, toast, useStore } from "../lib/store";
 import { Page } from "./AppPages";
+import { ShipTab } from "../components/coding/ShipTab";
 
-const TABS = ["Board", "Agents", "Settings"] as const;
+const TABS = ["Board", "Ship", "Agents", "Settings"] as const;
 type Tab = (typeof TABS)[number];
 
 export function ProjectPage({ onNewAgent }: { onNewAgent: (projectId: string) => void }) {
@@ -37,7 +38,7 @@ export function ProjectPage({ onNewAgent }: { onNewAgent: (projectId: string) =>
             <h1 className="truncate text-[28px] leading-[34px] font-semibold tracking-[-0.045em] sm:text-[34px] sm:leading-[41px]">{project.name}</h1>
             <div className="truncate text-[15px] text-muted">{project.description || `/${project.slug}`}</div>
           </div>
-          <Segmented value={tab} options={TABS} onChange={setTab} className="w-full sm:w-[260px]" />
+          <Segmented value={tab} options={TABS} onChange={setTab} className="w-full sm:w-[340px]" />
         </div>
       </header>
       <Page width={1040}>
@@ -50,6 +51,7 @@ export function ProjectPage({ onNewAgent }: { onNewAgent: (projectId: string) =>
           ) : (
             <div className="h-[360px] animate-pulse rounded-[18px] bg-surface-2" />
           ))}
+        {tab === "Ship" && <ShipTab project={project} />}
         {tab === "Agents" && <Agents project={project} onNewAgent={() => onNewAgent(id)} />}
         {tab === "Settings" && <Settings project={project} />}
       </Page>

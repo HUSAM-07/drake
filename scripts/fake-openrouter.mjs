@@ -6,9 +6,11 @@
 //
 // It also fakes the Telegram Bot API and Slack Web API (under /telegram and /slack), Google
 // (connector APIs and OpenID Connect sign-in, under /google) and Sign in with Apple (under
-// /apple), and records every outbound connector call so the e2e test can assert on deliveries.
+// /apple), GitHub, Cloudflare and Vercel for coding agents (fake-coding.mjs, under /github, /cf and
+// /vercel), and records every outbound connector call so the e2e test can assert on deliveries.
 import crypto from "node:crypto";
 import http from "node:http";
+import { handleCoding } from "./fake-coding.mjs";
 import { handleSupabase } from "./fake-supabase.mjs";
 
 // The migration from the database-migration design video, against fake-supabase.mjs's seed data.
@@ -74,6 +76,18 @@ function reply(body) {
   const u = text(lastUser);
   const has = (name) => (body.tools ?? []).some((t) => t.function.name === name);
 
+  // shipwith's coding agent (the API-key driver): read, then spec; or edit + write + ls, then summarise.
+  if (sys.startsWith("You are shipwith's coding agent")) {
+    const rounds = msgs.filter((m) => m.role === "tool").length;
+    const title = (u.match(/Task: (.*)/) ?? [])[1] ?? "the change";
+    if (/planning turn/.test(sys)) {
+      if (!rounds) return { tool_calls: [call("read_file", { path: "index.html" })] };
+      return { content: `# Spec: ${title}\n\n## Summary\nWritten by the shipwith agent after reading index.html.\n\n## Changes\n- index.html: a dark mode toggle` };
+    }
+    if (!rounds) return { tool_calls: [call("edit_file", { path: "index.html", old: "<h1>Todo</h1>", new: "<h1>Todo</h1>\n<button id=\"dark\">Dark mode</button>" }), call("write_file", { path: "FEATURE.md", content: "Dark mode, by the shipwith agent.\n" })] };
+    if (rounds === 2) return { tool_calls: [call("shell", { command: "ls" })] };
+    return { content: "Added a dark mode toggle (shipwith agent)." };
+  }
   if (sys.startsWith("You are the wake-up gate")) return { content: JSON.stringify({ proceed: /URGENT|deploy failed/i.test(u), reason: "scripted gate" }) };
   if (sys.startsWith("You are Auto Review")) return { content: JSON.stringify(/publish|deploy|rm /i.test(u) ? { verdict: "ask", reason: "externally visible action" } : { verdict: "allow", reason: "in scope" }) };
   if (sys.startsWith("Summarise the earlier part")) return { content: "- Goals: test\n- Work done: lots" };
@@ -155,6 +169,14 @@ const server = http.createServer(async (req, res) => {
   };
 
   if (url.pathname === "/outbox") return json(200, outbox);
+  if (/^\/(github|githubweb|cf|vercel)\//.test(url.pathname)) {
+    const rawOut = (code, type, text, headers = {}) => {
+      res.writeHead(code, { "content-type": type, ...headers });
+      res.end(text);
+    };
+    const handled = await handleCoding(req, url, raw, json, rawOut);
+    if (handled !== null) return;
+  }
   if (url.pathname.startsWith("/supabase/")) return handleSupabase(req, url, raw, json);
   if (url.pathname === "/last-system") return json(200, { system: lastBotSystem });
   if (url.pathname.startsWith("/telegram/")) {

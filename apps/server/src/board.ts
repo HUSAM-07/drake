@@ -125,7 +125,7 @@ export async function migrateSections(env: Env, accountId: string): Promise<void
 /** Tasks shown on a board: everything open, plus what finished in the last 24 hours. */
 export async function boardTasks(env: Env, projectId: string): Promise<Task[]> {
   const rows = await env.DB.prepare(
-    `SELECT * FROM tasks WHERE project_id = ? AND (status IN ('unassigned','queued','running') OR finished_at > ?) ORDER BY position, created_at`,
+    `SELECT * FROM tasks WHERE project_id = ? AND kind = 'task' AND (status IN ('unassigned','queued','running') OR finished_at > ?) ORDER BY position, created_at`,
   )
     .bind(projectId, Date.now() - 24 * 3600_000)
     .all<TaskRow>();

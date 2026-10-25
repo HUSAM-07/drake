@@ -1,10 +1,11 @@
 // AccountHub: one Durable Object per account. Fans realtime events out to every
 // connected web/CLI client (hibernatable WebSockets) and owns group-chat threads.
 import { DurableObject } from "cloudflare:workers";
-import { estimateTask, id as newId, OpenRouter, type ClientEvent, type ServerEvent, type Task, type TranscriptEntry } from "@shipwith/core";
+import { estimateTask, id as newId, OpenRouter, type AgentEvent, type ClientEvent, type CodingEvent, type CodingTask, type JobResult, type RunnerInfo, type RunnerMessage, type ScmEvent, type ServerEvent, type Task, type TranscriptEntry } from "@shipwith/core";
 import { boardTasks, getProject, toTask, type TaskRow } from "../board";
 import { resolveOpenRouterKey } from "../connectors/openrouter";
 import type { Env } from "../env";
+import { CodingPipeline } from "./coding";
 
 export type TaskOutcome = { status: "done" | "failed" | "cancelled"; cost: number; runId: string; summary: string | null };
 
@@ -23,6 +24,7 @@ interface GroupRow {
 
 export class AccountHub extends DurableObject<Env> {
   private sql: SqlStorage;
+  private coding: CodingPipeline;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -36,6 +38,7 @@ export class AccountHub extends DurableObject<Env> {
       CREATE INDEX IF NOT EXISTS gm_group ON group_messages(group_id, seq);
     `);
     this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"type":"ping"}', '{"type":"pong"}'));
+    this.coding = new CodingPipeline(env, this.sql, ctx, () => this.accountId(), (e) => this.publish(e));
   }
 
   private accountId(): string {
@@ -54,6 +57,15 @@ export class AccountHub extends DurableObject<Env> {
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    if (this.ctx.getTags(ws).includes("runner")) {
+      let m: RunnerMessage;
+      try {
+        m = JSON.parse(typeof message === "string" ? message : new TextDecoder().decode(message));
+      } catch {
+        return;
+      }
+      return this.coding.runnerMessage(ws, m);
+    }
     let evt: ClientEvent;
     try {
       evt = JSON.parse(typeof message === "string" ? message : new TextDecoder().decode(message));
@@ -68,6 +80,7 @@ export class AccountHub extends DurableObject<Env> {
   }
 
   async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+    if (this.ctx.getTags(ws).includes("runner")) await this.coding.runnerClosed(ws);
     try {
       ws.close(code, reason);
     } catch {
@@ -75,11 +88,16 @@ export class AccountHub extends DurableObject<Env> {
     }
   }
 
-  /** Broadcast an event to every connected client of this account. */
+  async alarm(): Promise<void> {
+    await this.coding.alarm();
+  }
+
+  /** Broadcast an event to every connected client of this account (runners don't get them). */
   async publish(event: ServerEvent): Promise<number> {
     const data = JSON.stringify(event);
     let n = 0;
     for (const ws of this.ctx.getWebSockets()) {
+      if (this.ctx.getTags(ws).includes("runner")) continue;
       try {
         ws.send(data);
         n++;
@@ -94,6 +112,55 @@ export class AccountHub extends DurableObject<Env> {
     return this.ctx.getWebSockets().length;
   }
 
+  // ------------------------------------------------------------- Coding agents (spec → PR → deploy)
+
+  /** Coding RPCs name the account, since the hub may not have been told it by a socket yet. */
+  private forAccount(accountId: string): CodingPipeline {
+    if (accountId && accountId !== this.accountId()) this.sql.exec(`INSERT OR REPLACE INTO kv (k, v) VALUES ('account', ?)`, accountId);
+    return this.coding;
+  }
+  codingCreate(accountId: string, input: { projectId: string; title: string; body: string; docs: { name: string; text: string }[] }): Promise<CodingTask> {
+    return this.forAccount(accountId).create(input);
+  }
+  codingList(accountId: string, projectId: string): Promise<CodingTask[]> {
+    return this.forAccount(accountId).list(projectId);
+  }
+  async codingTask(accountId: string, taskId: string): Promise<{ task: CodingTask; events: CodingEvent[] }> {
+    const p = this.forAccount(accountId);
+    return { task: p.view(await p.task(taskId)), events: p.events(taskId) };
+  }
+  codingEditSpec(accountId: string, taskId: string, spec: string): Promise<CodingTask> {
+    return this.forAccount(accountId).editSpec(taskId, spec);
+  }
+  codingApprove(accountId: string, taskId: string): Promise<CodingTask> {
+    return this.forAccount(accountId).approve(taskId);
+  }
+  codingChanges(accountId: string, taskId: string, feedback: string): Promise<CodingTask> {
+    return this.forAccount(accountId).requestChanges(taskId, feedback);
+  }
+  codingRetry(accountId: string, taskId: string): Promise<CodingTask> {
+    return this.forAccount(accountId).retry(taskId);
+  }
+  codingCancel(accountId: string, taskId: string): Promise<CodingTask> {
+    return this.forAccount(accountId).cancel(taskId);
+  }
+  /** From the cloud Computer, which runs jobs for hosted agents. */
+  codingJobEvent(accountId: string, jobId: string, event: AgentEvent): Promise<void> {
+    return this.forAccount(accountId).jobEvent(jobId, event);
+  }
+  codingJobResult(accountId: string, jobId: string, result: JobResult): Promise<void> {
+    return this.forAccount(accountId).jobResult(jobId, result);
+  }
+  scmEvent(accountId: string, ev: ScmEvent): Promise<void> {
+    return this.forAccount(accountId).scmEvent(ev);
+  }
+  runners(accountId: string): RunnerInfo[] {
+    return this.forAccount(accountId).runners();
+  }
+  forgetRunner(accountId: string, runnerId: string): void {
+    this.forAccount(accountId).forgetRunner(runnerId);
+  }
+
   // ------------------------------------------------------------- Delegate board
   //
   // Every board change for this account goes through here. The DO is single-threaded but
@@ -101,7 +168,7 @@ export class AccountHub extends DurableObject<Env> {
   // is closed with a single atomic UPDATE in dispatch().
 
   private async task(accountId: string, taskId: string): Promise<TaskRow> {
-    const t = await this.env.DB.prepare(`SELECT * FROM tasks WHERE id = ? AND account_id = ?`).bind(taskId, accountId).first<TaskRow>();
+    const t = await this.env.DB.prepare(`SELECT * FROM tasks WHERE id = ? AND account_id = ? AND kind = 'task'`).bind(taskId, accountId).first<TaskRow>();
     if (!t) throw new BoardError("not_found", "No such task.");
     return t;
   }

@@ -349,6 +349,14 @@ export const actions = {
 
 // ---------------------------------------------------------------- realtime
 
+type CodingServerEvent = Extract<ServerEvent, { type: "coding.updated" | "coding.event" | "runners.updated" }>;
+const codingListeners = new Set<(e: CodingServerEvent) => void>();
+/** Coding-agent events (task stages, agent activity, runners) for whichever views are open. */
+export function onCodingEvent(fn: (e: CodingServerEvent) => void): () => void {
+  codingListeners.add(fn);
+  return () => void codingListeners.delete(fn);
+}
+
 let ws: WebSocket | null = null;
 let retry = 0;
 let pingTimer: ReturnType<typeof setInterval> | undefined;
@@ -405,6 +413,11 @@ function handle(e: ServerEvent) {
     case "board.updated":
       if (state.boards[e.projectId]) refreshBoard(e.projectId);
       else if (!state.projects.some((p) => p.id === e.projectId)) board.loadProjects().catch(() => {});
+      break;
+    case "coding.updated":
+    case "coding.event":
+    case "runners.updated":
+      for (const fn of codingListeners) fn(e);
       break;
     case "memory.written":
       set({ lastMemory: e.item });

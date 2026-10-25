@@ -34,6 +34,8 @@ ${c.bold("Usage")}
   shipwith routines <bot>                  list routines
   shipwith routines add <bot> --name N --cron "0 9 * * 1-5" --prompt "…"
   shipwith routines rm <bot> <id>
+  shipwith runner [--name N]               run coding agents on this machine with your own
+                                           signed-in claude / codex (Claude or ChatGPT plan)
 
 ${c.bold("Env")}  SHIPWITH_URL, SHIPWITH_TOKEN, SHIPWITH_CONFIG (default ${configPath})`;
 
@@ -254,6 +256,10 @@ async function main() {
     }
     case "key":
       return keyCommand(client, sub);
+    case "runner": {
+      const { runRunner } = await import("./runner");
+      return runRunner({ cfg, name: typeof flags.name === "string" ? flags.name : undefined });
+    }
     case "status": {
       const h = await client.health();
       const bots = cfg.token ? await client.bots() : [];

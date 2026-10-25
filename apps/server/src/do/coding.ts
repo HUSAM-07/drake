@@ -1,0 +1,584 @@
+// The spec → PR → deploy pipeline for one account, run inside its AccountHub (so every change to
+// an account's coding tasks is serialised). It owns the state machine and everything that needs
+// our credentials (installation tokens, opening PRs, managed deploys); the code-side work (agent
+// turns, git, builds, deploys to the user's own Cloudflare) goes as jobs to where the project's
+// agent runs: a connected `shipwith runner` on the user's machine, or their cloud Computer.
+//
+// Jobs are built when sent, with fresh short-lived tokens, so no secret is stored with a job that
+// waits for a runner to come online.
+import {
+  appSlug,
+  branchFor,
+  buildPrompt,
+  canMove,
+  DRIVER_LABELS,
+  id as newId,
+  specPrompt,
+  STAGE_LABELS,
+  type AgentEvent,
+  type BuildArtifact,
+  type CodingEvent,
+  type CodingJob,
+  type CodingStage,
+  type CodingTask,
+  type DeployResult,
+  type JobPurpose,
+  type JobResult,
+  type ProjectCoding,
+  type RunnerInfo,
+  type RunnerMessage,
+  type ScmEvent,
+  type ServerEvent,
+} from "@shipwith/core";
+import { backendVars, cloudflareConnector, serverTarget } from "../connectors/deploy";
+import { scm } from "../connectors/github";
+import { resolveOpenRouterKey } from "../connectors/openrouter";
+import type { Env } from "../env";
+
+
+export interface CodingTaskRow {
+  id: string;
+  account_id: string;
+  project_id: string;
+  title: string;
+  body: string;
+  stage: CodingStage;
+  spec: string | null;
+  branch: string | null;
+  pr_number: number | null;
+  pr_url: string | null;
+  head_sha: string | null;
+  preview_url: string | null;
+  deploy_url: string | null;
+  agent_session: string | null;
+  stage_error: string | null;
+  docs: string;
+  created_at: number;
+}
+
+interface ProjectRow {
+  id: string;
+  repo: string | null;
+  agent: string | null;
+  deploy: string | null;
+  app_slug: string | null;
+  supabase_ref: string | null;
+}
+
+type JobRow = {
+  id: string;
+  task_id: string;
+  purpose: JobPurpose;
+  target: string;
+  status: "queued" | "sent" | "done";
+  sent_to: string | null;
+};
+
+interface RunnerAttachment {
+  runner: true;
+  runnerId: string;
+  drivers: string[];
+}
+
+const RUNNER_HINT = "Waiting for your runner: run `npx shipwith runner` on your machine";
+const VERCEL_POLL_MS = 15_000;
+const VERCEL_MAX_MS = 30 * 60_000;
+
+export function parseCoding(p: Pick<ProjectRow, "repo" | "agent" | "deploy" | "app_slug">): ProjectCoding {
+  const j = <T>(s: string | null, d: T): T => {
+    try {
+      return s ? (JSON.parse(s) as T) : d;
+    } catch {
+      return d;
+    }
+  };
+  return { repo: j(p.repo, null), agent: j(p.agent, null), deploy: j(p.deploy, { kind: "none" }), appSlug: p.app_slug };
+}
+
+export class CodingPipeline {
+  constructor(
+    private env: Env,
+    private sql: SqlStorage,
+    private ctx: DurableObjectState,
+    private accountId: () => string,
+    private publish: (e: ServerEvent) => Promise<number>,
+  ) {
+    sql.exec(`
+      CREATE TABLE IF NOT EXISTS runners (id TEXT PRIMARY KEY, name TEXT NOT NULL, platform TEXT NOT NULL, drivers TEXT NOT NULL, connected INTEGER NOT NULL, last_seen INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS coding_jobs (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, purpose TEXT NOT NULL, target TEXT NOT NULL, status TEXT NOT NULL, sent_to TEXT, created_at INTEGER NOT NULL, finished_at INTEGER);
+      CREATE INDEX IF NOT EXISTS coding_jobs_task ON coding_jobs(task_id, status);
+      CREATE TABLE IF NOT EXISTS coding_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, job_id TEXT NOT NULL, purpose TEXT NOT NULL, event TEXT NOT NULL, at INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS coding_events_task ON coding_events(task_id, seq);
+      CREATE TABLE IF NOT EXISTS deploy_checks (task_id TEXT NOT NULL, purpose TEXT NOT NULL, next_at INTEGER NOT NULL, until INTEGER NOT NULL, PRIMARY KEY (task_id, purpose));
+      CREATE TABLE IF NOT EXISTS coding_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+    `);
+  }
+
+  // ------------------------------------------------------------ small helpers
+
+  private kv(k: string): string | null {
+    return this.sql.exec<{ v: string }>(`SELECT v FROM coding_kv WHERE k = ?`, k).toArray()[0]?.v ?? null;
+  }
+  private setKv(k: string, v: string | null): void {
+    if (v === null) this.sql.exec(`DELETE FROM coding_kv WHERE k = ?`, k);
+    else this.sql.exec(`INSERT INTO coding_kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`, k, v);
+  }
+
+  async task(taskId: string): Promise<CodingTaskRow> {
+    const t = await this.env.DB.prepare(`SELECT * FROM tasks WHERE id = ? AND account_id = ? AND kind = 'spec_to_pr'`).bind(taskId, this.accountId()).first<CodingTaskRow>();
+    if (!t) throw new Error("[not_found] No such task");
+    return t;
+  }
+
+  private async project(projectId: string): Promise<ProjectRow & { coding: ProjectCoding }> {
+    const p = await this.env.DB.prepare(`SELECT id, repo, agent, deploy, app_slug, supabase_ref FROM projects WHERE id = ? AND account_id = ?`).bind(projectId, this.accountId()).first<ProjectRow>();
+    if (!p) throw new Error("[not_found] No such project");
+    return { ...p, coding: parseCoding(p) };
+  }
+
+  private waiting(taskId: string): string | null {
+    const q = this.sql.exec<JobRow>(`SELECT * FROM coding_jobs WHERE task_id = ? AND status != 'done' ORDER BY created_at DESC LIMIT 1`, taskId).toArray()[0];
+    if (!q) return this.sql.exec(`SELECT 1 FROM deploy_checks WHERE task_id = ?`, taskId).toArray().length ? "Waiting for Vercel to finish the deployment" : null;
+    if (q.status === "queued" && q.target.startsWith("runner:")) return RUNNER_HINT;
+    return null;
+  }
+
+  view(t: CodingTaskRow): CodingTask {
+    let docs: CodingTask["docs"] = [];
+    try {
+      docs = JSON.parse(t.docs || "[]");
+    } catch {
+      docs = [];
+    }
+    return {
+      id: t.id,
+      projectId: t.project_id,
+      title: t.title,
+      body: t.body,
+      stage: t.stage,
+      spec: t.spec,
+      branch: t.branch,
+      prNumber: t.pr_number,
+      prUrl: t.pr_url,
+      headSha: t.head_sha,
+      previewUrl: t.preview_url,
+      deployUrl: t.deploy_url,
+      error: t.stage_error,
+      docs,
+      waiting: this.waiting(t.id),
+      createdAt: t.created_at,
+    };
+  }
+
+  private async changed(t: Pick<CodingTaskRow, "id" | "project_id">): Promise<void> {
+    await this.publish({ type: "coding.updated", projectId: t.project_id, taskId: t.id });
+  }
+
+  /** Moves a task to a stage (refusing moves the pipeline doesn't allow) and sets columns with it. */
+  private async move(t: CodingTaskRow, stage: CodingStage, patch: Partial<Record<keyof CodingTaskRow, string | number | null>> = {}): Promise<CodingTaskRow> {
+    if (t.stage !== stage && !canMove(t.stage, stage)) throw new Error(`[bad_stage] Can't go from ${STAGE_LABELS[t.stage]} to ${STAGE_LABELS[stage]}`);
+    const cols = Object.keys(patch) as (keyof CodingTaskRow)[];
+    const sets = ["stage = ?", ...cols.map((c) => `${c} = ?`)];
+    if (stage === "failed") this.setKv(`failed:${t.id}`, t.stage);
+    await this.env.DB.prepare(`UPDATE tasks SET ${sets.join(", ")} WHERE id = ?`)
+      .bind(stage, ...cols.map((c) => patch[c] ?? null), t.id)
+      .run();
+    const next = { ...t, ...patch, stage } as CodingTaskRow;
+    await this.changed(next);
+    return next;
+  }
+
+  private async fail(t: CodingTaskRow, error: string): Promise<void> {
+    await this.move(t, "failed", { stage_error: error.slice(0, 4000) });
+  }
+
+  // ------------------------------------------------------------ creating + human gates
+
+  async create(input: { projectId: string; title: string; body: string; docs: { name: string; text: string }[] }): Promise<CodingTask> {
+    const p = await this.project(input.projectId);
+    if (!p.coding.repo) throw new Error("[no_repo] Pick a GitHub repository for this project first");
+    if (!p.coding.agent) throw new Error("[no_agent] Pick the coding agent for this project first");
+    const id = newId("task");
+    const now = Date.now();
+    await this.env.DB.prepare(
+      `INSERT INTO tasks (id, account_id, project_id, title, body, services, estimate_min, estimating, status, position, created_by, created_at, kind, stage, branch, docs)
+       VALUES (?, ?, ?, ?, ?, '["github"]', 0, 0, 'running', 0, 'user', ?, 'spec_to_pr', 'drafting_spec', ?, ?)`,
+    )
+      .bind(id, this.accountId(), p.id, input.title, input.body, now, branchFor(id, input.title), JSON.stringify(input.docs.slice(0, 10)))
+      .run();
+    const t = await this.task(id);
+    await this.changed(t);
+    await this.dispatch(t, "spec");
+    return this.view(await this.task(id));
+  }
+
+  async editSpec(taskId: string, spec: string): Promise<CodingTask> {
+    const t = await this.task(taskId);
+    if (t.stage !== "spec_review") throw new Error("[bad_stage] The spec can only be edited while it's in review");
+    await this.env.DB.prepare(`UPDATE tasks SET spec = ? WHERE id = ?`).bind(spec, t.id).run();
+    await this.changed(t);
+    return this.view({ ...t, spec });
+  }
+
+  async approve(taskId: string): Promise<CodingTask> {
+    const t = await this.move(await this.task(taskId), "implementing", { stage_error: null });
+    await this.dispatch(t, "build");
+    return this.view(await this.task(taskId));
+  }
+
+  /** Feedback on the spec (redraft it) or on the PR (another implementation pass). */
+  async requestChanges(taskId: string, feedback: string): Promise<CodingTask> {
+    const t0 = await this.task(taskId);
+    this.setKv(`feedback:${t0.id}`, feedback);
+    if (t0.stage === "spec_review") await this.dispatch(await this.move(t0, "drafting_spec", { stage_error: null }), "spec");
+    else if (t0.stage === "pr_review") await this.dispatch(await this.move(t0, "implementing", { stage_error: null }), "build");
+    else throw new Error("[bad_stage] Changes can be asked for on the spec or the PR");
+    return this.view(await this.task(taskId));
+  }
+
+  async retry(taskId: string): Promise<CodingTask> {
+    const t = await this.task(taskId);
+    const failed = (t.stage === "failed" ? this.kv(`failed:${t.id}`) : null) as CodingStage | null;
+    if (!failed) throw new Error("[bad_stage] Only a failed task can be retried");
+    const purpose: JobPurpose = failed === "drafting_spec" ? "spec" : failed === "implementing" ? "build" : "promote";
+    const stage: CodingStage = purpose === "spec" ? "drafting_spec" : purpose === "build" ? "implementing" : "deploying";
+    await this.dispatch(await this.move(t, stage, { stage_error: null }), purpose);
+    return this.view(await this.task(taskId));
+  }
+
+  async cancel(taskId: string): Promise<CodingTask> {
+    const t = await this.task(taskId);
+    for (const j of this.sql.exec<JobRow>(`SELECT * FROM coding_jobs WHERE task_id = ? AND status != 'done'`, t.id).toArray()) {
+      if (j.sent_to) this.runnerSocket(j.sent_to)?.send(JSON.stringify({ type: "cancel", jobId: j.id }));
+      this.sql.exec(`UPDATE coding_jobs SET status = 'done', finished_at = ? WHERE id = ?`, Date.now(), j.id);
+    }
+    this.sql.exec(`DELETE FROM deploy_checks WHERE task_id = ?`, t.id);
+    await this.move(t, "cancelled");
+    await this.env.DB.prepare(`UPDATE tasks SET status = 'cancelled', finished_at = ? WHERE id = ?`).bind(Date.now(), t.id).run();
+    return this.view(await this.task(taskId));
+  }
+
+  async list(projectId: string): Promise<CodingTask[]> {
+    const rows = await this.env.DB.prepare(`SELECT * FROM tasks WHERE account_id = ? AND project_id = ? AND kind = 'spec_to_pr' ORDER BY created_at DESC LIMIT 100`).bind(this.accountId(), projectId).all<CodingTaskRow>();
+    return rows.results.map((r) => this.view(r));
+  }
+
+  events(taskId: string, limit = 400): CodingEvent[] {
+    return this.sql
+      .exec<{ seq: number; job_id: string; purpose: JobPurpose; event: string; at: number }>(`SELECT * FROM (SELECT * FROM coding_events WHERE task_id = ? ORDER BY seq DESC LIMIT ?) ORDER BY seq`, taskId, limit)
+      .toArray()
+      .map((r) => ({ seq: r.seq, jobId: r.job_id, purpose: r.purpose, event: JSON.parse(r.event) as AgentEvent, at: r.at }));
+  }
+
+  // ------------------------------------------------------------ jobs
+
+  /** Starts the work for a purpose: a job on the agent's host, or a server-side deploy step. */
+  private async dispatch(t: CodingTaskRow, purpose: JobPurpose): Promise<void> {
+    const p = await this.project(t.project_id);
+    const agent = p.coding.agent;
+    if (!agent || !p.coding.repo) return this.fail(t, "The project has no repository or agent set up");
+    if (purpose === "preview" || purpose === "promote") {
+      const kind = p.coding.deploy.kind;
+      if (kind === "none") {
+        if (purpose === "promote") await this.move(t, "deployed");
+        return;
+      }
+      if (kind === "vercel") return this.serverDeploy(t, purpose, null);
+    }
+    const target = agent.host === "cloud" ? "cloud" : `runner:${agent.runnerId ?? "*"}`;
+    const jobId = newId("job");
+    this.sql.exec(`INSERT INTO coding_jobs (id, task_id, purpose, target, status, created_at) VALUES (?, ?, ?, ?, 'queued', ?)`, jobId, t.id, purpose, target, Date.now());
+    await this.send(this.sql.exec<JobRow>(`SELECT * FROM coding_jobs WHERE id = ?`, jobId).toArray()[0]);
+  }
+
+  /** Builds the job (fresh tokens) for a queued row and hands it to its host, if one is there. */
+  private async send(row: JobRow): Promise<void> {
+    const t = await this.task(row.task_id).catch(() => null);
+    if (!t) return void this.sql.exec(`UPDATE coding_jobs SET status = 'done', finished_at = ? WHERE id = ?`, Date.now(), row.id);
+    let job: CodingJob;
+    try {
+      job = await this.buildJob(row, t);
+    } catch (err) {
+      this.sql.exec(`UPDATE coding_jobs SET status = 'done', finished_at = ? WHERE id = ?`, Date.now(), row.id);
+      return this.onFailure(t, row.purpose, (err as Error).message);
+    }
+    if (row.target === "cloud") {
+      const r = await this.env.COMPUTER.get(this.env.COMPUTER.idFromName(this.accountId())).startCodingJob(this.accountId(), job);
+      if (!r.accepted) {
+        this.sql.exec(`UPDATE coding_jobs SET status = 'done', finished_at = ? WHERE id = ?`, Date.now(), row.id);
+        return this.onFailure(t, row.purpose, r.error ?? "The Computer couldn't start the job");
+      }
+      this.sql.exec(`UPDATE coding_jobs SET status = 'sent', sent_to = 'cloud' WHERE id = ?`, row.id);
+    } else {
+      const ws = this.pickRunner(row.target.slice("runner:".length), job.op === "spec" || job.op === "build" ? job.driver : null);
+      if (!ws) return void (await this.changed(t)); // stays queued until a runner connects
+      ws.ws.send(JSON.stringify({ type: "job", job }));
+      this.sql.exec(`UPDATE coding_jobs SET status = 'sent', sent_to = ? WHERE id = ?`, ws.runnerId, row.id);
+    }
+    await this.changed(t);
+  }
+
+  private async buildJob(row: JobRow, t: CodingTaskRow): Promise<CodingJob> {
+    const p = await this.project(t.project_id);
+    const repo = p.coding.repo!;
+    const agent = p.coding.agent!;
+    const source = scm(this.env);
+    const { token } = await source.accessToken(repo.installationId);
+    const base = { jobId: row.id, taskId: t.id, branch: t.branch ?? branchFor(t.id, t.title), repo: { fullName: repo.fullName, cloneUrl: repo.cloneUrl, authUrl: source.authedCloneUrl(repo, token), defaultBranch: repo.defaultBranch } };
+    const feedback = this.kv(`feedback:${t.id}`);
+    // Our own agent (API keys): the account's OpenRouter key goes with the job, never stored with it.
+    let llm: { apiKey: string; baseUrl: string; model: string } | null = null;
+    if ((row.purpose === "spec" || row.purpose === "build") && agent.driver === "shipwith") {
+      const apiKey = await resolveOpenRouterKey(this.env, this.accountId());
+      if (!apiKey) throw new Error("The shipwith agent runs on your OpenRouter key: connect one under Connect apps");
+      llm = { apiKey, baseUrl: this.env.OPENROUTER_BASE_URL, model: agent.model || this.env.DEFAULT_MODEL };
+    }
+    if (row.purpose === "spec") {
+      let docs: { name: string; text: string }[] = [];
+      try {
+        docs = JSON.parse(t.docs || "[]");
+      } catch {
+        docs = [];
+      }
+      return { ...base, op: "spec", driver: agent.driver, model: agent.model, resume: t.agent_session, llm, prompt: specPrompt({ repo: repo.fullName, title: t.title, body: t.body, docs, feedback, previous: t.spec }) };
+    }
+    if (row.purpose === "build") {
+      if (!t.spec) throw new Error("There's no approved spec to build");
+      return { ...base, op: "build", driver: agent.driver, model: agent.model, resume: t.agent_session, llm, prompt: buildPrompt(t.spec, feedback), commitMessage: `${t.title}\n\nImplements the approved spec (shipwith task ${t.id}).` };
+    }
+    const ref = t.head_sha;
+    if (!ref) throw new Error("Nothing to deploy yet");
+    if (p.coding.deploy.kind === "shipwith-cloudflare") return { ...base, op: "artifact", ref };
+    const cf = await cloudflareConnector(this.env, this.accountId());
+    if (!cf) throw new Error("Connect your Cloudflare account first");
+    if (!cf.apiToken && agent.host === "cloud") throw new Error("Cloud agents deploy with a Cloudflare API token; a wrangler login only exists on your runner's machine");
+    return {
+      ...base,
+      op: "deploy",
+      ref,
+      mode: row.purpose === "preview" ? "preview" : "promote",
+      app: { slug: p.coding.appSlug ?? appSlug(repo.fullName), repo: repo.fullName },
+      prNumber: t.pr_number,
+      previewUrl: t.preview_url,
+      vars: await backendVars(this.env, this.accountId(), p.supabase_ref),
+      cloudflare: cf,
+    };
+  }
+
+  async jobEvent(jobId: string, event: AgentEvent): Promise<void> {
+    const row = this.sql.exec<JobRow>(`SELECT * FROM coding_jobs WHERE id = ?`, jobId).toArray()[0];
+    if (!row || row.status === "done") return;
+    const at = Date.now();
+    let seq = 0;
+    if (event.type !== "output.delta") {
+      this.sql.exec(`INSERT INTO coding_events (task_id, job_id, purpose, event, at) VALUES (?, ?, ?, ?, ?)`, row.task_id, jobId, row.purpose, JSON.stringify(event), at);
+      seq = this.sql.exec<{ s: number }>(`SELECT last_insert_rowid() AS s`).toArray()[0].s;
+    }
+    await this.publish({ type: "coding.event", taskId: row.task_id, event: { seq, jobId, purpose: row.purpose, event, at } });
+  }
+
+  async jobResult(jobId: string, result: JobResult): Promise<void> {
+    const row = this.sql.exec<JobRow>(`SELECT * FROM coding_jobs WHERE id = ?`, jobId).toArray()[0];
+    if (!row || row.status === "done") return;
+    this.sql.exec(`UPDATE coding_jobs SET status = 'done', finished_at = ? WHERE id = ?`, Date.now(), jobId);
+    const t = await this.task(row.task_id).catch(() => null);
+    if (!t || t.stage === "cancelled") return; // the task (or its project) was deleted meanwhile
+    if (!result.ok) return this.onFailure(t, row.purpose, result.error ?? "The job failed");
+    try {
+      if (row.purpose === "spec") {
+        this.setKv(`feedback:${t.id}`, null);
+        await this.move(t, "spec_review", { spec: result.text ?? "", agent_session: result.sessionId ?? t.agent_session, stage_error: null });
+      } else if (row.purpose === "build") await this.built(t, result);
+      else {
+        let artifact: BuildArtifact | null = result.artifact ?? null;
+        if (result.artifactKey) {
+          if (!result.artifactKey.startsWith(`coding-artifacts/${this.accountId()}/`)) throw new Error("That build belongs to another account");
+          const obj = await this.env.FILES.get(result.artifactKey);
+          artifact = obj ? ((await obj.json()) as BuildArtifact) : null;
+          await this.env.FILES.delete(result.artifactKey);
+        }
+        if (artifact) await this.serverDeploy(t, row.purpose, artifact);
+        else if (result.deploy) await this.recordDeploy(t, row.purpose, result.deploy);
+        else throw new Error("The host returned no build");
+      }
+    } catch (err) {
+      await this.onFailure(await this.task(t.id), row.purpose, (err as Error).message);
+    }
+  }
+
+  private async onFailure(t: CodingTaskRow, purpose: JobPurpose, error: string): Promise<void> {
+    if (purpose === "preview") {
+      // A failed preview doesn't block the review; it's noted on the task.
+      await this.env.DB.prepare(`UPDATE tasks SET stage_error = ? WHERE id = ?`).bind(`Preview failed: ${error}`.slice(0, 4000), t.id).run();
+      return this.changed(t);
+    }
+    if (t.stage === "failed" || t.stage === "cancelled" || t.stage === "deployed") return;
+    await this.fail(t, error);
+  }
+
+  /** The implementation is pushed: open (or update) the PR, then deploy its preview. */
+  private async built(t: CodingTaskRow, result: JobResult): Promise<void> {
+    const p = await this.project(t.project_id);
+    const repo = p.coding.repo!;
+    const source = scm(this.env);
+    this.setKv(`feedback:${t.id}`, null);
+    const summary = result.text?.trim() || "Implemented the spec.";
+    let pr = { number: t.pr_number, url: t.pr_url };
+    if (!t.pr_number) {
+      const agent = p.coding.agent ? DRIVER_LABELS[p.coding.agent.driver] : "shipwith";
+      const body = `${summary}\n\n<details><summary>Approved spec</summary>\n\n${t.spec ?? ""}\n\n</details>\n\n---\nOpened by shipwith (${agent}, ${result.changedFiles ?? "?"} files changed). Review and merge here; shipwith deploys after the merge.`;
+      const opened = await source.openPullRequest({ installationId: repo.installationId, repo: repo.fullName, head: t.branch!, base: repo.defaultBranch, title: t.title, body });
+      pr = { number: opened.number, url: opened.url };
+    } else {
+      await source.comment(repo.installationId, repo.fullName, t.pr_number, `shipwith pushed an update:\n\n${summary}`).catch(() => {});
+    }
+    const next = await this.move(t, "pr_review", { pr_number: pr.number, pr_url: pr.url, head_sha: result.sha ?? t.head_sha, agent_session: result.sessionId ?? t.agent_session, stage_error: null });
+    await this.dispatch(next, "preview");
+  }
+
+  // ------------------------------------------------------------ deploys
+
+  private async serverDeploy(t: CodingTaskRow, purpose: JobPurpose, artifact: BuildArtifact | null): Promise<void> {
+    const p = await this.project(t.project_id);
+    const repo = p.coding.repo!;
+    const target = await serverTarget(this.env, this.accountId(), p.coding.deploy.kind as "shipwith-cloudflare" | "vercel");
+    const ctx = { app: { slug: p.coding.appSlug ?? appSlug(repo.fullName), repo: repo.fullName }, branch: t.branch ?? "", sha: t.head_sha ?? "", prNumber: t.pr_number, artifact, vars: await backendVars(this.env, this.accountId(), p.supabase_ref) };
+    let res: DeployResult;
+    try {
+      res = purpose === "preview" ? await target.preview(ctx) : await target.promote(ctx);
+    } catch (err) {
+      return this.onFailure(t, purpose, (err as Error).message);
+    }
+    if (res.status === "building") {
+      const until = this.sql.exec<{ until: number }>(`SELECT until FROM deploy_checks WHERE task_id = ? AND purpose = ?`, t.id, purpose).toArray()[0]?.until ?? Date.now() + VERCEL_MAX_MS;
+      if (Date.now() > until) return this.onFailure(t, purpose, "The deployment didn't finish within 30 minutes");
+      this.sql.exec(`INSERT INTO deploy_checks (task_id, purpose, next_at, until) VALUES (?, ?, ?, ?) ON CONFLICT(task_id, purpose) DO UPDATE SET next_at = excluded.next_at`, t.id, purpose, Date.now() + VERCEL_POLL_MS, until);
+      await this.armAlarm();
+      return this.changed(t);
+    }
+    this.sql.exec(`DELETE FROM deploy_checks WHERE task_id = ? AND purpose = ?`, t.id, purpose);
+    await this.recordDeploy(t, purpose, res);
+  }
+
+  private async recordDeploy(t: CodingTaskRow, purpose: JobPurpose, res: DeployResult): Promise<void> {
+    if (res.status === "failed") return this.onFailure(t, purpose, res.detail ?? "The deployment failed");
+    if (purpose === "preview") {
+      await this.env.DB.prepare(`UPDATE tasks SET preview_url = ? WHERE id = ?`).bind(res.url, t.id).run();
+      const p = await this.project(t.project_id);
+      if (res.url && t.pr_number && p.coding.repo) await scm(this.env).comment(p.coding.repo.installationId, p.coding.repo.fullName, t.pr_number, `Preview: ${res.url}`).catch(() => {});
+      return this.changed(t);
+    }
+    await this.move(t, "deployed", { deploy_url: res.url, stage_error: null });
+    await this.env.DB.prepare(`UPDATE tasks SET status = 'done', finished_at = ? WHERE id = ?`).bind(Date.now(), t.id).run();
+  }
+
+  private async armAlarm(): Promise<void> {
+    const next = this.sql.exec<{ n: number | null }>(`SELECT MIN(next_at) AS n FROM deploy_checks`).toArray()[0]?.n;
+    if (!next) return;
+    const cur = await this.ctx.storage.getAlarm();
+    if (!cur || cur > next) await this.ctx.storage.setAlarm(next);
+  }
+
+  /** Polls deployments that were still building (Vercel). */
+  async alarm(): Promise<void> {
+    const due = this.sql.exec<{ task_id: string; purpose: JobPurpose }>(`SELECT task_id, purpose FROM deploy_checks WHERE next_at <= ?`, Date.now()).toArray();
+    for (const d of due) {
+      const t = await this.task(d.task_id).catch(() => null);
+      if (!t) this.sql.exec(`DELETE FROM deploy_checks WHERE task_id = ?`, d.task_id);
+      else await this.serverDeploy(t, d.purpose, null);
+    }
+    await this.armAlarm();
+  }
+
+  // ------------------------------------------------------------ source control events
+
+  async scmEvent(ev: ScmEvent): Promise<void> {
+    if (ev.type !== "pr.closed" && ev.type !== "pr.review") return;
+    const t = await this.env.DB.prepare(
+      `SELECT t.* FROM tasks t JOIN projects p ON p.id = t.project_id
+       WHERE t.account_id = ? AND t.kind = 'spec_to_pr' AND t.pr_number = ? AND json_extract(p.repo, '$.fullName') = ? ORDER BY t.created_at DESC LIMIT 1`,
+    )
+      .bind(this.accountId(), ev.number, ev.repo)
+      .first<CodingTaskRow>();
+    if (!t) return;
+    if (ev.type === "pr.review") {
+      if (ev.state === "changes_requested" && t.stage === "pr_review" && ev.body.trim()) await this.requestChanges(t.id, ev.body);
+      return;
+    }
+    if (t.stage !== "pr_review" && t.stage !== "implementing") return;
+    if (!ev.merged) {
+      await this.cancel(t.id);
+      return;
+    }
+    const merged = await this.move(t, "merged", { head_sha: ev.mergeSha ?? t.head_sha });
+    const p = await this.project(t.project_id);
+    if (p.coding.deploy.kind === "none") {
+      await this.move(merged, "deployed");
+      await this.env.DB.prepare(`UPDATE tasks SET status = 'done', finished_at = ? WHERE id = ?`).bind(Date.now(), t.id).run();
+      return;
+    }
+    await this.dispatch(await this.move(merged, "deploying"), "promote");
+  }
+
+  // ------------------------------------------------------------ runners
+
+  private runnerSockets(): { ws: WebSocket; runnerId: string; drivers: string[] }[] {
+    return this.ctx
+      .getWebSockets("runner")
+      .map((ws) => ({ ws, a: ws.deserializeAttachment() as RunnerAttachment | null }))
+      .filter((x) => x.a?.runner)
+      .map((x) => ({ ws: x.ws, runnerId: x.a!.runnerId, drivers: x.a!.drivers }));
+  }
+
+  private runnerSocket(runnerId: string): WebSocket | null {
+    return this.runnerSockets().find((r) => r.runnerId === runnerId)?.ws ?? null;
+  }
+
+  private pickRunner(want: string, driver: string | null) {
+    const all = this.runnerSockets().filter((r) => !driver || r.drivers.includes(driver));
+    return (want === "*" ? all[0] : all.find((r) => r.runnerId === want)) ?? null;
+  }
+
+  async runnerMessage(ws: WebSocket, m: RunnerMessage): Promise<void> {
+    if (m.type === "event") return this.jobEvent(m.jobId, m.event);
+    if (m.type === "result") return this.jobResult(m.jobId, m.result);
+    if (m.type !== "hello") return;
+    const drivers = m.drivers.filter((d) => d.status.installed && d.status.signedIn !== false).map((d) => d.id);
+    ws.serializeAttachment({ runner: true, runnerId: m.runnerId, drivers } satisfies RunnerAttachment);
+    this.sql.exec(
+      `INSERT INTO runners (id, name, platform, drivers, connected, last_seen) VALUES (?, ?, ?, ?, 1, ?)
+       ON CONFLICT(id) DO UPDATE SET name = excluded.name, platform = excluded.platform, drivers = excluded.drivers, connected = 1, last_seen = excluded.last_seen`,
+      m.runnerId,
+      m.name.slice(0, 80),
+      m.platform.slice(0, 40),
+      JSON.stringify(m.drivers),
+      Date.now(),
+    );
+    await this.publish({ type: "runners.updated" });
+    // Hand over the jobs that were waiting for a runner (and any this runner had when it dropped).
+    const waiting = this.sql.exec<JobRow>(`SELECT * FROM coding_jobs WHERE status = 'queued' AND target IN (?, 'runner:*') ORDER BY created_at`, `runner:${m.runnerId}`).toArray();
+    for (const j of waiting) await this.send(j);
+  }
+
+  async runnerClosed(ws: WebSocket): Promise<void> {
+    const a = ws.deserializeAttachment() as RunnerAttachment | null;
+    if (!a?.runner) return;
+    if (this.runnerSockets().some((r) => r.runnerId === a.runnerId && r.ws !== ws)) return;
+    this.sql.exec(`UPDATE runners SET connected = 0, last_seen = ? WHERE id = ?`, Date.now(), a.runnerId);
+    // Work it was doing goes back in the queue; it re-runs when the runner reconnects.
+    this.sql.exec(`UPDATE coding_jobs SET status = 'queued', sent_to = NULL WHERE status = 'sent' AND sent_to = ?`, a.runnerId);
+    await this.publish({ type: "runners.updated" });
+  }
+
+  runners(): RunnerInfo[] {
+    const live = new Set(this.runnerSockets().map((r) => r.runnerId));
+    return this.sql
+      .exec<{ id: string; name: string; platform: string; drivers: string; last_seen: number }>(`SELECT * FROM runners ORDER BY last_seen DESC`)
+      .toArray()
+      .map((r) => ({ id: r.id, name: r.name, platform: r.platform, drivers: JSON.parse(r.drivers), connected: live.has(r.id), lastSeen: r.last_seen }));
+  }
+
+  forgetRunner(runnerId: string): void {
+    this.sql.exec(`DELETE FROM runners WHERE id = ?`, runnerId);
+  }
+}

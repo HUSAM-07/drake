@@ -1,4 +1,5 @@
 // Thin REST client for the shipwith app server.
+import type { AgentHost, CodingEvent, CodingTask, DeployKind, DriverId, DriverStatus, ProjectCoding, Repo, RunnerInfo } from "@shipwith/core";
 import type { Approval, Attachment, BotSummary, ContextMapData, Group, MemoryItem, Project, Routine, RunRecord, Skill, Span, Task, TranscriptEntry } from "@shipwith/core";
 import type { PreparedImage } from "./images";
 
@@ -230,4 +231,41 @@ export const api = {
   unlinkProvider: (provider: string, subject: string) => req("DELETE", `/api/auth/identities/${provider}/${encodeURIComponent(subject)}`),
   updateLink: (id: string, b: { proactive?: boolean; activeBotId?: string }) => req("PATCH", `/api/links/${id}`, b),
   deleteLink: (id: string) => req("DELETE", `/api/links/${id}`),
+
+  // coding agents (spec → PR → deploy)
+  codingSetup: () => req<CodingSetup>("GET", "/api/coding/setup"),
+  githubInstall: () => req<{ url: string }>("POST", "/api/github/install"),
+  githubRepos: () => req<Repo[]>("GET", "/api/github/repos"),
+  removeGithubInstallation: (id: string) => req("DELETE", `/api/github/installations/${id}`),
+  projectCoding: (projectId: string) => req<{ coding: ProjectCoding; tasks: CodingTask[] }>("GET", `/api/projects/${projectId}/coding`),
+  setProjectCoding: (projectId: string, b: { repo?: string | null; agent?: { driver: DriverId; host: AgentHost; runnerId?: string | null; model?: string | null } | null; deploy?: { kind: DeployKind | "none" } }) =>
+    req<ProjectCoding>("PUT", `/api/projects/${projectId}/coding`, b),
+  createSpec: (projectId: string, b: { title: string; body: string; docs: { name: string; text: string }[] }) => req<CodingTask>("POST", `/api/projects/${projectId}/specs`, b),
+  codingTask: (id: string) => req<{ task: CodingTask; events: CodingEvent[] }>("GET", `/api/coding/tasks/${id}`),
+  editSpec: (id: string, spec: string) => req<CodingTask>("PUT", `/api/coding/tasks/${id}/spec`, { spec }),
+  approveSpec: (id: string) => req<CodingTask>("POST", `/api/coding/tasks/${id}/approve`),
+  requestChanges: (id: string, feedback: string) => req<CodingTask>("POST", `/api/coding/tasks/${id}/changes`, { feedback }),
+  retryCoding: (id: string) => req<CodingTask>("POST", `/api/coding/tasks/${id}/retry`),
+  cancelCoding: (id: string) => req<CodingTask>("POST", `/api/coding/tasks/${id}/cancel`),
+  forgetRunner: (id: string) => req("DELETE", `/api/runners/${id}`),
+  connectVercel: (token: string, teamId: string) => req<{ label: string }>("PUT", "/api/connectors/vercel", { token, teamId }),
+  connectCloudflare: (apiToken: string, accountId: string) => req<{ label: string }>("PUT", "/api/connectors/cloudflare", { apiToken, accountId }),
+  connectCloudflareLogin: (accountId: string) => req<{ label: string }>("PUT", "/api/connectors/cloudflare", { useWranglerLogin: true, accountId: accountId || undefined }),
+  claudeStatus: () => req<CloudClaude>("GET", "/api/computer/claude"),
+  claudeLoginStart: () => req<{ output: string; url: string | null }>("POST", "/api/computer/claude/login"),
+  claudeLoginCode: (code: string) => req<{ output: string; status: DriverStatus }>("POST", "/api/computer/claude/login/code", { code }),
+  claudeLoginCancel: () => req("DELETE", "/api/computer/claude/login"),
+  claudeLogout: () => req<DriverStatus>("POST", "/api/computer/claude/logout"),
 };
+
+export type CloudClaude = DriverStatus & { available: boolean };
+
+export interface CodingSetup {
+  entitlements: { plan: "free" | "starter" | "pro" | "max"; codingAgents: boolean; managedDeploys: boolean };
+  github: { available: boolean; installations: { installationId: string; login: string }[] };
+  managedDeploys: { available: boolean; domain: string | null };
+  vercel: { connected: boolean; teamId?: string | null };
+  cloudflare: { connected: boolean; accountId?: string | null; mode?: "token" | "wrangler" };
+  runners: RunnerInfo[];
+  cloudClaude: CloudClaude;
+}

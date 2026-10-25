@@ -45,6 +45,7 @@ import { boardTasks, getProject, listProjects, migrateSections, toProject, uniqu
 import { IMAGE_TYPES, loadAttachments, MAX_UPLOAD_BYTES, storeImage, verifyFileSig } from "./files";
 import { createLinkCode, handleTelegramUpdate, setupTelegram, type TelegramConfig } from "./connectors/telegram";
 import type { AccountRow, AccountSettings, BotRow, Env } from "./env";
+import { codingApi, codingPublic } from "./coding-api";
 
 export const app = new Hono<AppEnv>();
 
@@ -314,6 +315,9 @@ app.get("/api/realtime", async (c) => {
   req.headers.set("x-shipwith-client", c.req.query("client") ?? "web");
   return hubStub(c.env, acct.id).fetch(req);
 });
+
+// Coding agents: the runner socket, GitHub's install callback and webhooks.
+app.route("/", codingPublic);
 
 // =================================================================== authenticated
 
@@ -988,6 +992,7 @@ api.delete("/links/:lid", async (c) => {
   return c.json({ ok: true });
 });
 
+api.route("/", codingApi);
 app.route("/api", api);
 
 // =================================================================== webhooks
@@ -1050,6 +1055,16 @@ app.post("/internal/step", async (c) => {
   if (!secret || !timingSafeEqual(c.req.header("x-shipwith-internal") ?? c.req.header("x-drake-internal") ?? "", secret)) return c.json({ error: "forbidden" }, 403);
   const b = await c.req.json<{ botId: string; runId: string; name: string; input: StepInput }>();
   return c.json(await botStub(c.env, b.botId).step(b.runId, b.name, b.input));
+});
+
+/** Sets an account's plan (billing will do this; until then it's an operator action). */
+app.post("/internal/plan", async (c) => {
+  const secret = c.env.INTERNAL_SECRET;
+  if (!secret || !timingSafeEqual(c.req.header("x-shipwith-internal") ?? "", secret)) return c.json({ error: "forbidden" }, 403);
+  const b = await c.req.json<{ email: string; plan: string }>();
+  if (!["free", "starter", "pro", "max"].includes(b.plan)) return c.json({ error: "bad_plan" }, 400);
+  const r = await c.env.DB.prepare(`UPDATE accounts SET plan = ? WHERE email = ?`).bind(b.plan, (b.email ?? "").toLowerCase()).run();
+  return c.json({ ok: (r.meta.changes ?? 0) > 0 });
 });
 
 app.all("/api/*", (c) => c.json({ error: "not_found" }, 404));

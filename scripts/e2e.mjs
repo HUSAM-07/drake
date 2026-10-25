@@ -216,6 +216,172 @@ async function socialChecks(passwordUser) {
   ok((await exchange((await social("apple", { test: { sub: `004.link-${stamp}`, email: `linked.${stamp}@icloud.test` } })).code)).json.created === true, "a disconnected Apple ID no longer opens that account");
 }
 
+// ---------------------------------------------------------------- coding agents (spec → PR → deploy)
+// A local `shipwith runner` with fake claude/codex on its PATH, the fake GitHub App (bare git repos),
+// fake Workers for Platforms. Needs E2E_INTERNAL_SECRET (to set the plan) and the server's
+// GITHUB_WEBHOOK_SECRET as E2E_GITHUB_WEBHOOK_SECRET.
+async function codingChecks(email) {
+  console.log("coding agents");
+  const fakeAgents = new URL("./fake-agents", import.meta.url).pathname;
+  const cli = new URL("../apps/cli/dist/index.js", import.meta.url).pathname;
+  const { mkdirSync, mkdtempSync, symlinkSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { spawn } = await import("node:child_process");
+  const task = async (id) => (await api("GET", `/api/coding/tasks/${id}`)).json;
+  const stageIs = (id, stage, label, timeout = 60000) => until(async () => ((await task(id)).task?.stage === stage ? task(id) : null), label, timeout);
+  const fakeState = async () => (await fetch(`${FAKE}/github/__state`)).json();
+
+  const setup = (await api("GET", "/api/coding/setup")).json;
+  ok(setup.entitlements?.plan === "free" && setup.github.available && setup.runners.length === 0, "coding setup: free plan, GitHub available, no runners yet");
+  const inst = await api("POST", "/api/github/install");
+  const state = new URL(inst.json.url).searchParams.get("state");
+  ok(/\/apps\/shipwith-test\/installations\/new/.test(inst.json.url) && state, "install the GitHub App with a signed state");
+  const forged = await fetch(`${BASE}/api/github/callback?installation_id=777&state=${state}x`, { redirect: "manual" });
+  ok(/github=error/.test(forged.headers.get("location") ?? ""), "a forged install state is refused");
+  const cb = await fetch(`${BASE}/api/github/callback?installation_id=777&setup_action=install&state=${encodeURIComponent(state)}`, { redirect: "manual" });
+  ok(cb.status === 302 && /github=connected/.test(cb.headers.get("location") ?? ""), "the install callback records the installation");
+  const repos = (await api("GET", "/api/github/repos")).json;
+  ok(repos.length === 1 && repos[0].fullName === "acme/todo" && repos[0].installationId === "777", "repos come from the installation (app JWT → installation token)");
+
+  const project = (await api("POST", "/api/projects", { name: "Todo app" })).json;
+  const codexCloud = await api("PUT", `/api/projects/${project.id}/coding`, { repo: "acme/todo", agent: { driver: "codex", host: "cloud" }, deploy: { kind: "none" } });
+  ok(codexCloud.status === 400 && codexCloud.json.error === "codex_local_only", "Codex can't run in the cloud (OpenAI forbids hosted app-server sign-in)");
+  const managedFree = await api("PUT", `/api/projects/${project.id}/coding`, { repo: "acme/todo", agent: { driver: "claude-code", host: "local" }, deploy: { kind: "shipwith-cloudflare" } });
+  ok(managedFree.status === 402 && managedFree.json.error === "upgrade_required", "hosted deploys need a paid plan");
+  const specFree = await api("POST", `/api/projects/${project.id}/specs`, { title: "Add dark mode" });
+  ok(specFree.status === 402 && specFree.json.error === "upgrade_required", "coding agents need a paid plan");
+  const plan = await fetch(`${BASE}/internal/plan`, { method: "POST", headers: { "content-type": "application/json", "x-shipwith-internal": process.env.E2E_INTERNAL_SECRET ?? "" }, body: JSON.stringify({ email, plan: "pro" }) });
+  ok(plan.status === 200 && (await api("GET", "/api/coding/setup")).json.entitlements.codingAgents, "on Pro, coding agents and hosted deploys unlock");
+  const cfg = await api("PUT", `/api/projects/${project.id}/coding`, { repo: "acme/todo", agent: { driver: "claude-code", host: "local" }, deploy: { kind: "shipwith-cloudflare" } });
+  ok(cfg.status === 200 && cfg.json.repo.fullName === "acme/todo" && /^todo(-\d+)?$/.test(cfg.json.appSlug), "the project points at the repo, Claude Code on a local runner, hosted deploys");
+  // The local database outlives fixture restarts, so the slug may be todo-2…; PR numbers restart at 1.
+  const slug = cfg.json.appSlug;
+
+  const created = await api("POST", `/api/projects/${project.id}/specs`, { title: "Add dark mode", body: "A toggle in the header.", docs: [{ name: "brief.md", text: "Users keep asking for dark mode." }] });
+  const tid = created.json.id;
+  ok(created.status === 200 && created.json.stage === "drafting_spec" && /npx shipwith runner/.test(created.json.waiting ?? ""), "a spec task waits for a runner when none is connected");
+  if (process.env.E2E_DEBUG) console.log(JSON.stringify(created));
+
+  const home = mkdtempSync(join(tmpdir(), "shipwith-runner-"));
+  // A PATH with only the fake agents, node and the system's git: never the real claude/codex
+  // (which would spend the developer's own plan).
+  mkdirSync(join(home, "bin"));
+  symlinkSync(process.execPath, join(home, "bin", "node"));
+  const runner = spawn(process.execPath, [cli, "runner", "--name", "e2e-laptop"], {
+    env: { ...process.env, PATH: `${fakeAgents}:${join(home, "bin")}:/usr/bin:/bin:/usr/sbin:/sbin`, FAKE_WRANGLER_LOG: join(home, "wrangler.log"), FAKE_WRANGLER_LOGIN: "1", SHIPWITH_URL: BASE, SHIPWITH_TOKEN: token, SHIPWITH_CONFIG: join(home, "config.json"), SHIPWITH_RUNNER_ROOT: join(home, "work") },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let runnerLog = "";
+  runner.stdout.on("data", (d) => (runnerLog += d));
+  runner.stderr.on("data", (d) => (runnerLog += d));
+  try {
+    const live = await until(async () => (await api("GET", "/api/runners")).json.find((r) => r.connected), "runner connects", 20000);
+    const drivers = Object.fromEntries(live.drivers.map((d) => [d.id, d.status]));
+    if (process.env.E2E_DEBUG) console.log(JSON.stringify(live), runnerLog);
+    ok(live.name === "e2e-laptop" && drivers["claude-code"]?.signedIn && drivers["claude-code"].account === "dev@example.com" && drivers.codex?.signedIn, "the runner reports its own signed-in claude and codex");
+
+    let t = await stageIs(tid, "spec_review", "spec written");
+    ok(/# Spec: Add dark mode/.test(t.task.spec) && /attached brief/.test(t.task.spec), "the agent wrote a spec from the task and the attached doc (plan mode)");
+    ok(t.events.some((e) => e.purpose === "spec" && e.event.type === "item.updated" && e.event.name === "Read") && t.events.some((e) => e.event.type === "usage.updated" && e.event.costUsd === 0.012), "its tool calls and usage stream in as normalised events");
+
+    await api("POST", `/api/coding/tasks/${tid}/changes`, { feedback: "Mention the keyboard shortcut" });
+    t = await until(async () => {
+      const x = await task(tid);
+      return x.task.stage === "spec_review" && /revised/.test(x.task.spec ?? "") ? x : null;
+    }, "spec revised");
+    ok(/Reviewer asked: Mention the keyboard shortcut/.test(t.task.spec), "asking for changes redrafts the spec with the feedback");
+    const edited = await api("PUT", `/api/coding/tasks/${tid}/spec`, { spec: `${t.task.spec}\n\n- Edited by the reviewer.` });
+    ok(edited.status === 200 && /Edited by the reviewer/.test(edited.json.spec), "the reviewer can edit the spec before approving");
+    ok((await api("POST", `/api/coding/tasks/${tid}/approve`)).json.stage === "implementing", "approving the spec starts the implementation");
+
+    t = await stageIs(tid, "pr_review", "PR opened", 90000);
+    const gh = await fakeState();
+    const pr = gh.pulls.find((p) => p.number === t.task.prNumber);
+    const n = t.task.prNumber;
+    ok(n > 0 && pr?.head === t.task.branch && /^shipwith\/add-dark-mode-/.test(t.task.branch) && pr.base === "main", "the agent's work was pushed to its own branch and a PR opened");
+    ok(/Approved spec/.test(pr.body) && /Edited by the reviewer/.test(pr.body) && /Added a dark mode toggle/.test(pr.body), "the PR body carries the summary and the approved spec");
+    const feature = (await (await fetch(`${FAKE}/github/__show/${encodeURIComponent(t.task.branch)}/FEATURE.md`)).json()).content;
+    ok(/Dark mode/.test(feature ?? ""), "the branch has the agent's changes (committed by the runner)");
+
+    t = await until(async () => ((await task(tid)).task.previewUrl ? task(tid) : null), "preview deployed", 30000);
+    ok(t.task.previewUrl === `https://${slug}-pr-${n}.apps.test`, "a preview of the PR is deployed (Workers for Platforms)");
+    const scripts = await (await fetch(`${FAKE}/cf/__scripts`)).json();
+    ok(scripts[`a-${slug}-pr-${n}`]?.metadata.main_module === "index.js" && scripts[`a-${slug}-pr-${n}`].metadata.bindings.some((b) => b.type === "assets"), "the preview is a user Worker with the site as static assets");
+    ok((await fakeState()).comments.some((c) => c.number === n && c.body === `Preview: https://${slug}-pr-${n}.apps.test`), "the preview link is posted on the PR");
+    const served = await fetch(`${BASE}/`, { headers: { "x-shipwith-app": `${slug}-pr-${n}` } });
+    ok(/Dark mode/.test(await served.text()), "the dispatcher serves the preview app");
+
+    const badHook = await fetch(`${BASE}/hooks/github`, { method: "POST", headers: { "x-github-event": "pull_request", "x-hub-signature-256": "sha256=00" }, body: "{}" });
+    ok(badHook.status === 401, "unsigned GitHub webhooks are refused");
+    const merge = await (await fetch(`${FAKE}/github/__close`, { method: "POST", body: JSON.stringify({ number: n, merge: true, hookUrl: `${BASE}/hooks/github`, secret: process.env.E2E_GITHUB_WEBHOOK_SECRET ?? "" }) })).json();
+    ok(merge.delivered === 200, "the merge webhook is accepted");
+    t = await stageIs(tid, "deployed", "deployed after merge", 60000);
+    ok(t.task.deployUrl === `https://${slug}.apps.test` && (await (await fetch(`${FAKE}/cf/__scripts`)).json())[`a-${slug}`], "after the merge it's deployed to production");
+    ok(/Dark mode/.test(await (await fetch(`${BASE}/`, { headers: { "x-shipwith-app": slug } })).text()), "production serves the merged app");
+    ok(t.events.some((e) => e.purpose === "build" && e.event.type === "item.updated" && e.event.kind === "file_change"), "the build turn's file changes are in the task's activity");
+
+    const second = (await api("POST", `/api/projects/${project.id}/specs`, { title: "Add a footer" })).json;
+    await stageIs(second.id, "spec_review", "second spec");
+    ok((await api("POST", `/api/coding/tasks/${second.id}/cancel`)).json.stage === "cancelled", "a task can be cancelled");
+
+    // ------------------------------------------------ the shipwith agent (API key) + your own Cloudflare
+    const { readFileSync } = await import("node:fs");
+    const wranglerLog = () => readFileSync(join(home, "wrangler.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    ok((await api("PUT", "/api/connectors/cloudflare", { apiToken: "cf-user-token", accountId: "0123456789abcdef0123456789abcdef" })).status === 200, "connect your own Cloudflare with an API token");
+    const own = await api("PUT", `/api/projects/${project.id}/coding`, { agent: { driver: "shipwith", host: "local", model: "anthropic/claude-sonnet-4.5" }, deploy: { kind: "cloudflare" } });
+    ok(own.status === 200 && own.json.agent.driver === "shipwith" && own.json.deploy.kind === "cloudflare", "a project can use the shipwith agent (API key) and deploy to your own Cloudflare");
+    await api("DELETE", "/api/keys/openrouter");
+    const keyless = (await api("POST", `/api/projects/${project.id}/specs`, { title: "Add dark mode again" })).json;
+    const noKey = await stageIs(keyless.id, "failed", "keyless spec fails");
+    ok(/OpenRouter key/.test(noKey.task.error ?? ""), "without an OpenRouter key the shipwith agent says what to connect");
+    ok((await api("PUT", "/api/keys/openrouter", { key: "sk-or-v1-e2e-coding-5678" })).status === 200, "connect an OpenRouter key");
+    await api("POST", `/api/coding/tasks/${keyless.id}/retry`);
+    let o = await stageIs(keyless.id, "spec_review", "shipwith agent spec");
+    ok(/Written by the shipwith agent after reading index\.html/.test(o.task.spec ?? "") && o.events.some((e) => e.event.type === "item.updated" && e.event.name === "read_file" && e.event.status === "done"), "the shipwith agent read the repo with its tools and wrote the spec");
+    await api("POST", `/api/coding/tasks/${keyless.id}/approve`);
+    o = await stageIs(keyless.id, "pr_review", "shipwith agent PR", 90000);
+    const on = o.task.prNumber;
+    ok(/by the shipwith agent/.test((await (await fetch(`${FAKE}/github/__show/${encodeURIComponent(o.task.branch)}/FEATURE.md`)).json()).content ?? "") && /Dark mode/.test((await (await fetch(`${FAKE}/github/__show/${encodeURIComponent(o.task.branch)}/index.html`)).json()).content ?? ""), "its edits and new file were committed to the PR branch");
+    ok(o.events.some((e) => e.purpose === "build" && e.event.type === "item.updated" && e.event.kind === "command" && e.event.detail === "ls" && e.event.status === "done"), "it ran a shell command in the worktree");
+    o = await until(async () => ((await task(keyless.id)).task.previewUrl ? task(keyless.id) : null), "own-Cloudflare preview", 30000);
+    ok(o.task.previewUrl === `https://${slug}-pr-${on}.acme.workers.dev`, "before the first production deploy, the PR preview is its own Worker on your account");
+    const [up, pre] = wranglerLog().slice(-2);
+    ok(up.cmd === "versions upload" && up.alias === `pr-${on}` && up.auth === "token" && up.account === "0123456789abcdef0123456789abcdef" && pre.cmd === "deploy" && pre.name === `${slug}-pr-${on}`, "the runner tried a preview alias with your token, then deployed the preview Worker");
+    ok((await api("PUT", "/api/connectors/cloudflare", { useWranglerLogin: true })).json.label === "Your runner's wrangler login", "switch to the runner's own wrangler login (no token)");
+    const cloudLogin = await api("PUT", `/api/projects/${project.id}/coding`, { agent: { driver: "shipwith", host: "cloud" } });
+    ok(cloudLogin.status === 400 && cloudLogin.json.error === "cloudflare_token_needed", "a cloud agent can't use a wrangler login");
+    await (await fetch(`${FAKE}/github/__close`, { method: "POST", body: JSON.stringify({ number: on, merge: true, hookUrl: `${BASE}/hooks/github`, secret: process.env.E2E_GITHUB_WEBHOOK_SECRET ?? "" }) })).json();
+    o = await stageIs(keyless.id, "deployed", "own-Cloudflare production", 60000);
+    const [dep, del] = wranglerLog().slice(-2);
+    ok(o.task.deployUrl === `https://${slug}.acme.workers.dev` && dep.cmd === "deploy" && dep.name === slug && dep.auth === "login" && dep.account === null, "after the merge wrangler deploy ran with the machine's own login");
+    ok(del.cmd === "delete" && del.name === `${slug}-pr-${on}`, "then the preview Worker it created is deleted");
+
+    await api("PUT", `/api/connectors/cloudflare`, { apiToken: "cf-user-token", accountId: "0123456789abcdef0123456789abcdef" });
+    await api("PUT", `/api/projects/${project.id}/coding`, { agent: { driver: "claude-code", host: "cloud" }, deploy: { kind: "none" } });
+    const cloud = (await api("POST", `/api/projects/${project.id}/specs`, { title: "Cloud try" })).json;
+    const failed = await stageIs(cloud.id, "failed", "cloud job refused");
+    ok(/runner on your machine/.test(failed.task.error ?? ""), "without a Computer container the cloud host refuses clearly (dev)");
+  } catch (err) {
+    console.log(`runner log:\n${runnerLog.split("\n").slice(-30).join("\n")}`);
+    throw err;
+  } finally {
+    runner.kill();
+  }
+  await until(async () => !(await api("GET", "/api/runners")).json.some((r) => r.connected), "runner disconnects", 10000);
+  ok(true, "a stopped runner shows as disconnected");
+
+  const badCf = await api("PUT", "/api/connectors/cloudflare", { apiToken: "nope", accountId: "0123456789abcdef0123456789abcdef" });
+  ok(badCf.status === 400, "a Cloudflare token Cloudflare rejects is refused");
+  const goodCf = await api("PUT", "/api/connectors/cloudflare", { apiToken: "cf-user-token", accountId: "0123456789abcdef0123456789abcdef" });
+  ok(goodCf.status === 200 && goodCf.json.label === "Acme's Cloudflare", "connecting your own Cloudflare verifies the token");
+  const goodVercel = await api("PUT", "/api/connectors/vercel", { token: "vercel-test-token" });
+  ok(goodVercel.status === 200 && goodVercel.json.label === "acme-vercel", "connecting Vercel verifies the token");
+  const after = (await api("GET", "/api/coding/setup")).json;
+  ok(after.cloudflare.connected && after.vercel.connected && !JSON.stringify(after).includes("cf-user-token"), "connected targets show without their tokens");
+  if (failures) console.log(runnerLog.split("\n").slice(-30).join("\n"));
+}
+
 async function main() {
   const email = `e2e-${Date.now()}@shipwith.test`;
   console.log("auth");
@@ -223,6 +389,12 @@ async function main() {
   const su = await api("POST", "/api/auth/signup", { email, password: "correct horse battery", name: "E2E", timezone: "America/New_York" });
   ok(su.status === 200 && su.json.token, "signup returns a token");
   token = su.json.token;
+  if (process.env.E2E_ONLY === "coding") {
+    // Just the coding-agent checks (they need nothing from the rest of the run).
+    await codingChecks(email);
+    console.log(failures ? `\n${failures} check(s) failed` : "\nall e2e checks passed");
+    process.exit(failures ? 1 : 0);
+  }
   const me = await api("GET", "/api/me");
   ok(me.json.email === email, "GET /api/me");
   const bad = await api("POST", "/api/auth/login", { email, password: "wrong" });
@@ -641,6 +813,8 @@ async function main() {
 
   ok((await api("DELETE", `/api/projects/${side.id}`)).status === 200, "delete a project");
   ok((await api("GET", `/api/bots/${legacy.id}`)).json.projectId === null && !(await api("GET", "/api/projects")).json.some((p) => p.id === side.id), "deleting a project keeps its agents");
+
+  await codingChecks(email);
 
   console.log("summary");
   const list = (await api("GET", "/api/bots")).json;

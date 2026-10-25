@@ -7,6 +7,7 @@ import type {
   Span,
   TranscriptEntry,
 } from "./types";
+import type { CodingEvent } from "./coding";
 
 /** Events pushed over the realtime WebSocket (/api/realtime). */
 export type ServerEvent =
@@ -26,6 +27,12 @@ export type ServerEvent =
   | { type: "bot.deleted"; botId: string }
   | { type: "memory.written"; botId: string; item: MemoryItem }
   | { type: "group.message"; groupId: string; entry: TranscriptEntry }
+  /** A spec → PR task changed stage or fields; clients refetch it. */
+  | { type: "coding.updated"; projectId: string; taskId: string }
+  /** What a coding agent is doing (an AgentEvent, as stored). */
+  | { type: "coding.event"; taskId: string; event: CodingEvent }
+  /** A runner connected, disconnected or re-probed its agents. */
+  | { type: "runners.updated" }
   | { type: "pong"; at: number };
 
 export type ClientEvent = { type: "ping" } | { type: "read"; botId: string };

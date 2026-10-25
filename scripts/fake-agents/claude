@@ -1,0 +1,38 @@
+#!/usr/bin/env node
+// TEST FIXTURE: a stand-in for the `claude` CLI (Claude Code), for scripts/e2e.mjs's local runner.
+// Speaks the same stream-json the real binary prints with -p --output-format stream-json.
+import { appendFileSync, writeFileSync } from "node:fs";
+
+const args = process.argv.slice(2);
+const out = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
+if (args[0] === "--version") {
+  console.log("2.1.0 (Claude Code)");
+  process.exit(0);
+}
+if (args[0] === "auth" && args[1] === "status") {
+  console.log(JSON.stringify({ loggedIn: true, email: "dev@example.com", subscriptionType: "max" }));
+  process.exit(0);
+}
+const prompt = args[args.indexOf("-p") + 1] ?? "";
+const plan = args.includes("plan");
+const session = args.includes("--resume") ? args[args.indexOf("--resume") + 1] : "sess_fake_1";
+out({ type: "system", subtype: "init", session_id: session, model: "claude-opus-5-5", cwd: process.cwd(), tools: ["Bash", "Read", "Write"] });
+if (plan) {
+  const revised = /Revise this spec/.test(prompt);
+  const feedback = revised ? (prompt.split("Feedback:\n")[1] ?? "").split("\n\n")[0] : "";
+  const title = (prompt.match(/Task: (.*)/) ?? [])[1] ?? "the change";
+  const docs = /Documents the user attached/.test(prompt) ? "\n\nBased on the attached brief." : "";
+  out({ type: "assistant", message: { id: "m1", content: [{ type: "tool_use", id: "t1", name: "Read", input: { file_path: "index.html" } }] } });
+  out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "<h1>Todo</h1>" }] } });
+  const spec = `# Spec: ${title}${revised ? " (revised)" : ""}\n\n## Summary\nAdd a dark mode toggle to index.html.${docs}${feedback ? `\n\nReviewer asked: ${feedback}` : ""}\n\n## Changes\n- index.html: a toggle button\n\n## Acceptance criteria\n- The page has a dark mode toggle.`;
+  out({ type: "assistant", message: { id: "m2", content: [{ type: "text", text: spec }] } });
+  out({ type: "result", subtype: "success", is_error: false, result: spec, session_id: session, total_cost_usd: 0.012, usage: { input_tokens: 900, output_tokens: 120, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } });
+} else {
+  out({ type: "assistant", message: { id: "m3", content: [{ type: "text", text: "Implementing the spec." }, { type: "tool_use", id: "t2", name: "Write", input: { file_path: "index.html" } }] } });
+  appendFileSync("index.html", '<button id="dark">Dark mode</button>\n');
+  writeFileSync("FEATURE.md", `Dark mode, from the approved spec.\n${/reviewer asked for these changes/i.test(prompt) ? "Changes from review applied.\n" : ""}`);
+  out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t2", content: "File written" }] } });
+  out({ type: "assistant", message: { id: "m4", content: [{ type: "tool_use", id: "t3", name: "Bash", input: { command: "ls" } }] } });
+  out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t3", content: "FEATURE.md\nREADME.md\nindex.html" }] } });
+  out({ type: "result", subtype: "success", is_error: false, result: "Added a dark mode toggle to index.html.", session_id: session, total_cost_usd: 0.031, usage: { input_tokens: 2400, output_tokens: 300, cache_read_input_tokens: 1800, cache_creation_input_tokens: 0 } });
+}
