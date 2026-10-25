@@ -90,7 +90,34 @@ Then:
 - vars in `apps/server/wrangler.jsonc`: `GITHUB_APP_ID`, `GITHUB_APP_SLUG` (the app's URL name);
 - secrets (`npx wrangler secret put …` from `apps/server`): `GITHUB_APP_PRIVATE_KEY` (the downloaded `.pem`) and `GITHUB_WEBHOOK_SECRET`.
 
-### 2. Hosted deploys (Workers for Platforms)
+### 2. Hosted deploys (Workers for Platforms): deferred
+
+> **Decision, 2026-10-25: not bought yet. Revisit before selling the Pro and Max plans.**
+>
+> **Why it's off:**
+> - The Cloudflare account (`22d85cc3a000928da154b1f41ead366e`) has no Workers for Platforms, so `wrangler dispatch-namespace list` returns code 10121.
+> - Buying it is a $25/mo subscription in the dashboard (`dash.cloudflare.com/<account>/workers-for-platforms`).
+> - We chose to ship without it for now.
+>
+> **What works without it:**
+> - Production runs with GitHub, local runners, cloud Claude Code, your own Cloudflare and Vercel.
+> - The "shipwith hosts it" deploy option shows *Not set up here* and the API refuses it (`managed_unavailable`). No code change is needed to turn it on later.
+>
+> **What it would give us:**
+> - Preview links on `*.apps.shipwith.si` for every PR, and hosted production apps, for Pro and Max.
+> - It's the main paid-plan feature in the billing plan (`docs/plans/billing-inference-infra.md`).
+> - Without it, paid users still get coding agents, but they deploy to their own Cloudflare or Vercel.
+>
+> **Questions to settle when we come back:**
+> - Buy it now, or wait until the first paying users?
+> - Is $25/mo plus usage covered by the plan prices?
+> - Should hosted apps live in this account or a separate one, to keep customer code apart from ours?
+>
+> **To turn it on:**
+> 1. Buy it in the dashboard.
+> 2. Do steps 1–4 below.
+> 3. Deploy.
+> 4. Check a preview on `<app>-pr-<n>.apps.shipwith.si`.
 
 1. Run `npx wrangler dispatch-namespace create shipwith-apps`. Workers for Platforms is $25/mo and includes 20M requests.
 2. In `apps/server/wrangler.jsonc`:
