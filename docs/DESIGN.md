@@ -113,8 +113,12 @@ glyph. Swapping a glyph is a one-line change, and the guard rejects any other ic
   and selected states and captions.
 - Icons inherit `currentColor`, so colour them with text utilities.
 - **Third-party services** (Gmail, Slack, GitHub, Supabase…) and **model vendors** use their
-  real marks from `Brand.tsx`, never recoloured. Our own concepts (database, memory, search…)
-  use Phosphor with semantic colours.
+  real marks, never recoloured. Integrations and connectors (the Marketplace, connect cards, the
+  composer's connector and model menus) use `IntegrationLogo` / `IntegrationTile`: SVG files in
+  `assets/integrations/` taken from [svgl.app](https://svgl.app) and [thesvg.org](https://thesvg.org),
+  with light and dark versions where the brand has them. Small inline marks elsewhere (board task
+  chips) still come from `Brand.tsx`. Our own concepts (database, memory, search…) use Phosphor
+  with semantic colours.
 
 ## 4. Components
 

@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { BotSummary, ModelVendor, PermissionMode } from "@shipwith/core";
 import { ChevronDown, Gauge, GitBranch, LayoutGrid, ListChecks, Mic, Paperclip, Plus, Route, Search, ShieldCheck, Sparkles, Target, X, type IconComponent } from "@/components/icons";
-import { ServiceIcon, Sparkle } from "@/components/Brand";
+import { IntegrationLogo } from "../IntegrationLogo";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -12,7 +12,6 @@ import { api, type GoogleStatus } from "../../lib/api";
 import { liveModels, RECOMMENDED, VENDORS, vendorOf, type ModelChoice } from "../../lib/models";
 import { actions, toast, useStore } from "../../lib/store";
 import { Modal } from "../controls";
-import { SupabaseMark } from "../MigrationCard";
 
 /** What the toolbar can do to the composer it sits in. */
 export interface ComposerControls {
@@ -48,10 +47,10 @@ export function AddMenu({ bot, c, allowFiles }: { bot: BotSummary; c: ComposerCo
     googleStatus.then(setGoogle);
   };
   const connectors: { name: string; sub: string; icon: ReactNode; on: boolean }[] = [
-    { name: "Supabase", sub: "Query and migrate databases", icon: <SupabaseMark size={16} />, on: supabase },
-    { name: "Gmail", sub: "Send email (asks you first)", icon: <ServiceIcon name="gmail" size={15} />, on: !!google?.gmail },
-    { name: "Drive", sub: "Find and read files", icon: <ServiceIcon name="google-drive" size={15} />, on: !!google?.drive },
-    { name: "Docs", sub: "Write and edit documents", icon: <ServiceIcon name="google-docs" size={15} />, on: !!google?.docs },
+    { name: "Supabase", sub: "Query and migrate databases", icon: <IntegrationLogo name="supabase" size={16} />, on: supabase },
+    { name: "Gmail", sub: "Send email (asks you first)", icon: <IntegrationLogo name="gmail" size={16} />, on: !!google?.gmail },
+    { name: "Drive", sub: "Find and read files", icon: <IntegrationLogo name="google-drive" size={16} />, on: !!google?.drive },
+    { name: "Docs", sub: "Write and edit documents", icon: <IntegrationLogo name="google-docs" size={16} />, on: !!google?.docs },
   ];
   return (
     <>
@@ -205,9 +204,9 @@ export function PermissionMenu({ bot }: { bot: BotSummary }) {
 // ---------------------------------------------------------------- Model
 
 function VendorMark({ vendor, size = 15 }: { vendor: ModelVendor | "all"; size?: number }) {
-  if (vendor === "anthropic") return <ServiceIcon name="claude" size={size} />;
-  if (vendor === "openai") return <span className="text-foreground"><ServiceIcon name="openai" size={size} /></span>;
-  if (vendor === "google") return <Sparkle size={size} id={`vm-${size}`} />;
+  if (vendor === "anthropic") return <IntegrationLogo name="claude" size={size} />;
+  if (vendor === "openai") return <IntegrationLogo name="openai" size={size} />;
+  if (vendor === "google") return <IntegrationLogo name="gemini" size={size} />;
   if (vendor === "all") return <LayoutGrid size={size} />;
   return <Sparkles size={size} />;
 }

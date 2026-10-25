@@ -39,7 +39,8 @@ import { api } from "../lib/api";
 import { ACCEPTED_IMAGES, prepareImage } from "../lib/images";
 import { actions, freshIds, toast, useStore } from "../lib/store";
 import { EmailCard } from "./EmailCard";
-import { MigrationCard, SupabaseMark, SupabaseStatusLine } from "./MigrationCard";
+import { MigrationCard, SupabaseStatusLine } from "./MigrationCard";
+import { IntegrationLogo } from "./IntegrationLogo";
 import { liquidSpring, materialize } from "../lib/motion";
 import { Markdown } from "./Markdown";
 import { RunReceipt, WidgetActions, WidgetView } from "./widgets";
@@ -559,7 +560,7 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
   const needsKey = useStore((s) => s.me?.openrouter && !s.me.openrouter.connected);
   const supabaseOn = useStore((s) => !!s.supabase?.configured);
   const project = useStore((s) => (bot.projectId ? s.projects.find((p) => p.id === bot.projectId) : undefined));
-  const mentions = useMemo<Mention[]>(() => (supabaseOn ? [{ name: "Supabase", description: "Databases, auth and storage", icon: <SupabaseMark size={17} /> }] : []), [supabaseOn]);
+  const mentions = useMemo<Mention[]>(() => (supabaseOn ? [{ name: "Supabase", description: "Databases, auth and storage", icon: <IntegrationLogo name="supabase" size={17} /> }] : []), [supabaseOn]);
   const scroller = useRef<HTMLDivElement>(null);
   const [stick, setStick] = useState(true);
 
