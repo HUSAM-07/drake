@@ -68,9 +68,9 @@ export function statusLabel(s: BotStatus): string {
   return s === "working" ? "Working" : s === "waiting" ? "Needs your approval" : s === "error" ? "Last run failed" : "Idle";
 }
 
-/** The "agent is working" pill: AffectUI's thinking loader, showing the current step. */
+/** The "agent is working" pill: AffectUI's thinking loader with the current step as its label (no spinner). */
 export function Thinking({ label }: { label?: string }) {
-  return <ThinkingLoader phases={[label ?? "Thinking"]} phase={0} size="sm" variant="pill" />;
+  return <ThinkingLoader phases={[label ?? "Thinking"]} phase={0} size="sm" variant="pill" icon={false} />;
 }
 
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
