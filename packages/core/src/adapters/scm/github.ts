@@ -110,7 +110,16 @@ export function github(cfg: GitHubAppConfig): SourceControl {
     tokens.set(installationId, t);
     return t;
   }
-  const asInstallation = async (id: string) => `token ${(await accessToken(id)).token}`;
+  /** A call as the installation; a revoked cached token (app reinstalled…) gets one fresh retry. */
+  async function asInstallationCall<T>(installationId: string, path: string, init: RequestInit = {}): Promise<T> {
+    try {
+      return await call<T>(path, `token ${(await accessToken(installationId)).token}`, init);
+    } catch (err) {
+      if ((err as GitHubError).status !== 401 || !tokens.has(installationId)) throw err;
+      tokens.delete(installationId);
+      return call<T>(path, `token ${(await accessToken(installationId)).token}`, init);
+    }
+  }
 
   return {
     provider: "github",
@@ -124,7 +133,7 @@ export function github(cfg: GitHubAppConfig): SourceControl {
     async listRepos(installationId) {
       const repos: Repo[] = [];
       for (let page = 1; page <= 10; page++) {
-        const r = await call<{ repositories: any[]; total_count: number }>(`/installation/repositories?per_page=100&page=${page}`, await asInstallation(installationId));
+        const r = await asInstallationCall<{ repositories: any[]; total_count: number }>(installationId, `/installation/repositories?per_page=100&page=${page}`);
         for (const x of r.repositories) {
           repos.push({ provider: "github", fullName: x.full_name, defaultBranch: x.default_branch ?? "main", private: !!x.private, installationId, htmlUrl: x.html_url, cloneUrl: x.clone_url });
         }
@@ -141,15 +150,15 @@ export function github(cfg: GitHubAppConfig): SourceControl {
     },
 
     async openPullRequest({ installationId, repo, head, base, title, body }) {
-      return toPr(await call(`/repos/${repo}/pulls`, await asInstallation(installationId), { method: "POST", body: JSON.stringify({ title, head, base, body, maintainer_can_modify: true }) }));
+      return toPr(await asInstallationCall(installationId, `/repos/${repo}/pulls`, { method: "POST", body: JSON.stringify({ title, head, base, body, maintainer_can_modify: true }) }));
     },
 
     async getPullRequest(installationId, repo, number) {
-      return toPr(await call(`/repos/${repo}/pulls/${number}`, await asInstallation(installationId)));
+      return toPr(await asInstallationCall(installationId, `/repos/${repo}/pulls/${number}`));
     },
 
     async comment(installationId, repo, number, body) {
-      await call(`/repos/${repo}/issues/${number}/comments`, await asInstallation(installationId), { method: "POST", body: JSON.stringify({ body }) });
+      await asInstallationCall(installationId, `/repos/${repo}/issues/${number}/comments`, { method: "POST", body: JSON.stringify({ body }) });
     },
 
     async verifyWebhook(signature, rawBody) {

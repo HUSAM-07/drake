@@ -27,7 +27,7 @@ export interface ProcessHandle {
 export interface ProcessHost {
   kind: ProcessHostKind;
   spawn(command: string, args: string[], opts?: SpawnOptions): Promise<ProcessHandle>;
-  /** A shell command (bash -lc), buffered. */
+  /** A shell command (bash), buffered. */
   exec(command: string, opts?: { cwd?: string; env?: Record<string, string>; timeoutMs?: number }): Promise<ExecResult>;
   /** A file's bytes, base64 encoded (for build artifacts, which can be binary). */
   readFileBase64(path: string): Promise<string>;

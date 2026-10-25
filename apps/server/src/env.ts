@@ -43,6 +43,24 @@ export interface Env {
   ENCRYPTION_KEY?: string;
   COMPUTER_SLEEP_AFTER_MINUTES: string;
   MAX_ITERATIONS: string;
+  /** The shipwith GitHub App (coding agents): id, slug and its private key + webhook secret (Worker secrets). */
+  GITHUB_APP_ID?: string;
+  GITHUB_APP_SLUG?: string;
+  GITHUB_APP_PRIVATE_KEY?: string;
+  GITHUB_WEBHOOK_SECRET?: string;
+  /** Test only: GitHub API / web bases (scripts/fake-openrouter.mjs). */
+  GITHUB_API_BASE?: string;
+  GITHUB_WEB_BASE?: string;
+  /** Managed deploys: our Cloudflare account, a token that can edit Workers for Platforms scripts, the dispatch namespace and the apps domain. */
+  CF_ACCOUNT_ID?: string;
+  CF_API_TOKEN?: string;
+  WFP_NAMESPACE?: string;
+  APPS_DOMAIN?: string;
+  /** The dispatch namespace binding (Workers for Platforms) that serves managed apps. */
+  APPS?: DispatchNamespace;
+  /** Test only: Cloudflare and Vercel API bases. */
+  CF_API_BASE?: string;
+  VERCEL_API_BASE?: string;
   /** Overrides for testing against local fakes. */
   TELEGRAM_API_URL?: string;
   SLACK_API_URL?: string;

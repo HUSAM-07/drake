@@ -1,5 +1,6 @@
 // shipwith app server — the single Cloudflare Worker every surface talks to.
 import { app } from "./api";
+import { dispatchApp } from "./coding-api";
 import type { Env } from "./env";
 
 export { BotAgent } from "./do/bot";
@@ -24,6 +25,9 @@ const LEGACY_HOSTS = new Set(["drake.ihusam.tech", "drake.morrow-invitations.wor
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+    // Managed apps (<app>.apps.shipwith.si) are user Workers in the dispatch namespace.
+    const appResponse = await dispatchApp(request, env);
+    if (appResponse) return appResponse;
     if (["/api/", "/hooks/", "/internal/", "/f/"].some((p) => url.pathname.startsWith(p))) {
       return app.fetch(request, env, ctx);
     }

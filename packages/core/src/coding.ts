@@ -2,9 +2,9 @@
 // runs (the user's own machine through the shipwith CLI runner, or their cloud Computer), and the
 // one function both hosts run for a job. The server keeps the state machine (AccountHub) and does
 // what needs our credentials (opening the PR, managed deploys); hosts do what needs the code.
-import { collectTurn, type AgentEvent, type DriverId, type DriverRegistry } from "./adapters/agent";
+import { collectTurn, type AgentEvent, type DriverId, type DriverRegistry, type DriverStatus } from "./adapters/agent";
 import { buildArtifact } from "./adapters/build";
-import type { BuildArtifact, DeployApp, DeployResult } from "./adapters/deploy";
+import type { BuildArtifact, DeployApp, DeployKind, DeployResult } from "./adapters/deploy";
 import { cloudflareAccount } from "./adapters/deploy/cloudflare";
 import { shq, type ProcessHost } from "./adapters/process";
 
@@ -84,6 +84,8 @@ export type CodingJob = AgentJob | ArtifactJob | DeployJob;
 
 export interface JobResult {
   ok: boolean;
+  /** Where a host stored the artifact (R2 key), instead of sending it inline. */
+  artifactKey?: string;
   error?: string;
   sessionId?: string | null;
   text?: string;
@@ -93,6 +95,93 @@ export interface JobResult {
   deploy?: DeployResult;
   usage?: { tokensIn: number; tokensOut: number; cachedTokens: number; costUsd: number | null } | null;
 }
+
+// ------------------------------------------------------------------ project + task shapes
+
+export interface ProjectRepo {
+  provider: "github";
+  fullName: string;
+  installationId: string;
+  defaultBranch: string;
+  cloneUrl: string;
+  htmlUrl: string;
+  private: boolean;
+}
+
+export interface ProjectAgent {
+  driver: DriverId;
+  host: AgentHost;
+  /** local: the runner to use (null = any connected runner that has the driver). */
+  runnerId: string | null;
+  model: string | null;
+}
+
+export interface ProjectDeploy {
+  kind: DeployKind | "none";
+}
+
+export interface ProjectCoding {
+  repo: ProjectRepo | null;
+  agent: ProjectAgent | null;
+  deploy: ProjectDeploy;
+  /** Managed deploys: the app's label under the apps domain. */
+  appSlug: string | null;
+}
+
+export interface CodingTask {
+  id: string;
+  projectId: string;
+  title: string;
+  body: string;
+  stage: CodingStage;
+  spec: string | null;
+  branch: string | null;
+  prNumber: number | null;
+  prUrl: string | null;
+  headSha: string | null;
+  previewUrl: string | null;
+  deployUrl: string | null;
+  error: string | null;
+  docs: { name: string; text: string }[];
+  /** What the pipeline is waiting on right now, for the card ("Waiting for your runner"). */
+  waiting: string | null;
+  createdAt: number;
+}
+
+export interface CodingEvent {
+  seq: number;
+  jobId: string;
+  purpose: JobPurpose;
+  event: AgentEvent;
+  at: number;
+}
+
+export type JobPurpose = "spec" | "build" | "preview" | "promote";
+
+export interface RunnerInfo {
+  id: string;
+  name: string;
+  platform: string;
+  drivers: RunnerDriver[];
+  connected: boolean;
+  lastSeen: number;
+}
+
+// ------------------------------------------------------------------ runner protocol
+
+export interface RunnerDriver {
+  id: DriverId;
+  status: DriverStatus;
+}
+
+/** Runner → server. */
+export type RunnerMessage =
+  | { type: "hello"; runnerId: string; name: string; platform: string; version: string; drivers: RunnerDriver[] }
+  | { type: "event"; jobId: string; event: AgentEvent }
+  | { type: "result"; jobId: string; result: JobResult };
+
+/** Server → runner. */
+export type ServerToRunner = { type: "job"; job: CodingJob } | { type: "cancel"; jobId: string } | { type: "probe" };
 
 export const branchFor = (taskId: string, title: string) =>
   `shipwith/${
@@ -164,12 +253,13 @@ async function commitAndPush(host: ProcessHost, worktree: string, job: JobBase, 
   return { sha: await sh(host, "git rev-parse HEAD", worktree), changedFiles: changed };
 }
 
-type HostCtx = { host: ProcessHost; root: string; drivers: DriverRegistry; emit: (e: AgentEvent) => void | Promise<void> };
+type HostCtx = { host: ProcessHost; root: string; drivers: DriverRegistry; emit: (e: AgentEvent) => void | Promise<void>; signal?: AbortSignal };
 
 async function agentTurn(job: AgentJob, worktree: string, ctx: HostCtx): Promise<JobResult> {
   const driver = ctx.drivers.get(job.driver);
   if (!driver.capabilities.hosts.includes(ctx.host.kind) && ctx.host.kind !== "fake") throw new Error(`${driver.label} can't run on this host`);
   const session = driver.openSession({ host: ctx.host, cwd: worktree, resume: job.resume, model: job.model, approvals: "auto" });
+  ctx.signal?.addEventListener("abort", () => void session.interrupt());
   const turn = await collectTurn(session.runTurn({ prompt: job.prompt, mode: job.op === "spec" ? "plan" : "build" }), ctx.emit);
   await session.close();
   if (turn.status !== "completed") return { ok: false, error: turn.error ?? `The agent's turn ${turn.status}`, sessionId: session.sessionId, usage: turn.usage };

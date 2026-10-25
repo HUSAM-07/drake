@@ -15,10 +15,15 @@
 // Local dev / no container configured: a "virtual" computer whose filesystem lives in
 // this DO's SQLite and whose shell supports a safe built-in command set.
 import { DurableObject } from "cloudflare:workers";
-import type { ExecResult } from "@shipwith/core";
+import { claudeCodeDriver, defaultDrivers, runCodingJob, shq, splitLines, type CodingJob, type DriverStatus, type ExecResult, type ProcessHandle, type ProcessHost } from "@shipwith/core";
 import type { Env } from "../env";
 
 const dec = new TextDecoder();
+const enc = new TextEncoder();
+/** Coding-agent checkouts and the agents' own logins live here: outside /workspace, so the R2
+ * workspace backup never copies a user's Claude credentials (or a large repo). */
+const AGENT_HOME = "/root";
+const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\r/g;
 const MAX_OUT = 64_000;
 /** Compressed size cap for the R2 backup (it's buffered in the Durable Object's memory). */
 const MAX_BACKUP_BYTES = 50 * 1024 * 1024;
@@ -431,5 +436,129 @@ export class Computer extends DurableObject<Env> {
       .toArray()
       .filter((r) => !r.path.slice(prefix.length).includes("/"))
       .map((r) => ({ name: r.path.slice(prefix.length), type: r.is_dir ? "dir" : "file" }));
+  }
+
+  // ------------------------------------------------------------- coding agents (cloud host)
+
+  /** The container as a ProcessHost, for coding agents (Claude Code) and their git/build steps. */
+  private agentHost(): ProcessHost {
+    const c = this.container!;
+    const exports = (env?: Record<string, string>) =>
+      Object.entries(env ?? {})
+        .map(([k, v]) => `export ${k}=${shq(v)}; `)
+        .join("");
+    return {
+      kind: "container",
+      spawn: async (command, args, opts = {}): Promise<ProcessHandle> => {
+        await this.wake();
+        const stdin = new TransformStream<Uint8Array, Uint8Array>();
+        const writer = stdin.writable.getWriter();
+        const ctrl = new AbortController();
+        const line = `${exports({ HOME: AGENT_HOME, ...opts.env })}exec ${[command, ...args].map(shq).join(" ")}`;
+        const proc = await c.exec(["bash", "-lc", line], { cwd: opts.cwd ?? AGENT_HOME, stdin: stdin.readable, stdout: "pipe", stderr: "pipe", signal: ctrl.signal });
+        let stderr = "";
+        void (async () => {
+          for await (const chunk of proc.stderr!.pipeThrough(new TextDecoderStream())) stderr = (stderr + chunk).slice(-8000);
+        })().catch(() => {});
+        this.touch(true);
+        return {
+          lines: splitLines(proc.stdout!.pipeThrough(new TextDecoderStream()) as unknown as AsyncIterable<string>),
+          write: (l) => writer.write(enc.encode(`${l}\n`)),
+          closeStdin: () => writer.close().catch(() => {}),
+          kill: async () => {
+            ctrl.abort();
+            proc.kill();
+          },
+          exited: proc.exitCode.finally(() => this.touch(true)),
+          stderr: () => stderr,
+        };
+      },
+      exec: (command, opts = {}) => this.run(`${exports({ HOME: AGENT_HOME, ...opts.env })}${command}`, { cwd: opts.cwd ?? AGENT_HOME, timeoutMs: opts.timeoutMs }, false),
+      readFileBase64: async (path) => {
+        await this.wake();
+        const proc = await c.exec(["bash", "-c", `base64 -w0 ${shq(path)}`], { stdout: "pipe", stderr: "pipe" });
+        const out = await proc.output();
+        if (out.exitCode !== 0) throw new Error(`Can't read ${path}`);
+        return dec.decode(out.stdout).trim();
+      },
+    };
+  }
+
+  /**
+   * Runs a coding job for the account's hosted agent, reporting to its AccountHub as it goes.
+   * Returns at once; the job carries on in the background.
+   */
+  async startCodingJob(accountId: string, job: CodingJob): Promise<{ accepted: boolean; error?: string }> {
+    if (!this.container) return { accepted: false, error: "Cloud agents need the Computer container, which isn't configured on this server. Use a runner on your machine (npx shipwith runner) instead." };
+    const hub = this.env.HUB.get(this.env.HUB.idFromName(accountId));
+    const work = (async () => {
+      const result = await runCodingJob(job, { host: this.agentHost(), root: `${AGENT_HOME}/.shipwith`, drivers: defaultDrivers(), emit: (event) => hub.codingJobEvent(accountId, job.jobId, event) });
+      if (result.artifact) {
+        // Builds can be large; the hub reads them back from R2.
+        const key = `coding-artifacts/${accountId}/${job.jobId}.json`;
+        await this.env.FILES.put(key, JSON.stringify(result.artifact), { httpMetadata: { contentType: "application/json" } });
+        delete result.artifact;
+        result.artifactKey = key;
+      }
+      await hub.codingJobResult(accountId, job.jobId, result);
+    })().catch((err) => hub.codingJobResult(accountId, job.jobId, { ok: false, error: (err as Error).message }));
+    this.ctx.waitUntil(work);
+    return { accepted: true };
+  }
+
+  // ------------------------------------------------------------- Claude Code sign-in (cloud)
+  //
+  // The unmodified `claude` binary signs the user in with Anthropic's own flow: it prints a URL,
+  // the user approves in their browser and pastes the code back. We only relay the terminal: the
+  // credentials the binary saves stay in the container (outside /workspace, never backed up), and
+  // nothing here reads or stores them.
+
+  private login: { proc: ProcessHandle; output: string } | null = null;
+
+  async claudeStatus(): Promise<DriverStatus & { available: boolean }> {
+    if (!this.container) return { available: false, installed: false, version: null, signedIn: null };
+    return { available: true, ...(await claudeCodeDriver.probe(this.agentHost())) };
+  }
+
+  private async loginOutput(waitMs: number, until: (out: string) => boolean): Promise<string> {
+    const start = Date.now();
+    while (Date.now() - start < waitMs && this.login && !until(this.login.output)) await new Promise((r) => setTimeout(r, 250));
+    return (this.login?.output ?? "").replace(ANSI, "");
+  }
+
+  async claudeLoginStart(): Promise<{ output: string; url: string | null }> {
+    if (!this.container) throw new Error("The cloud Computer isn't available on this server");
+    await this.claudeLoginCancel();
+    // `script` gives the binary a terminal, which its sign-in expects.
+    const proc = await this.agentHost().spawn("script", ["-qfc", "claude auth login", "/dev/null"], { env: { BROWSER: "none" } });
+    const state = { proc, output: "" };
+    this.login = state;
+    void (async () => {
+      for await (const l of proc.lines) state.output = `${state.output}${l}\n`.slice(-6000);
+    })().catch(() => {});
+    const output = await this.loginOutput(20_000, (o) => /https:\/\/\S+/.test(o));
+    return { output, url: output.replace(ANSI, "").match(/https:\/\/[^\s]+/)?.[0] ?? null };
+  }
+
+  async claudeLoginInput(text: string): Promise<{ output: string; status: DriverStatus }> {
+    if (!this.login) throw new Error("No sign-in in progress");
+    await this.login.proc.write(text.trim());
+    const before = this.login.output.length;
+    const output = await this.loginOutput(15_000, (o) => o.length > before && /success|logged in|signed in|error|invalid/i.test(o.slice(before)));
+    const status = await claudeCodeDriver.probe(this.agentHost());
+    if (status.signedIn) await this.claudeLoginCancel();
+    return { output, status };
+  }
+
+  async claudeLoginCancel(): Promise<void> {
+    const l = this.login;
+    this.login = null;
+    await l?.proc.kill().catch(() => {});
+  }
+
+  async claudeLogout(): Promise<DriverStatus> {
+    if (!this.container) return { installed: false, version: null, signedIn: null };
+    await this.agentHost().exec("claude auth logout", { timeoutMs: 20_000 });
+    return claudeCodeDriver.probe(this.agentHost());
   }
 }

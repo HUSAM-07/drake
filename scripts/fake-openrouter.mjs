@@ -6,9 +6,11 @@
 //
 // It also fakes the Telegram Bot API and Slack Web API (under /telegram and /slack), Google
 // (connector APIs and OpenID Connect sign-in, under /google) and Sign in with Apple (under
-// /apple), and records every outbound connector call so the e2e test can assert on deliveries.
+// /apple), GitHub, Cloudflare and Vercel for coding agents (fake-coding.mjs, under /github, /cf and
+// /vercel), and records every outbound connector call so the e2e test can assert on deliveries.
 import crypto from "node:crypto";
 import http from "node:http";
+import { handleCoding } from "./fake-coding.mjs";
 import { handleSupabase } from "./fake-supabase.mjs";
 
 // The migration from the database-migration design video, against fake-supabase.mjs's seed data.
@@ -155,6 +157,14 @@ const server = http.createServer(async (req, res) => {
   };
 
   if (url.pathname === "/outbox") return json(200, outbox);
+  if (/^\/(github|cf|vercel)\//.test(url.pathname)) {
+    const rawOut = (code, type, text) => {
+      res.writeHead(code, { "content-type": type });
+      res.end(text);
+    };
+    const handled = await handleCoding(req, url, raw, json, rawOut);
+    if (handled !== null) return;
+  }
   if (url.pathname.startsWith("/supabase/")) return handleSupabase(req, url, raw, json);
   if (url.pathname === "/last-system") return json(200, { system: lastBotSystem });
   if (url.pathname.startsWith("/telegram/")) {
