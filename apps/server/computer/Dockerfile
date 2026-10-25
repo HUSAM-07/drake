@@ -1,6 +1,7 @@
 # shipwith's always-on computer: one per account, shared by all of the account's bots.
 # Runs on Cloudflare Containers; the Computer Durable Object execs into it and
 # snapshots /workspace to R2 before it sleeps.
+# When you change this file, bump IMAGE_REV in src/do/computer.ts (or snapshots keep the old image).
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \

@@ -27,6 +27,12 @@ const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\r/g;
 const MAX_OUT = 64_000;
 /** Compressed size cap for the R2 backup (it's buffered in the Durable Object's memory). */
 const MAX_BACKUP_BYTES = 50 * 1024 * 1024;
+/**
+ * Bump when computer/Dockerfile changes. A snapshot restores the whole disk of the image it was
+ * taken on, so after an image change it would hide the new image; a different revision makes the
+ * next wake start clean on the new image and bring /workspace back from the R2 backup.
+ */
+const IMAGE_REV = "2026-10-25-claude-code";
 /** Back up this long after the last command... */
 const BACKUP_DEBOUNCE_MS = 2 * 60_000;
 /** ...but no later than this after the first unsaved change. */
@@ -102,6 +108,7 @@ export class Computer extends DurableObject<Env> {
     const c = this.container;
     if (!c) return;
     if (!c.running) {
+      if (this.kvGet("image_rev") !== IMAGE_REV) this.kvSet("snapshot", null);
       const snap = this.kvGet("snapshot");
       let fromSnapshot = false;
       try {
@@ -117,6 +124,7 @@ export class Computer extends DurableObject<Env> {
       // Backstop: let the platform stop it if our alarm never fires.
       await c.setInactivityTimeout(this.sleepAfterMs + 5 * 60_000).catch(() => {});
       this.kvSet("woke_at", String(Date.now()));
+      this.kvSet("image_rev", IMAGE_REV);
       // The snapshot (if any) predates the newest R2 backup, or there's no snapshot: bring /workspace back from R2.
       if (!fromSnapshot || this.num("backup_at") > this.num("snapshot_at")) {
         await this.restore().catch((err) => console.error("workspace restore failed", err));
@@ -515,9 +523,15 @@ export class Computer extends DurableObject<Env> {
 
   private login: { proc: ProcessHandle; output: string } | null = null;
 
-  async claudeStatus(): Promise<DriverStatus & { available: boolean }> {
+  async claudeStatus(): Promise<DriverStatus & { available: boolean; detail?: string }> {
     if (!this.container) return { available: false, installed: false, version: null, signedIn: null };
-    return { available: true, ...(await claudeCodeDriver.probe(this.agentHost())) };
+    const status = await claudeCodeDriver.probe(this.agentHost());
+    if (status.installed) return { available: true, ...status };
+    // Why not: what the binary says, where it is, and the machine it's on.
+    const why = await this.agentHost()
+      .exec("command -v claude || echo 'claude: not on PATH'; claude --version 2>&1 | tail -5; uname -m", { timeoutMs: 30_000 })
+      .catch((err: Error) => ({ stdout: "", stderr: err.message, exitCode: 1 }));
+    return { available: true, ...status, detail: `${why.stdout}${why.stderr}`.trim().slice(-1500) };
   }
 
   private async loginOutput(waitMs: number, until: (out: string) => boolean): Promise<string> {
