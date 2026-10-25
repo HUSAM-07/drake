@@ -58,6 +58,11 @@ async function hmac(secret, body) {
 export async function handleCoding(req, url, raw, json, rawOut) {
   const auth = req.headers.authorization;
   // ------------------------------------------------------------ GitHub
+  // The install page: GitHub sends the browser back with the installation id and the state.
+  if (/^\/githubweb\/apps\/[^/]+\/installations\/new$/.test(url.pathname)) {
+    const back = `${process.env.FAKE_SHIPWITH_URL ?? "http://127.0.0.1:8797"}/api/github/callback?installation_id=${INSTALLATION}&setup_action=install&state=${encodeURIComponent(url.searchParams.get("state") ?? "")}`;
+    return rawOut(302, "text/plain", "", { location: back });
+  }
   if (url.pathname.startsWith("/github/")) {
     const path = url.pathname.slice("/github".length);
     if (path === `/app/installations/${INSTALLATION}`) return verifyAppJwt(auth) ? json(200, { id: Number(INSTALLATION), account: { login: "acme", type: "Organization" } }) : json(401, { message: "Bad credentials" });

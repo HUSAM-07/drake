@@ -1,0 +1,111 @@
+# Coding agents: spec → PR → deploy
+
+A project's **Ship** tab takes a change from words to production:
+
+1. The user describes it and can attach docs.
+2. Their coding agent writes a spec.
+3. They approve it, edit it, or ask for changes.
+4. The agent implements it on a branch and opens a PR.
+5. A preview deploys.
+6. They review the PR and merge it on GitHub.
+7. It deploys to production.
+
+The agent is the user's own **Claude Code** or **Codex**, with their own Claude plan, ChatGPT plan or
+API key, running where they choose.
+
+## How it fits together (adapters)
+
+Everything sits behind four adapter families in `packages/core/src/adapters/`. Each family has one
+interface, and adding a vendor means adding one adapter.
+
+| Family | Interface | Adapters |
+|---|---|---|
+| `AgentDriver` (after T3 Code's `ProviderAdapterV2`) | `probe`, `openSession → runTurn(prompt, plan\|build)`, yielding one normalised `AgentEvent` union of upserts | `claude-code` (unmodified `claude -p --output-format stream-json`), `codex` (`codex app-server`, JSON-RPC over stdio) |
+| `ProcessHost` (where it runs) | `spawn`, `exec`, `readFileBase64` | `node` (the `shipwith runner` CLI), `container` (the user's Computer) |
+| `SourceControl` | repos, short-lived tokens, PRs, comments, webhooks | `github` (a GitHub App) |
+| `DeployTarget` (+ `Backend`) | `preview`, `promote` | `shipwith-cloudflare` (Workers for Platforms), `cloudflare` (the user's own account), `vercel`; `supabase` adds the app's env vars |
+
+`runCodingJob()` (`packages/core/src/coding.ts`) is the one function both hosts run for a job:
+- `spec`: a plan-mode turn;
+- `build`: a build-mode turn, then commit and push;
+- `artifact`: build the app for a managed deploy;
+- `deploy`: deploy to the user's own Cloudflare.
+
+The server side is `CodingPipeline` (`apps/server/src/do/coding.ts`), inside each account's
+`AccountHub`, so changes to one account's tasks happen one at a time. It owns:
+- the stage machine and the human gates;
+- runner sockets;
+- the GitHub webhooks;
+- everything that needs *our* credentials (installation tokens, opening PRs, managed deploys).
+
+Jobs are built when they're sent, with fresh tokens, so no secret is stored with a job that's waiting
+for a runner.
+
+## Where agents run, and why it's allowed
+
+- **On the user's machine (`npx shipwith runner`).** This is T3 Code's model.
+  - The runner starts the user's own installed, signed-in `claude` and `codex` in git worktrees under `~/.shipwith`, and streams normalised events up.
+  - The agents' credentials never leave that machine. shipwith only sends a short-lived token for the repo being worked on.
+  - Codex's app-server is permitted for local apps.
+- **In the user's cloud Computer (Claude Code only).**
+  - Anthropic permits the unmodified Claude Code binary in hosted sandboxes when each user signs in with their own plan or key through Anthropic's own flow, and the platform neither stores nor intermediates their credentials.
+  - Our relay only passes the terminal through (the sign-in URL out, the pasted code in).
+  - The binary keeps its credentials in `/root`, outside the `/workspace` backup.
+- **Codex in the cloud is off.** OpenAI doesn't permit app-server authentication in hosted services. Hosted use would need its "Sign in with ChatGPT" partner programme.
+
+## Plans
+
+- Coding agents and hosted deploys need **Pro or Max**, read from `accounts.plan`.
+- The server owner's `SHARED_KEY_EMAILS` count as Max.
+- Until billing sets the plan, set it with `POST /internal/plan` (header `x-shipwith-internal: $INTERNAL_SECRET`, body `{ "email", "plan" }`).
+
+## Production setup (one time)
+
+### 1. GitHub App
+
+Create it at github.com/settings/apps/new (or under the organisation):
+
+| Setting | Value |
+|---|---|
+| Name / homepage | shipwith / `https://app.shipwith.si` |
+| Setup URL (post installation) | `https://app.shipwith.si/api/github/callback`, with **Redirect on update** ticked |
+| Webhook URL | `https://app.shipwith.si/hooks/github`, with a random secret |
+| Repository permissions | Contents: read & write · Pull requests: read & write · Metadata: read · (Workflows: read & write, if agents may edit `.github/workflows`) |
+| Subscribe to events | Pull request · Pull request review |
+| Where it can be installed | Any account |
+
+Then:
+- vars in `apps/server/wrangler.jsonc`: `GITHUB_APP_ID`, `GITHUB_APP_SLUG` (the app's URL name);
+- secrets (`npx wrangler secret put …` from `apps/server`): `GITHUB_APP_PRIVATE_KEY` (the downloaded `.pem`) and `GITHUB_WEBHOOK_SECRET`.
+
+### 2. Hosted deploys (Workers for Platforms)
+
+1. Run `npx wrangler dispatch-namespace create shipwith-apps`. Workers for Platforms is $25/mo and includes 20M requests.
+2. In `apps/server/wrangler.jsonc`:
+   - `"dispatch_namespaces": [{ "binding": "APPS", "namespace": "shipwith-apps" }]`
+   - a route `*.apps.shipwith.si/*` on the shipwith.si zone
+   - vars `WFP_NAMESPACE: "shipwith-apps"`, `APPS_DOMAIN: "apps.shipwith.si"`, `CF_ACCOUNT_ID`
+3. DNS: a proxied wildcard record `*.apps` (AAAA `100::`) on shipwith.si.
+4. Secret `CF_API_TOKEN`: an account token with **Workers Scripts: Edit**. It stays on the server; it's never sent to a host, where user code runs.
+
+### 3. Computer image
+
+`apps/server/computer/Dockerfile` installs `@anthropic-ai/claude-code`. The next `scripts/deploy.sh`
+rebuilds the image (with Podman).
+
+### 4. Migration
+
+```bash
+npx wrangler d1 migrations apply drake --remote
+```
+
+The migration is `0004_coding.sql`; run it from `apps/server`.
+
+## Testing
+
+- `packages/core` vitest: the drivers against recorded stream-json and app-server transcripts, the GitHub App JWT and webhook signatures, and the Workers for Platforms and Vercel adapters against fake APIs.
+- `scripts/e2e.mjs` → `codingChecks()`:
+  - It runs a real `shipwith runner` against fake `claude`/`codex` (`scripts/fake-agents/`) on an isolated PATH, so it never touches a developer's real agents.
+  - It uses a fake GitHub App backed by bare git repos and a fake Workers for Platforms (`scripts/fake-coding.mjs`).
+  - It goes through every gate up to production.
+  - `E2E_ONLY=coding` runs just these checks. They need `E2E_INTERNAL_SECRET` and `E2E_GITHUB_WEBHOOK_SECRET` from `.dev.vars`.

@@ -297,23 +297,24 @@ async function codingChecks(email) {
 
     t = await stageIs(tid, "pr_review", "PR opened", 90000);
     const gh = await fakeState();
-    const pr = gh.pulls[0];
-    ok(t.task.prNumber === 1 && pr?.head === t.task.branch && /^shipwith\/add-dark-mode-/.test(t.task.branch) && pr.base === "main", "the agent's work was pushed to its own branch and a PR opened");
+    const pr = gh.pulls.find((p) => p.number === t.task.prNumber);
+    const n = t.task.prNumber;
+    ok(n > 0 && pr?.head === t.task.branch && /^shipwith\/add-dark-mode-/.test(t.task.branch) && pr.base === "main", "the agent's work was pushed to its own branch and a PR opened");
     ok(/Approved spec/.test(pr.body) && /Edited by the reviewer/.test(pr.body) && /Added a dark mode toggle/.test(pr.body), "the PR body carries the summary and the approved spec");
     const feature = (await (await fetch(`${FAKE}/github/__show/${encodeURIComponent(t.task.branch)}/FEATURE.md`)).json()).content;
     ok(/Dark mode/.test(feature ?? ""), "the branch has the agent's changes (committed by the runner)");
 
     t = await until(async () => ((await task(tid)).task.previewUrl ? task(tid) : null), "preview deployed", 30000);
-    ok(t.task.previewUrl === `https://${slug}-pr-1.apps.test`, "a preview of the PR is deployed (Workers for Platforms)");
+    ok(t.task.previewUrl === `https://${slug}-pr-${n}.apps.test`, "a preview of the PR is deployed (Workers for Platforms)");
     const scripts = await (await fetch(`${FAKE}/cf/__scripts`)).json();
-    ok(scripts[`a-${slug}-pr-1`]?.metadata.main_module === "index.js" && scripts[`a-${slug}-pr-1`].metadata.bindings.some((b) => b.type === "assets"), "the preview is a user Worker with the site as static assets");
-    ok((await fakeState()).comments.some((c) => c.number === 1 && c.body === `Preview: https://${slug}-pr-1.apps.test`), "the preview link is posted on the PR");
-    const served = await fetch(`${BASE}/`, { headers: { "x-shipwith-app": `${slug}-pr-1` } });
+    ok(scripts[`a-${slug}-pr-${n}`]?.metadata.main_module === "index.js" && scripts[`a-${slug}-pr-${n}`].metadata.bindings.some((b) => b.type === "assets"), "the preview is a user Worker with the site as static assets");
+    ok((await fakeState()).comments.some((c) => c.number === n && c.body === `Preview: https://${slug}-pr-${n}.apps.test`), "the preview link is posted on the PR");
+    const served = await fetch(`${BASE}/`, { headers: { "x-shipwith-app": `${slug}-pr-${n}` } });
     ok(/Dark mode/.test(await served.text()), "the dispatcher serves the preview app");
 
     const badHook = await fetch(`${BASE}/hooks/github`, { method: "POST", headers: { "x-github-event": "pull_request", "x-hub-signature-256": "sha256=00" }, body: "{}" });
     ok(badHook.status === 401, "unsigned GitHub webhooks are refused");
-    const merge = await (await fetch(`${FAKE}/github/__close`, { method: "POST", body: JSON.stringify({ number: 1, merge: true, hookUrl: `${BASE}/hooks/github`, secret: process.env.E2E_GITHUB_WEBHOOK_SECRET ?? "" }) })).json();
+    const merge = await (await fetch(`${FAKE}/github/__close`, { method: "POST", body: JSON.stringify({ number: n, merge: true, hookUrl: `${BASE}/hooks/github`, secret: process.env.E2E_GITHUB_WEBHOOK_SECRET ?? "" }) })).json();
     ok(merge.delivered === 200, "the merge webhook is accepted");
     t = await stageIs(tid, "deployed", "deployed after merge", 60000);
     ok(t.task.deployUrl === `https://${slug}.apps.test` && (await (await fetch(`${FAKE}/cf/__scripts`)).json())[`a-${slug}`], "after the merge it's deployed to production");

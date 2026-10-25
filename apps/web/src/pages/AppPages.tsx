@@ -7,6 +7,7 @@ import { SupabaseMark } from "../components/MigrationCard";
 import { Markdown } from "../components/Markdown";
 import { AppleLogo, Avatar, clock, Empty, Field, GoogleLogo, SlackIcon, Thinking } from "../components/ui";
 import { api, type ConnectorInfo, type GoogleStatus, type OpenRouterStatus, type SignInMethods } from "../lib/api";
+import { CodeAndDeployCards } from "../components/coding/ConnectCards";
 import { startOpenRouterConnect, takeOpenRouterVerifier } from "../lib/openrouter";
 import { actions, toast, useStore } from "../lib/store";
 
@@ -610,12 +611,13 @@ export function ConnectPage() {
   };
   return (
     <div className="flex h-full flex-1 flex-col">
-      <PageHeader title="Connect apps" sub="Model access, plus the places you talk to your bots" icon={<KeyRound size={21} strokeWidth={2.2} />} />
+      <PageHeader title="Connect apps" sub="Model access, code and deploys, and the places you talk to your bots" icon={<KeyRound size={21} strokeWidth={2.2} />} />
       <Page>
         <div className="space-y-5">
           <OpenRouterCard />
           <GoogleCard />
           <SupabaseCard />
+          <CodeAndDeployCards />
           <section className="squircle rounded-[var(--radius-xl)] bg-surface shadow-[0_0_0_0.5px_var(--line),0_10px_30px_-18px_rgb(0_0_0/0.25)] space-y-4 p-5">
             <div className="flex items-center gap-3">
               <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.45)]"><Send size={20} strokeWidth={2.3} /></span>

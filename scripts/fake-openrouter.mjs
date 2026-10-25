@@ -157,9 +157,9 @@ const server = http.createServer(async (req, res) => {
   };
 
   if (url.pathname === "/outbox") return json(200, outbox);
-  if (/^\/(github|cf|vercel)\//.test(url.pathname)) {
-    const rawOut = (code, type, text) => {
-      res.writeHead(code, { "content-type": type });
+  if (/^\/(github|githubweb|cf|vercel)\//.test(url.pathname)) {
+    const rawOut = (code, type, text, headers = {}) => {
+      res.writeHead(code, { "content-type": type, ...headers });
       res.end(text);
     };
     const handled = await handleCoding(req, url, raw, json, rawOut);
