@@ -1109,6 +1109,12 @@ async function main() {
   const evil = await fetch(`${BASE}/api/health`, { headers: { origin: "https://evil.example" } });
   const home = await fetch(`${BASE}/api/health`, { headers: { origin: "http://localhost:5173" } });
   ok(!evil.headers.get("access-control-allow-origin") && home.headers.get("access-control-allow-origin") === "http://localhost:5173", "CORS answers only shipwith's own origins");
+  // With the web app built: a missing hashed file is a 404, never the app page cached for a year.
+  if ((await fetch(`${BASE}/`)).headers.get("content-type")?.includes("text/html")) {
+    const missing = await fetch(`${BASE}/assets/index-not-a-real-build.js`);
+    const appRoute = await fetch(`${BASE}/app/some/route`);
+    ok(missing.status === 404 && missing.headers.get("cache-control") === "no-store" && appRoute.status === 200 && appRoute.headers.get("content-type")?.includes("text/html"), "a missing /assets/ file is an uncached 404, while app routes still get the app");
+  }
   // Last on purpose: this uses up the login limit for this IP for a minute.
   let limited = false;
   for (let i = 0; i < 40 && !limited; i++) limited = (await api("POST", "/api/auth/login", { email: "nobody@shipwith.test", password: "wrong" })).status === 429;
