@@ -2,8 +2,8 @@
 // review the spec the agent writes, approve it, review the PR it opens, merge on GitHub, and it
 // ships. The agent is the user's own Claude Code or Codex, on their machine or in the cloud.
 import { DEPLOY_LABELS, DRIVER_LABELS, STAGE_LABELS, type AgentEvent, type AgentHost, type CodingEvent, type CodingStage, type CodingTask, type DeployKind, type DriverId, type Project, type ProjectCoding, type Repo } from "@shipwith/core";
-import { AlertTriangle, Ban, Check, Cloud, ExternalLink, FileText, GitPullRequest, Laptop, Loader2, Paperclip, Pencil, RotateCcw, Rocket, Settings2, Terminal, X } from "@/components/icons";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, Ban, Check, Cloud, ExternalLink, FileText, GitPullRequest, Laptop, Loader2, Maximize2, Paperclip, Pencil, RotateCcw, Rocket, Settings2, Terminal, X } from "@/components/icons";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError, type CodingSetup } from "../../lib/api";
 import { onCodingEvent, toast } from "../../lib/store";
@@ -11,6 +11,9 @@ import { Modal } from "../controls";
 import { Markdown } from "../Markdown";
 import { Field, Segmented, timeAgo } from "../ui";
 import { GithubIcon } from "@/components/Brand";
+
+// The editor (TipTap) loads when a spec is first opened.
+const SpecWorkspace = lazy(() => import("./spec/SpecWorkspace").then((m) => ({ default: m.SpecWorkspace })));
 
 const CARD = "rounded-xl bg-card shadow-card";
 const ACTIVE: CodingStage[] = ["drafting_spec", "implementing", "deploying", "merged"];
@@ -437,12 +440,12 @@ function Activity({ events }: { events: CodingEvent[] }) {
 
 function TaskModal({ taskId, coding, onClose }: { taskId: string | null; coding: ProjectCoding; onClose: () => void }) {
   const [data, setData] = useState<{ task: CodingTask; events: CodingEvent[] } | null>(null);
-  const [edit, setEdit] = useState<string | null>(null);
+  const [specOpen, setSpecOpen] = useState(false);
   const [feedback, setFeedback] = useState("");
   const { busy, run } = useRun();
   useEffect(() => {
     setData(null);
-    setEdit(null);
+    setSpecOpen(false);
     setFeedback("");
     if (!taskId) return;
     const load = () => api.codingTask(taskId).then(setData);
@@ -458,7 +461,6 @@ function TaskModal({ taskId, coding, onClose }: { taskId: string | null; coding:
       const task = await fn();
       setData((d) => (d ? { ...d, task } : d));
       setFeedback("");
-      setEdit(null);
     });
 
   return (
@@ -516,33 +518,30 @@ function TaskModal({ taskId, coding, onClose }: { taskId: string | null; coding:
             <div className="space-y-2">
               <div className="flex items-center gap-2">
                 <h3 className="text-[13px] font-semibold text-foreground-2">{t.stage === "spec_review" ? "Spec for your review" : "Approved spec"}</h3>
-                {t.stage === "spec_review" && edit === null && (
-                  <button className="btn btn-ghost ml-auto h-7 text-[12px]" onClick={() => setEdit(t.spec ?? "")}>
-                    <Pencil size={12} /> Edit
-                  </button>
-                )}
+                <button className="btn btn-ghost ml-auto h-7 text-[12px]" onClick={() => setSpecOpen(true)}>
+                  {t.stage === "spec_review" ? (
+                    <>
+                      <Pencil size={12} /> Edit with the agent
+                    </>
+                  ) : (
+                    <>
+                      <Maximize2 size={12} /> Open
+                    </>
+                  )}
+                </button>
               </div>
-              {edit !== null ? (
-                <>
-                  <textarea className="input min-h-[280px] resize-y py-2.5 font-mono text-[12.5px]" value={edit} onChange={(e) => setEdit(e.target.value)} />
-                  <div className="flex gap-2">
-                    <button className="btn btn-outline h-8 text-[12.5px]" disabled={busy === "save"} onClick={() => act("save", () => api.editSpec(t.id, edit))}>
-                      Save edits
-                    </button>
-                    <button className="btn btn-ghost h-8 text-[12.5px]" onClick={() => setEdit(null)}>
-                      Discard
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <div className="max-h-[360px] overflow-y-auto rounded-xl bg-muted px-4 py-3 text-[14px] inset-ring inset-ring-border">
-                  <Markdown text={t.spec} />
-                </div>
+              <button className="block max-h-[360px] w-full overflow-y-auto rounded-xl bg-muted px-4 py-3 text-left text-[14px] inset-ring inset-ring-border" onClick={() => setSpecOpen(true)}>
+                <Markdown text={t.spec} />
+              </button>
+              {specOpen && (
+                <Suspense fallback={null}>
+                  <SpecWorkspace taskId={t.id} open onClose={() => setSpecOpen(false)} onTask={(task) => setData((d) => (d ? { ...d, task } : d))} />
+                </Suspense>
               )}
             </div>
           )}
 
-          {(t.stage === "spec_review" || t.stage === "pr_review") && edit === null && (
+          {(t.stage === "spec_review" || t.stage === "pr_review") && (
             <div className="space-y-2">
               <textarea className="input min-h-[64px] resize-y py-2.5 text-[14px]" placeholder={t.stage === "spec_review" ? "What should the spec change?" : "What should change in the PR?"} value={feedback} onChange={(e) => setFeedback(e.target.value)} />
               <div className="flex flex-wrap gap-2">

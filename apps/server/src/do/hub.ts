@@ -1,7 +1,7 @@
 // AccountHub: one Durable Object per account. Fans realtime events out to every
 // connected web/CLI client (hibernatable WebSockets) and owns group-chat threads.
 import { DurableObject } from "cloudflare:workers";
-import { estimateTask, id as newId, OpenRouter, parseRunnerMessage, type AgentEvent, type ClientEvent, type CodingEvent, type CodingTask, type JobResult, type RunnerInfo, type ScmEvent, type ServerEvent, type Task, type TranscriptEntry } from "@shipwith/core";
+import { estimateTask, id as newId, OpenRouter, parseRunnerMessage, type AgentEvent, type ClientEvent, type CodingEvent, type CodingTask, type JobResult, type RunnerInfo, type ScmEvent, type ServerEvent, type SpecEditResult, type SpecMessage, type Task, type TranscriptEntry } from "@shipwith/core";
 import { boardTasks, getProject, toTask, type TaskRow } from "../board";
 import { resolveOpenRouterKey } from "../connectors/openrouter";
 import type { Env } from "../env";
@@ -126,12 +126,15 @@ export class AccountHub extends DurableObject<Env> {
   codingList(accountId: string, projectId: string): Promise<CodingTask[]> {
     return this.forAccount(accountId).list(projectId);
   }
-  async codingTask(accountId: string, taskId: string): Promise<{ task: CodingTask; events: CodingEvent[] }> {
+  async codingTask(accountId: string, taskId: string): Promise<{ task: CodingTask; events: CodingEvent[]; messages: SpecMessage[] }> {
     const p = this.forAccount(accountId);
-    return { task: p.view(await p.task(taskId)), events: p.events(taskId) };
+    return { task: p.view(await p.task(taskId)), events: p.events(taskId), messages: p.specMessages(taskId) };
   }
-  codingEditSpec(accountId: string, taskId: string, spec: string): Promise<CodingTask> {
-    return this.forAccount(accountId).editSpec(taskId, spec);
+  codingEditSpec(accountId: string, taskId: string, spec: string, baseVersion?: number): Promise<CodingTask> {
+    return this.forAccount(accountId).editSpec(taskId, spec, baseVersion);
+  }
+  codingSuggestSpec(accountId: string, taskId: string, input: { instruction: string; selection: { text: string; before?: string; after?: string } | null }): Promise<SpecEditResult> {
+    return this.forAccount(accountId).suggestSpec(taskId, input);
   }
   codingApprove(accountId: string, taskId: string): Promise<CodingTask> {
     return this.forAccount(accountId).approve(taskId);

@@ -90,6 +90,13 @@ function reply(body) {
     if (rounds === 2) return { tool_calls: [call("shell", { command: "ls" })] };
     return { content: "Added a dark mode toggle (shipwith agent)." };
   }
+  // The spec as a shared document: a quick edit of a passage, or of the whole spec.
+  if (sys.startsWith("You co-edit a technical spec")) {
+    const sel = (u.match(/<selection>\n([\s\S]*?)\n<\/selection>/) ?? [])[1];
+    if (sel) return { content: JSON.stringify({ replacement: `${sel.split(" ").slice(0, 6).join(" ")} (shortened).`, note: "Shortened the passage." }) };
+    const spec = (u.match(/<spec>\n([\s\S]*?)\n<\/spec>/) ?? [])[1] ?? "";
+    return { content: JSON.stringify({ spec: `${spec}\n\n## Rollout\n- Ship behind a flag.`, note: "Added a rollout section." }) };
+  }
   // Widgets: "show me the trace" → show_widget, then a sentence about it.
   if (/show me the trace/i.test(u) && has("show_widget")) {
     if (last?.role === "tool") return { content: /Showed the trace of run/.test(text(last)) ? "Here's where the time went: most of it was the model call." : `Couldn't show it: ${text(last)}` };

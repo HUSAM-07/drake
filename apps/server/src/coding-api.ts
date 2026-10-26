@@ -174,9 +174,20 @@ codingApi.post("/projects/:id/specs", async (c) => {
 
 codingApi.get("/coding/tasks/:id", (c) => call(() => hubStub(c.env, c.get("account").id).codingTask(c.get("account").id, c.req.param("id"))));
 codingApi.put("/coding/tasks/:id/spec", async (c) => {
-  const b = await body<{ spec: string }>(c);
+  const b = await body<{ spec: string; baseVersion: number }>(c);
   if (!b.spec?.trim()) return send({ error: "spec_required" }, 400);
-  return call(() => hubStub(c.env, c.get("account").id).codingEditSpec(c.get("account").id, c.req.param("id"), b.spec!.slice(0, 100_000)));
+  if (b.spec.length > 100_000) return send({ error: "too_long", detail: "Specs are limited to 100,000 characters" }, 413);
+  const base = Number.isInteger(b.baseVersion) ? b.baseVersion : undefined;
+  return call(() => hubStub(c.env, c.get("account").id).codingEditSpec(c.get("account").id, c.req.param("id"), b.spec!, base));
+});
+
+/** Ask the agent for a change to the spec: a selected passage, or the whole document. Returns a suggestion. */
+codingApi.post("/coding/tasks/:id/spec/suggest", async (c) => {
+  const b = await body<{ instruction: string; selection: { text: string; before?: string; after?: string } | null }>(c);
+  const instruction = String(b.instruction ?? "").trim().slice(0, 2000);
+  if (!instruction) return send({ error: "instruction_required" }, 400);
+  const sel = b.selection && typeof b.selection.text === "string" && b.selection.text.trim() ? { text: b.selection.text.slice(0, 20_000), before: String(b.selection.before ?? "").slice(-500), after: String(b.selection.after ?? "").slice(0, 500) } : null;
+  return call(() => hubStub(c.env, c.get("account").id).codingSuggestSpec(c.get("account").id, c.req.param("id"), { instruction, selection: sel }));
 });
 codingApi.post("/coding/tasks/:id/approve", (c) => call(() => hubStub(c.env, c.get("account").id).codingApprove(c.get("account").id, c.req.param("id"))));
 codingApi.post("/coding/tasks/:id/changes", async (c) => {

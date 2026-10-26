@@ -118,6 +118,12 @@ import {
   SpeakerHigh as PSpeakerHigh,
   Waveform as PWaveform,
   Monitor as PMonitor,
+  TextB as PTextB,
+  TextItalic as PTextItalic,
+  TextStrikethrough as PTextStrikethrough,
+  DownloadSimple as PDownloadSimple,
+  ClockCounterClockwise as PClockCounterClockwise,
+  ArrowsIn as PArrowsIn,
   type Icon as PhosphorIcon,
   type IconProps as PhosphorProps,
 } from "@phosphor-icons/react";
@@ -260,3 +266,9 @@ export const UsersThree = icon(PUsersThree, "UsersThree");
 export const Volume2 = icon(PSpeakerHigh, "Volume2");
 export const Waveform = icon(PWaveform, "Waveform");
 export const Monitor = icon(PMonitor, "Monitor");
+export const Bold = icon(PTextB, "Bold");
+export const Italic = icon(PTextItalic, "Italic");
+export const Strikethrough = icon(PTextStrikethrough, "Strikethrough");
+export const Download = icon(PDownloadSimple, "Download");
+export const History = icon(PClockCounterClockwise, "History");
+export const Minimize2 = icon(PArrowsIn, "Minimize2");

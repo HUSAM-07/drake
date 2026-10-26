@@ -770,6 +770,68 @@
     padding: 0.3rem 0.6rem;
   }
 
+  /* ---------------------------------------------------------------- the spec document (co-edited) */
+  .spec-doc {
+    min-height: 50dvh;
+    outline: none;
+    line-height: 1.7;
+    caret-color: var(--foreground);
+  }
+  .spec-doc h1 {
+    font-size: 1.5rem;
+    letter-spacing: -0.01em;
+    margin: 0 0 0.75rem;
+  }
+  .spec-doc h2 {
+    font-size: 1.15rem;
+    margin: 1.6rem 0 0.4rem;
+  }
+  .spec-doc h3 {
+    font-size: 1rem;
+    margin: 1.2rem 0 0.3rem;
+  }
+  .spec-doc p {
+    margin: 0.5rem 0;
+  }
+  .spec-doc li > p {
+    margin: 0;
+  }
+  .spec-doc hr {
+    margin: 1.5rem 0;
+    border-color: var(--border);
+  }
+  .spec-doc p.is-editor-empty:first-child::before {
+    content: attr(data-placeholder);
+    float: left;
+    height: 0;
+    color: var(--text-tertiary);
+    pointer-events: none;
+  }
+  .spec-doc[contenteditable="false"] {
+    cursor: default;
+  }
+  /* Tracked suggestions: what the agent would remove, and what it would add. */
+  .spec-del {
+    color: var(--destructive);
+    background: var(--destructive-subtle);
+    text-decoration: line-through;
+    text-decoration-color: color-mix(in oklab, var(--destructive) 55%, transparent);
+    border-radius: 3px;
+  }
+  .spec-ins {
+    color: var(--foreground);
+    background: var(--success-subtle);
+    text-decoration: underline;
+    text-decoration-color: var(--success);
+    text-underline-offset: 3px;
+    border-radius: 3px;
+  }
+  .spec-doc .spec-del,
+  .spec-doc .spec-ins {
+    cursor: pointer;
+    box-decoration-break: clone;
+  }
+
 
   .rise {
     animation: rise 0.5s var(--ease-spring) both;

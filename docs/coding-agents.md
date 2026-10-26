@@ -16,6 +16,22 @@ The agent is one of:
 
 It runs where they choose.
 
+## Editing the spec together
+
+Step 3 happens in a shared document: the spec on the right, the conversation with the agent on the left.
+
+- **You edit it directly.** It saves as you type. Every save bumps the spec's version, and a save is refused (409 `conflict`) if someone else saved since the version you opened. The editor then offers to keep yours or load theirs.
+- **Select a passage and choose Ask agent** to have it rewritten. **Ask in the composer** to change the whole spec.
+- **The agent suggests; you decide.** Its changes come back as tracked suggestions: the removed text struck through, the new text underlined. Accept or reject each one, or all of them.
+  - A pending suggestion is never saved.
+  - The spec can't be approved while one is pending.
+- **Quick edit or Redraft.**
+  - **Quick edit** is one model call on the account's OpenRouter key (`POST /api/coding/tasks/:id/spec/suggest`) and returns in seconds.
+  - **Redraft** sends the coding agent back to the repository to rewrite the spec (the old "request changes").
+- **The conversation is kept with the task** (`spec_messages` in the account hub), so it's there next time the spec is opened.
+
+The client is `apps/web/src/components/coding/spec/`. It uses TipTap with Markdown in and out, and the suggestion marks are in `suggestions.ts`. It loads only when a spec is opened.
+
 ## How it fits together (adapters)
 
 Everything sits behind four adapter families in `packages/core/src/adapters/`. Each family has one

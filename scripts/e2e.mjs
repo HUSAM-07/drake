@@ -360,7 +360,22 @@ async function codingChecks(email) {
       return x.task.stage === "spec_review" && /revised/.test(x.task.spec ?? "") ? x : null;
     }, "spec revised");
     ok(/Reviewer asked: Mention the keyboard shortcut/.test(t.task.spec), "asking for changes redrafts the spec with the feedback");
-    const edited = await api("PUT", `/api/coding/tasks/${tid}/spec`, { spec: `${t.task.spec}\n\n- Edited by the reviewer.` });
+    // The spec as a shared document: versions guard concurrent edits; the agent suggests, you decide.
+    const v0 = t.task.specVersion;
+    ok(Number.isInteger(v0) && v0 >= 1 && t.messages?.some((m) => m.kind === "redraft" && m.role === "user"), "the spec has a version and the conversation beside it");
+    await api("DELETE", "/api/keys/openrouter");
+    const noKeyEdit = await api("POST", `/api/coding/tasks/${tid}/spec/suggest`, { instruction: "Make this shorter", selection: null });
+    ok(noKeyEdit.json.error === "no_key", "quick edits need an OpenRouter key, and say so");
+    await api("PUT", "/api/keys/openrouter", { key: "sk-or-v1-e2e-coding-5678" });
+    const sel = await api("POST", `/api/coding/tasks/${tid}/spec/suggest`, { instruction: "Make this shorter", selection: { text: "A toggle in the header and a saved preference" } });
+    ok(sel.status === 200 && sel.json.mode === "selection" && /shortened/.test(sel.json.replacement) && sel.json.note === "Shortened the passage.", "asking about a selection returns a suggested rewrite of just that passage");
+    const whole = await api("POST", `/api/coding/tasks/${tid}/spec/suggest`, { instruction: "Add a rollout plan", selection: null });
+    ok(whole.status === 200 && whole.json.mode === "document" && /## Rollout/.test(whole.json.spec), "asking about the whole spec returns a suggested revision");
+    ok((await task(tid)).task.specVersion === v0, "a suggestion doesn't change the spec until it's accepted");
+    const stale = await api("PUT", `/api/coding/tasks/${tid}/spec`, { spec: "stale", baseVersion: v0 - 1 });
+    ok(stale.status === 409 && stale.json.error === "conflict", "saving over a newer version is refused");
+    const edited = await api("PUT", `/api/coding/tasks/${tid}/spec`, { spec: `${t.task.spec}\n\n- Edited by the reviewer.`, baseVersion: v0 });
+    ok(edited.json.specVersion === v0 + 1, "a save from the current version goes through and bumps it");
     ok(edited.status === 200 && /Edited by the reviewer/.test(edited.json.spec), "the reviewer can edit the spec before approving");
     ok((await api("POST", `/api/coding/tasks/${tid}/approve`)).json.stage === "implementing", "approving the spec starts the implementation");
 

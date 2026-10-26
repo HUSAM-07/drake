@@ -2,7 +2,7 @@
 import { Activity, CheckCircle2, ChevronDown, CircleSlash, FolderKanban, MessageCircle, Trash2, UserMinus, UserPlus, XCircle } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
-import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { modelLabel, type BotSummary, type Project, type Task } from "@shipwith/core";
 import { ModelMark, ServiceIcon } from "../components/Brand";
 import { DelegateBoard, hhmm, rateOf, usd } from "../components/DelegateBoard";
@@ -20,13 +20,15 @@ export function ProjectPage({ onNewAgent }: { onNewAgent: (projectId: string) =>
   const { id = "" } = useParams();
   const project = useStore((s) => s.projects.find((p) => p.id === id));
   const loaded = useStore((s) => !!s.boards[id]);
-  const [tab, setTab] = useState<Tab>("Board");
+  const [params] = useSearchParams();
+  const linked = TABS.find((t) => t === params.get("tab")) ?? "Board";
+  const [tab, setTab] = useState<Tab>(linked);
   const [open, setOpen] = useState<string | null>(null);
 
   useEffect(() => {
     if (id) board.load(id).catch((err) => toast((err as Error).message, "err"));
   }, [id]);
-  useEffect(() => setTab("Board"), [id]);
+  useEffect(() => setTab(linked), [id, linked]);
 
   if (!project) return <Navigate to="/app" replace />;
   return (
