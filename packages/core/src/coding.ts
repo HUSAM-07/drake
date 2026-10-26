@@ -149,7 +149,19 @@ export interface CodingTask {
   docs: { name: string; text: string }[];
   /** What the pipeline is waiting on right now, for the card ("Waiting for your runner"). */
   waiting: string | null;
+  /** Bumped by every change to the spec (yours or the agent's): saves name the version they edited. */
+  specVersion: number;
   createdAt: number;
+}
+
+/** The conversation beside the spec: what you asked for, and what the agent said it changed. */
+export interface SpecMessage {
+  seq: number;
+  role: "user" | "agent";
+  text: string;
+  /** selection: a passage; document: the whole spec (quick edit); redraft: the coding agent, reading the repo. */
+  kind: "selection" | "document" | "redraft";
+  at: number;
 }
 
 export interface CodingEvent {

@@ -42,7 +42,7 @@ function BotRoute({ panelOpen, setPanelOpen, onStartGroup }: { panelOpen: boolea
             style={{ originX: 1 }}
             className="fixed inset-y-0 right-0 z-30 w-full max-w-[400px] pt-[calc(env(safe-area-inset-top)+0.625rem)] pr-[calc(env(safe-area-inset-right)+0.625rem)] pb-[calc(env(safe-area-inset-bottom)+0.625rem)] pl-2.5 xl:static xl:z-auto xl:w-[380px] xl:p-0"
           >
-            <BotPanel bot={bot} onClose={() => setPanelOpen(false)} />
+            <BotPanel bot={bot} onClose={() => setPanelOpen(false)} initialTab={(location.state as { edit?: boolean } | null)?.edit ? "Profile" : "Overview"} />
           </motion.div>
         )}
       </AnimatePresence>

@@ -10,6 +10,7 @@ import { CharacterAvatar } from "../avatar/CharacterAvatar";
 import { CodeAndDeployCards, type CodeCard } from "../coding/ConnectCards";
 import { GOOGLE_RESULT, GoogleCard, OpenRouterCard, SlackCard, SupabaseCard, TelegramCard, TerminalCard } from "../connect/cards";
 import { api } from "../../lib/api";
+import { useConnections, type AppId } from "../../lib/connections";
 import { actions, toast, useStore } from "../../lib/store";
 import { TEAMMATES, type Teammate } from "../../lib/teammates";
 
@@ -21,7 +22,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "connected", label: "Connected" },
 ];
 
-export type AppId = "openrouter" | "google" | "supabase" | "github" | "agents" | "cloudflare" | "vercel" | "telegram" | "slack" | "terminal";
+export type { AppId };
 
 interface AppDef {
   id: AppId;
@@ -51,30 +52,11 @@ export const APPS: AppDef[] = [
   { id: "terminal", name: "Terminal", category: "Developer", blurb: "The shipwith CLI: an interactive TUI plus scriptable commands.", mark: tile(<Terminal size={18} />, true), card: <TerminalCard /> },
 ];
 
-/** Which apps are connected, loaded once when the Marketplace opens. */
-function useConnected(): Partial<Record<AppId, boolean>> {
-  const supabase = useStore((s) => s.supabase?.configured);
-  const [state, setState] = useState<Partial<Record<AppId, boolean>>>({});
-  useEffect(() => {
-    let live = true;
-    const merge = (p: Partial<Record<AppId, boolean>>) => live && setState((s) => ({ ...s, ...p }));
-    api.openrouterKey().then((s) => merge({ openrouter: !!s.last4 && s.valid !== false }), () => {});
-    api.google().then((s) => merge({ google: s.configured }), () => {});
-    api.connectors().then((c) => merge({ telegram: c.telegram.configured, slack: c.slack.configured }), () => {});
-    api
-      .codingSetup()
-      .then((c) => merge({ github: c.github.installations.length > 0, agents: c.runners.length > 0 || !!c.cloudClaude?.signedIn, cloudflare: c.cloudflare.connected, vercel: c.vercel.connected }), () => {});
-    return () => {
-      live = false;
-    };
-  }, []);
-  return { ...state, supabase: !!supabase };
-}
-
 export function Marketplace({ app, onApp }: { app: AppId | null; onApp: (id: AppId | null) => void }) {
   const [tab, setTab] = useState<Tab>("discover");
   const [q, setQ] = useState("");
-  const connected = useConnected();
+  const connections = useConnections();
+  const connected = Object.fromEntries(Object.entries(connections).map(([k, v]) => [k, v !== "off"])) as Partial<Record<AppId, boolean>>;
 
   // Back from an OAuth flow (Google, GitHub): say how it went, then tidy the URL.
   useEffect(() => {

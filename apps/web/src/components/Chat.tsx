@@ -15,6 +15,7 @@ import {
   Globe,
   ImagePlus,
   MoreHorizontal,
+  PanelRight,
   Share,
   Search,
   Send,
@@ -220,7 +221,7 @@ function BotHeader({ bot, onTogglePanel, panelOpen, onStartGroup, rows }: { bot:
         type="button"
         onClick={onTogglePanel}
         aria-pressed={panelOpen}
-        title={panelOpen ? "Close the editor" : `Edit ${bot.name}`}
+        title={panelOpen ? "Hide details" : `${bot.name}: details`}
         className="pointer-events-auto flex min-w-0 items-center gap-2 rounded-full bg-background/80 py-1 pr-3.5 pl-1 ring-1 ring-border backdrop-blur transition-colors hover:bg-accent aria-pressed:ring-strong"
       >
         <Avatar bot={bot} size={24} />
@@ -237,6 +238,9 @@ function BotHeader({ bot, onTogglePanel, panelOpen, onStartGroup, rows }: { bot:
       </AnimatePresence>
       <button type="button" className={iconBtn} onClick={copyConversation} aria-label="Copy conversation" title="Copy conversation">
         <Share size={17} />
+      </button>
+      <button type="button" className={`${iconBtn} aria-pressed:bg-accent aria-pressed:text-foreground`} onClick={onTogglePanel} aria-pressed={panelOpen} aria-label={panelOpen ? "Hide details" : "Show details"} title={panelOpen ? "Hide details" : "Show details"}>
+        <PanelRight size={17} weight={panelOpen ? "fill" : "regular"} />
       </button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>

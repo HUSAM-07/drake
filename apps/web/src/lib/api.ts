@@ -1,5 +1,5 @@
 // Thin REST client for the shipwith app server.
-import type { AgentHost, CodingEvent, CodingTask, DeployKind, DriverId, DriverStatus, ProjectCoding, Repo, RunnerInfo } from "@shipwith/core";
+import type { AgentHost, CodingEvent, CodingTask, DeployKind, DriverId, DriverStatus, ProjectCoding, Repo, RunnerInfo, SpecEditResult, SpecMessage } from "@shipwith/core";
 import type { Approval, Attachment, BotSummary, ContextMapData, Group, MemoryItem, Notification, Project, Routine, RunRecord, Skill, Span, Task, TranscriptEntry } from "@shipwith/core";
 import type { PreparedImage } from "./images";
 
@@ -254,8 +254,12 @@ export const api = {
   setProjectCoding: (projectId: string, b: { repo?: string | null; agent?: { driver: DriverId; host: AgentHost; runnerId?: string | null; model?: string | null } | null; deploy?: { kind: DeployKind | "none" } }) =>
     req<ProjectCoding>("PUT", `/api/projects/${projectId}/coding`, b),
   createSpec: (projectId: string, b: { title: string; body: string; docs: { name: string; text: string }[] }) => req<CodingTask>("POST", `/api/projects/${projectId}/specs`, b),
-  codingTask: (id: string) => req<{ task: CodingTask; events: CodingEvent[] }>("GET", `/api/coding/tasks/${id}`),
-  editSpec: (id: string, spec: string) => req<CodingTask>("PUT", `/api/coding/tasks/${id}/spec`, { spec }),
+  codingTask: (id: string) => req<{ task: CodingTask; events: CodingEvent[]; messages: SpecMessage[] }>("GET", `/api/coding/tasks/${id}`),
+  /** Saves the spec. With `baseVersion`, refuses (409 conflict) if someone else saved since. */
+  editSpec: (id: string, spec: string, baseVersion?: number) => req<CodingTask>("PUT", `/api/coding/tasks/${id}/spec`, { spec, baseVersion }),
+  /** Asks the agent for a change to a selected passage, or (no selection) the whole spec. Nothing is saved. */
+  suggestSpec: (id: string, instruction: string, selection: { text: string; before?: string; after?: string } | null) =>
+    req<SpecEditResult>("POST", `/api/coding/tasks/${id}/spec/suggest`, { instruction, selection }),
   approveSpec: (id: string) => req<CodingTask>("POST", `/api/coding/tasks/${id}/approve`),
   requestChanges: (id: string, feedback: string) => req<CodingTask>("POST", `/api/coding/tasks/${id}/changes`, { feedback }),
   retryCoding: (id: string) => req<CodingTask>("POST", `/api/coding/tasks/${id}/retry`),

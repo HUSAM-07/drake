@@ -15,7 +15,11 @@ import {
   id as newId,
   RUNNER_LIMITS,
   RUNNER_PROTOCOL,
+  OpenRouter,
   specPrompt,
+  suggestSpecEdit,
+  type SpecEditResult,
+  type SpecMessage,
   STAGE_LABELS,
   type AgentEvent,
   type BuildArtifact,
@@ -135,6 +139,8 @@ export class CodingPipeline {
       CREATE INDEX IF NOT EXISTS coding_events_task ON coding_events(task_id, seq);
       CREATE TABLE IF NOT EXISTS deploy_checks (task_id TEXT NOT NULL, purpose TEXT NOT NULL, next_at INTEGER NOT NULL, until INTEGER NOT NULL, PRIMARY KEY (task_id, purpose));
       CREATE TABLE IF NOT EXISTS coding_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS spec_messages (seq INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS spec_messages_task ON spec_messages(task_id, seq);
     `);
     // Leases (added later): a sent job must keep showing signs of life or it goes back in the queue.
     const cols = new Set(sql.exec<{ name: string }>(`PRAGMA table_info(coding_jobs)`).toArray().map((c) => c.name));
@@ -195,6 +201,7 @@ export class CodingPipeline {
       error: t.stage_error,
       docs,
       waiting: this.waiting(t.id),
+      specVersion: this.specVersion(t.id),
       createdAt: t.created_at,
     };
   }
@@ -254,12 +261,61 @@ export class CodingPipeline {
     return this.view(await this.task(id));
   }
 
-  async editSpec(taskId: string, spec: string): Promise<CodingTask> {
+  // ------------------------------------------------------------ the spec as a shared document
+
+  specVersion(taskId: string): number {
+    return Number(this.kv(`specv:${taskId}`) ?? 0);
+  }
+
+  private bumpSpec(taskId: string): number {
+    const v = this.specVersion(taskId) + 1;
+    this.setKv(`specv:${taskId}`, String(v));
+    return v;
+  }
+
+  /**
+   * Saves your edits. `baseVersion` is the version you were editing: if the spec changed since
+   * (the agent redrafted it, or another tab saved), the save is refused rather than overwriting it.
+   */
+  async editSpec(taskId: string, spec: string, baseVersion?: number): Promise<CodingTask> {
     const t = await this.task(taskId);
     if (t.stage !== "spec_review") throw new Error("[bad_stage] The spec can only be edited while it's in review");
+    if (baseVersion !== undefined && baseVersion !== this.specVersion(t.id)) throw new Error("[conflict] The spec changed since you opened it. Review the latest version, then save again.");
     await this.env.DB.prepare(`UPDATE tasks SET spec = ? WHERE id = ?`).bind(spec, t.id).run();
+    this.bumpSpec(t.id);
     await this.changed(t);
     return this.view({ ...t, spec });
+  }
+
+  specMessages(taskId: string): SpecMessage[] {
+    return this.sql
+      .exec<{ seq: number; role: "user" | "agent"; text: string; kind: SpecMessage["kind"]; at: number }>(`SELECT seq, role, text, kind, at FROM spec_messages WHERE task_id = ? ORDER BY seq`, taskId)
+      .toArray()
+      .map((m) => ({ seq: m.seq, role: m.role, text: m.text, kind: m.kind, at: m.at }));
+  }
+
+  private addSpecMessage(taskId: string, role: "user" | "agent", text: string, kind: SpecMessage["kind"]): void {
+    this.sql.exec(`INSERT INTO spec_messages (task_id, role, text, kind, at) VALUES (?, ?, ?, ?, ?)`, taskId, role, text.slice(0, 4000), kind, Date.now());
+  }
+
+  /**
+   * A quick edit by the model (no runner): a rewrite of the selected passage, or of the whole
+   * spec. It's returned as a suggestion; the spec only changes when you accept and save it.
+   */
+  async suggestSpec(taskId: string, input: { instruction: string; selection: { text: string; before?: string; after?: string } | null }): Promise<SpecEditResult> {
+    const t = await this.task(taskId);
+    if (t.stage !== "spec_review" || !t.spec) throw new Error("[bad_stage] The spec can be edited while it's in review");
+    const p = await this.project(t.project_id);
+    const key = await resolveOpenRouterKey(this.env, this.accountId());
+    if (!key) throw new Error("[no_key] Quick edits run on your OpenRouter key: connect one in the Marketplace");
+    const kind = input.selection ? "selection" : "document";
+    this.addSpecMessage(t.id, "user", input.instruction, kind);
+    const llm = new OpenRouter({ apiKey: key, baseUrl: this.env.OPENROUTER_BASE_URL, appUrl: this.env.PUBLIC_URL, appName: "shipwith" });
+    const model = p.coding.agent?.model || this.env.DEFAULT_MODEL;
+    const r = await suggestSpecEdit(llm, model, { spec: t.spec, instruction: input.instruction, selection: input.selection, title: t.title, repo: p.coding.repo?.fullName ?? "" });
+    this.addSpecMessage(t.id, "agent", r.note || (kind === "selection" ? "Suggested a rewrite of the selection." : "Suggested a revision of the spec."), kind);
+    await this.changed(t);
+    return r.mode === "selection" ? { mode: r.mode, replacement: r.replacement, note: r.note } : { mode: r.mode, spec: r.spec, note: r.note };
   }
 
   async approve(taskId: string): Promise<CodingTask> {
@@ -272,6 +328,7 @@ export class CodingPipeline {
   async requestChanges(taskId: string, feedback: string): Promise<CodingTask> {
     const t0 = await this.task(taskId);
     this.setKv(`feedback:${t0.id}`, feedback);
+    if (t0.stage === "spec_review") this.addSpecMessage(t0.id, "user", feedback, "redraft");
     if (t0.stage === "spec_review") await this.dispatch(await this.move(t0, "drafting_spec", { stage_error: null }), "spec");
     else if (t0.stage === "pr_review") await this.dispatch(await this.move(t0, "implementing", { stage_error: null }), "build");
     else throw new Error("[bad_stage] Changes can be asked for on the spec or the PR");
@@ -443,6 +500,8 @@ export class CodingPipeline {
     try {
       if (row.purpose === "spec") {
         this.setKv(`feedback:${t.id}`, null);
+        this.bumpSpec(t.id);
+        if (t.spec) this.addSpecMessage(t.id, "agent", "Redrafted the spec after reading the repository.", "redraft");
         await this.move(t, "spec_review", { spec: result.text ?? "", agent_session: result.sessionId ?? t.agent_session, stage_error: null });
       } else if (row.purpose === "build") await this.built(t, result);
       else {

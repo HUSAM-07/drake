@@ -1,19 +1,26 @@
-import { Bell, ChevronDown, Copy, Languages, Pin, Play, Plus, Settings2, Trash2, Volume2, X } from "@/components/icons";
+import { Activity, Bell, Brain, ChevronDown, Copy, Languages, LayoutGrid, Pin, Play, Plus, Repeat, Settings2, Trash2, User, Volume2, X } from "@/components/icons";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { avatarColor, describeCron, isValidCron, parseAvatar, type BotSummary, type MemoryItem, type Routine, type RunRecord } from "@shipwith/core";
 import { AvatarEditor, type AvatarValue } from "./avatar/AvatarEditor";
+import { BotOverview } from "./BotOverview";
 import { speak } from "./chat/MessageActions";
 import { api } from "../lib/api";
 import { actions, toast, useStore } from "../lib/store";
 import { Toggle } from "./controls";
 import { Field, Segmented, timeAgo } from "./ui";
 
-const TABS = ["Profile", "Memory", "Routines", "Runs"] as const;
-type Tab = (typeof TABS)[number];
+const TABS = [
+  { id: "Overview", icon: LayoutGrid },
+  { id: "Profile", icon: User },
+  { id: "Memory", icon: Brain },
+  { id: "Routines", icon: Repeat },
+  { id: "Runs", icon: Activity },
+] as const;
+type Tab = (typeof TABS)[number]["id"];
 
-export function BotPanel({ bot, onClose }: { bot: BotSummary; onClose: () => void }) {
-  const [tab, setTab] = useState<Tab>("Profile");
+export function BotPanel({ bot, onClose, initialTab = "Overview" }: { bot: BotSummary; onClose: () => void; initialTab?: Tab }) {
+  const [tab, setTab] = useState<Tab>(initialTab);
   return (
     <aside className="flex h-full w-full flex-col overflow-hidden rounded-2xl bg-background shadow-flyout ring-1 ring-border xl:rounded-none xl:border-l xl:border-border xl:shadow-none xl:ring-0">
       <div className="relative flex shrink-0 items-center justify-center px-12 pt-4 pb-2">
@@ -22,10 +29,25 @@ export function BotPanel({ bot, onClose }: { bot: BotSummary; onClose: () => voi
           <X size={13} weight="bold" />
         </button>
       </div>
-      <div className="relative px-4 pb-2">
-        <Segmented value={tab} options={TABS} onChange={setTab} />
+      {/* An icon toolbar: five views, each named for screen readers and on hover. */}
+      <div role="tablist" aria-label="Panel" className="flex items-center gap-1 px-3 pb-2">
+        {TABS.map(({ id, icon: Icon }) => (
+          <button
+            key={id}
+            role="tab"
+            aria-selected={tab === id}
+            aria-label={id}
+            title={id}
+            onClick={() => setTab(id)}
+            className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium transition-colors ${tab === id ? "bg-secondary text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}
+          >
+            <Icon size={15} weight={tab === id ? "fill" : "regular"} />
+            {tab === id && <span>{id}</span>}
+          </button>
+        ))}
       </div>
-      <div className="relative flex-1 overflow-y-auto px-4 pt-2 pb-6">
+      <div className="relative flex-1 overflow-y-auto px-3 pt-1 pb-6">
+        {tab === "Overview" && <BotOverview bot={bot} onTab={setTab} />}
         {tab === "Profile" && <Profile key={bot.id} bot={bot} />}
         {tab === "Memory" && <Memory bot={bot} />}
         {tab === "Routines" && <Routines bot={bot} />}
