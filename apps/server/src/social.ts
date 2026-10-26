@@ -7,7 +7,7 @@
 //
 // Login asks for `openid email profile` (Google) / `name email` (Apple) only. The Gmail / Drive
 // scopes stay with the connector (connectors/google.ts), which the user grants separately.
-import { b64url, fromB64url, hmacSha256Hex, randomToken, sha256, timingSafeEqual, requireSecret } from "./crypto";
+import { b64url, decryptJson, encryptJson, fromB64url, hmacSha256Hex, randomToken, sha256, timingSafeEqual, requireSecret } from "./crypto";
 import type { Env } from "./env";
 import type { ProviderProfile } from "./auth";
 
@@ -110,6 +110,40 @@ export async function readLoginState(env: Env, provider: Provider, state: string
   const from = s?.f === "/signup" ? "/signup" : "/login";
   if (!s || s.p !== provider || s.e < Date.now() || !cookieNonce || !timingSafeEqual(s.n, cookieNonce)) return { ok: false, from: s?.l ? "/app/settings" : from };
   return { ok: true, state: { next: safeNext(s.x), from, tz: s.z, oidcNonce: await sha256(cookieNonce), link: s.l ? { accountId: s.l, move: !!s.m } : null } };
+}
+
+// ---------------------------------------------------------------- callbacks, settled once
+
+const CALLBACK_TTL = 10 * 60_000;
+const CALLBACK_WAIT = 20_000;
+
+/**
+ * Runs a callback's work once per provider code, and gives a repeat the same answer. Browsers do
+ * load the callback twice (a retried or repeated navigation), and the provider's code works only
+ * once: without this the repeat spends it again, fails (invalid_grant), and its error page replaces
+ * the sign-in that just worked. `settle` returns where to send the browser; a repeat that arrives
+ * while the first is still working waits for it. Callers check state and the cookie first, so a
+ * code on its own never gets an answer.
+ */
+export async function onceCallback(env: Env, provider: Provider, code: string, settle: () => Promise<string>, fallback: string): Promise<string> {
+  const key = await sha256(`${provider}:${code}`);
+  const now = Date.now();
+  const claim = await env.DB.prepare(`INSERT OR IGNORE INTO oauth_callbacks (key, created_at, expires_at) VALUES (?, ?, ?)`).bind(key, now, now + CALLBACK_TTL).run();
+  if (claim.meta.changes) {
+    let location = fallback;
+    try {
+      location = await settle();
+    } finally {
+      // The location can hold a one-time login code: stored encrypted, kept only as long as a repeat could come.
+      await env.DB.prepare(`UPDATE oauth_callbacks SET location = ? WHERE key = ?`).bind(await encryptJson(env.ENCRYPTION_KEY, location), key).run();
+    }
+    return location;
+  }
+  for (const until = now + CALLBACK_WAIT; Date.now() < until; await new Promise((r) => setTimeout(r, 250))) {
+    const row = await env.DB.prepare(`SELECT location FROM oauth_callbacks WHERE key = ?`).bind(key).first<{ location: string | null }>();
+    if (row?.location) return decryptJson<string>(env.ENCRYPTION_KEY, row.location);
+  }
+  return fallback;
 }
 
 // ---------------------------------------------------------------- finish

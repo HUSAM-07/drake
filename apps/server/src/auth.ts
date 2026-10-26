@@ -59,8 +59,9 @@ export async function overLimit(limiter: RateLimit | undefined, key: string): Pr
   if (!limiter) return false;
   try {
     return !(await limiter.limit({ key })).success;
-  } catch {
-    return false; // the limiter being down must not take the API with it
+  } catch (err) {
+    console.warn("rate limiter unavailable", err); // the limiter being down must not take the API with it
+    return false;
   }
 }
 
