@@ -131,6 +131,12 @@ export const api = {
   me: () => req<Me>("GET", "/api/me"),
   updateSettings: (b: Partial<Me["settings"]>) => req<Me["settings"]>("PATCH", "/api/settings", b),
   approveCli: (code: string) => req("POST", "/api/auth/cli/approve", { code }),
+  denyCli: (code: string) => req("POST", "/api/auth/cli/deny", { code }),
+  cliRequest: (code: string) => req<{ host: string; platform: string; ip: string; location: string; createdAt: number }>("GET", `/api/auth/cli/request?code=${encodeURIComponent(code)}`),
+  /** A 30-second, single-use ticket for the realtime socket (keeps the token out of the URL). */
+  socketTicket: () => req<{ ticket: string; expiresAt: number }>("POST", "/api/socket-ticket", { client: "web" }),
+  tokens: () => req<{ id: string; kind: string; label: string; createdAt: number; expiresAt: number | null; lastUsedAt: number | null }[]>("GET", "/api/tokens"),
+  revokeToken: (id: string) => req("DELETE", `/api/tokens/${id}`),
   createToken: (label: string) => req<{ token: string }>("POST", "/api/tokens", { label }),
 
   bots: () => req<BotSummary[]>("GET", "/api/bots"),
@@ -254,6 +260,7 @@ export const api = {
   requestChanges: (id: string, feedback: string) => req<CodingTask>("POST", `/api/coding/tasks/${id}/changes`, { feedback }),
   retryCoding: (id: string) => req<CodingTask>("POST", `/api/coding/tasks/${id}/retry`),
   cancelCoding: (id: string) => req<CodingTask>("POST", `/api/coding/tasks/${id}/cancel`),
+  runners: () => req<RunnerInfo[]>("GET", "/api/runners"),
   forgetRunner: (id: string) => req("DELETE", `/api/runners/${id}`),
   connectVercel: (token: string, teamId: string) => req<{ label: string }>("PUT", "/api/connectors/vercel", { token, teamId }),
   connectCloudflare: (apiToken: string, accountId: string) => req<{ label: string }>("PUT", "/api/connectors/cloudflare", { apiToken, accountId }),

@@ -12,8 +12,11 @@ export interface GitHubAppConfig {
   webhookSecret: string;
   /** API base; tests point it at a fake. */
   apiBase?: string;
-  /** Web base for the install URL. */
+  /** Web base for the install URL and the OAuth code exchange. */
   webBase?: string;
+  /** The app's OAuth client, for proving an install belongs to the user finishing it. */
+  clientId?: string;
+  clientSecret?: string;
   fetch?: typeof fetch;
 }
 
@@ -91,6 +94,7 @@ export function github(cfg: GitHubAppConfig): SourceControl {
 
   async function call<T>(path: string, auth: string, init: RequestInit = {}): Promise<T> {
     const res = await f(`${api}${path}`, {
+      signal: AbortSignal.timeout(30_000),
       ...init,
       headers: { authorization: auth, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": "shipwith", "content-type": "application/json", ...(init.headers ?? {}) },
     });
@@ -102,22 +106,28 @@ export function github(cfg: GitHubAppConfig): SourceControl {
 
   const asApp = async () => `Bearer ${await appJwt(cfg.appId, cfg.privateKey)}`;
 
-  async function accessToken(installationId: string) {
-    const cached = tokens.get(installationId);
+  /** Least privilege: a repo's token can write its contents and PRs; an unscoped one only reads metadata. */
+  async function accessToken(installationId: string, repo?: string) {
+    const key = `${installationId}:${repo ?? "*"}`;
+    const cached = tokens.get(key);
     if (cached && cached.expiresAt - Date.now() > 5 * 60_000) return cached;
-    const r = await call<{ token: string; expires_at: string }>(`/app/installations/${installationId}/access_tokens`, await asApp(), { method: "POST" });
+    const body = repo
+      ? { repositories: [repo.split("/").pop()], permissions: { contents: "write", pull_requests: "write", metadata: "read" } }
+      : { permissions: { metadata: "read" } };
+    const r = await call<{ token: string; expires_at: string }>(`/app/installations/${installationId}/access_tokens`, await asApp(), { method: "POST", body: JSON.stringify(body) });
     const t = { token: r.token, expiresAt: Date.parse(r.expires_at) || Date.now() + 3_600_000 };
-    tokens.set(installationId, t);
+    tokens.set(key, t);
     return t;
   }
   /** A call as the installation; a revoked cached token (app reinstalled…) gets one fresh retry. */
-  async function asInstallationCall<T>(installationId: string, path: string, init: RequestInit = {}): Promise<T> {
+  async function asInstallationCall<T>(installationId: string, path: string, init: RequestInit = {}, repo?: string): Promise<T> {
+    const key = `${installationId}:${repo ?? "*"}`;
     try {
-      return await call<T>(path, `token ${(await accessToken(installationId)).token}`, init);
+      return await call<T>(path, `token ${(await accessToken(installationId, repo)).token}`, init);
     } catch (err) {
-      if ((err as GitHubError).status !== 401 || !tokens.has(installationId)) throw err;
-      tokens.delete(installationId);
-      return call<T>(path, `token ${(await accessToken(installationId)).token}`, init);
+      if ((err as GitHubError).status !== 401 || !tokens.has(key)) throw err;
+      tokens.delete(key);
+      return call<T>(path, `token ${(await accessToken(installationId, repo)).token}`, init);
     }
   }
 
@@ -128,6 +138,25 @@ export function github(cfg: GitHubAppConfig): SourceControl {
     async installationAccount(installationId) {
       const r = await call<{ account: { login: string; type: string } }>(`/app/installations/${installationId}`, await asApp());
       return { login: r.account.login, type: r.account.type };
+    },
+
+    async verifyUserInstallation(code, installationId) {
+      if (!cfg.clientId || !cfg.clientSecret || !code) return false;
+      const res = await f(`${web}/login/oauth/access_token`, {
+        method: "POST",
+        signal: AbortSignal.timeout(30_000),
+        headers: { accept: "application/json", "content-type": "application/json", "user-agent": "shipwith" },
+        body: JSON.stringify({ client_id: cfg.clientId, client_secret: cfg.clientSecret, code }),
+      });
+      const tok = (await res.json().catch(() => null)) as { access_token?: string } | null;
+      if (!res.ok || !tok?.access_token) return false;
+      // The user's own token proves which installations they can see; it's used once and dropped.
+      for (let page = 1; page <= 10; page++) {
+        const r = await call<{ installations: { id: number }[]; total_count: number }>(`/user/installations?per_page=100&page=${page}`, `token ${tok.access_token}`);
+        if (r.installations.some((i) => String(i.id) === installationId)) return true;
+        if (r.installations.length < 100) break;
+      }
+      return false;
     },
 
     async listRepos(installationId) {
@@ -144,21 +173,16 @@ export function github(cfg: GitHubAppConfig): SourceControl {
 
     accessToken,
 
-    authedCloneUrl(repo, token) {
-      if (!/^https:\/\//.test(repo.cloneUrl)) return repo.cloneUrl; // local fixtures (file://)
-      return repo.cloneUrl.replace(/^https:\/\//, `https://x-access-token:${token}@`);
-    },
-
     async openPullRequest({ installationId, repo, head, base, title, body }) {
-      return toPr(await asInstallationCall(installationId, `/repos/${repo}/pulls`, { method: "POST", body: JSON.stringify({ title, head, base, body, maintainer_can_modify: true }) }));
+      return toPr(await asInstallationCall(installationId, `/repos/${repo}/pulls`, { method: "POST", body: JSON.stringify({ title, head, base, body, maintainer_can_modify: true }) }, repo));
     },
 
     async getPullRequest(installationId, repo, number) {
-      return toPr(await asInstallationCall(installationId, `/repos/${repo}/pulls/${number}`));
+      return toPr(await asInstallationCall(installationId, `/repos/${repo}/pulls/${number}`, {}, repo));
     },
 
     async comment(installationId, repo, number, body) {
-      await asInstallationCall(installationId, `/repos/${repo}/issues/${number}/comments`, { method: "POST", body: JSON.stringify({ body }) });
+      await asInstallationCall(installationId, `/repos/${repo}/issues/${number}/comments`, { method: "POST", body: JSON.stringify({ body }) }, repo);
     },
 
     async verifyWebhook(signature, rawBody) {
@@ -175,7 +199,15 @@ export function github(cfg: GitHubAppConfig): SourceControl {
         return { type: "pr.closed", repo: p.repository?.full_name, number: p.pull_request?.number, merged: !!p.pull_request?.merged, mergeSha: p.pull_request?.merge_commit_sha ?? null, headBranch: p.pull_request?.head?.ref ?? "" };
       }
       if (event === "pull_request_review" && p?.action === "submitted") {
-        return { type: "pr.review", repo: p.repository?.full_name, number: p.pull_request?.number, state: p.review?.state ?? "", body: p.review?.body ?? "" };
+        return {
+          type: "pr.review",
+          repo: p.repository?.full_name,
+          number: p.pull_request?.number,
+          state: p.review?.state ?? "",
+          body: p.review?.body ?? "",
+          reviewer: p.review?.user?.login ?? "",
+          association: p.review?.author_association ?? "NONE",
+        };
       }
       if ((event === "installation" || event === "installation_repositories") && p?.installation) {
         return { type: "installation", installationId: String(p.installation.id), action: p.action ?? "", accountLogin: p.installation.account?.login ?? "" };

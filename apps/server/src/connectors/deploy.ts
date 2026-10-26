@@ -20,7 +20,7 @@ const vercelApi = (env: Env) => (env.VERCEL_API_BASE ?? "https://api.vercel.com"
 export const managedDeploysAvailable = (env: Env) => !!(env.CF_ACCOUNT_ID && env.CF_API_TOKEN && env.WFP_NAMESPACE && env.APPS_DOMAIN);
 
 export async function connectVercel(env: Env, accountId: string, token: string, teamId: string | null) {
-  const res = await fetch(`${vercelApi(env)}/v2/user`, { headers: { authorization: `Bearer ${token}` } });
+  const res = await fetch(`${vercelApi(env)}/v2/user`, { signal: AbortSignal.timeout(30_000), headers: { authorization: `Bearer ${token}` } });
   if (!res.ok) throw new Error("Vercel rejected that token");
   const { user } = (await res.json()) as { user?: { username?: string; email?: string } };
   const label = user?.username ?? user?.email ?? "Vercel";
@@ -30,10 +30,10 @@ export async function connectVercel(env: Env, accountId: string, token: string, 
 
 export async function connectCloudflare(env: Env, accountId: string, apiToken: string, cfAccountId: string) {
   // Account-owned tokens verify under the account; user tokens under /user.
-  let ok = (await fetch(`${cfApi(env)}/accounts/${cfAccountId}/tokens/verify`, { headers: { authorization: `Bearer ${apiToken}` } })).ok;
-  if (!ok) ok = (await fetch(`${cfApi(env)}/user/tokens/verify`, { headers: { authorization: `Bearer ${apiToken}` } })).ok;
+  let ok = (await fetch(`${cfApi(env)}/accounts/${cfAccountId}/tokens/verify`, { signal: AbortSignal.timeout(30_000), headers: { authorization: `Bearer ${apiToken}` } })).ok;
+  if (!ok) ok = (await fetch(`${cfApi(env)}/user/tokens/verify`, { signal: AbortSignal.timeout(30_000), headers: { authorization: `Bearer ${apiToken}` } })).ok;
   if (!ok) throw new Error("Cloudflare rejected that token");
-  const acct = await fetch(`${cfApi(env)}/accounts/${cfAccountId}`, { headers: { authorization: `Bearer ${apiToken}` } });
+  const acct = await fetch(`${cfApi(env)}/accounts/${cfAccountId}`, { signal: AbortSignal.timeout(30_000), headers: { authorization: `Bearer ${apiToken}` } });
   const name = acct.ok ? ((await acct.json()) as { result?: { name?: string } }).result?.name : null;
   await putConnector(env, accountId, "cloudflare", { apiToken, accountId: cfAccountId } satisfies CloudflareConnector, { label: name ?? cfAccountId, accountId: cfAccountId, last4: apiToken.slice(-4) });
   return { label: name ?? cfAccountId };

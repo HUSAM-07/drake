@@ -6,7 +6,7 @@
 // set on the browser that started the flow, so nobody can attach their Google account to
 // someone else's shipwith account (or the reverse) with a crafted link.
 import type { GoogleToolName } from "@shipwith/core";
-import { b64url, fromB64url, hmacSha256Hex, randomToken, timingSafeEqual } from "../crypto";
+import { b64url, fromB64url, hmacSha256Hex, randomToken, timingSafeEqual, requireSecret } from "../crypto";
 import type { Env } from "../env";
 import { getConnector, putConnector } from "./store";
 
@@ -43,7 +43,7 @@ function endpoints(env: Env) {
 
 export const googleAvailable = (env: Env) => !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
 const redirectUri = (env: Env) => `${env.PUBLIC_URL.replace(/\/$/, "")}/api/google/oauth/callback`;
-const stateKey = (env: Env) => `google-state:${env.ENCRYPTION_KEY ?? "drake-dev-insecure-key"}`;
+const stateKey = (env: Env) => `google-state:${requireSecret(env)}`;
 
 // ---------------------------------------------------------------- OAuth
 

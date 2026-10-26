@@ -84,6 +84,8 @@ export function Marketplace({ app, onApp }: { app: AppId | null; onApp: (id: App
     const gh = params.get("github");
     if (gh === "connected") toast("GitHub connected", "ok");
     if (gh === "error") toast("Couldn't connect GitHub. Try again.", "err");
+    if (gh === "unverified") toast("GitHub didn't confirm that installation is yours. Install it again from here.", "err");
+    if (gh === "taken") toast("That GitHub installation is connected to another shipwith account.", "err");
     if (google || gh) history.replaceState(history.state, "", location.pathname);
   }, []);
 

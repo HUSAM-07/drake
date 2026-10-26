@@ -498,9 +498,21 @@ function handle(e: ServerEvent) {
 
 function connect() {
   const token = getToken();
-  if (!token || ws) return;
+  if (!token || ws || connecting) return;
+  connecting = true;
+  // The token stays in a header: trade it for a 30-second, single-use ticket for the socket URL.
+  api
+    .socketTicket()
+    .then(({ ticket }) => open(ticket))
+    .catch(() => scheduleReconnect())
+    .finally(() => (connecting = false));
+}
+
+let connecting = false;
+
+function open(ticket: string) {
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  const sock = new WebSocket(`${proto}://${location.host}/api/realtime?token=${encodeURIComponent(token)}&client=web`);
+  const sock = new WebSocket(`${proto}://${location.host}/api/realtime?ticket=${encodeURIComponent(ticket)}&client=web`);
   ws = sock;
   sock.onopen = () => {
     retry = 0;
@@ -518,7 +530,13 @@ function connect() {
     clearInterval(pingTimer);
     ws = null;
     set({ connected: false });
-    if (!getToken()) return;
+    scheduleReconnect();
+  };
+}
+
+function scheduleReconnect() {
+  if (!getToken()) return;
+  {
     const delay = Math.min(15_000, 500 * 2 ** retry++);
     setTimeout(async () => {
       connect();
@@ -533,7 +551,7 @@ function connect() {
         // still offline
       }
     }, delay);
-  };
+  }
 }
 
 export function disconnect() {

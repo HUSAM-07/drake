@@ -25,6 +25,8 @@ import {
   accountForIdentity,
   accountForToken,
   approveCliLogin,
+  cliLoginRequest,
+  denyCliLogin,
   bearer,
   createAccount,
   createLoginCode,
@@ -35,19 +37,22 @@ import {
   login,
   pollCliLogin,
   redeemLoginCode,
+  overLimit,
   requireAuth,
   revokeToken,
+  tooMany,
   signInMethods,
   startCliLogin,
   unlinkIdentity,
   type AppEnv,
 } from "./auth";
 import { randomToken, timingSafeEqual } from "./crypto";
+import { issueSocketTicket, listTokens, redeemSocketTicket, revokeTokenById } from "./sockets";
 import { completeAppleLogin, completeGoogleLogin, LOGIN_COOKIE, LoginError, loginProviders, readLoginState, startLogin, type Provider } from "./social";
 import { handleSlackEvent, handleSlackInteractive, setupSlack, verifySlack, type SlackConfig } from "./connectors/slack";
 import { completeGoogleAuth, disconnectGoogle, googleAvailable, startGoogleAuth, STATE_COOKIE, verifyGoogleState } from "./connectors/google";
 import { checkOpenRouterKey, exchangeOpenRouterCode, getOpenRouterKey, saveOpenRouterKey, sharedKeyAllowed } from "./connectors/openrouter";
-import { firstSeen, getConnector, putConnector } from "./connectors/store";
+import { getConnector, once, putConnector } from "./connectors/store";
 import { saveSupabase, SupabaseError, type SupabaseProject } from "./connectors/supabase";
 import { boardTasks, getProject, listProjects, migrateSections, toProject, uniqueSlug, type ProjectRow } from "./board";
 import { IMAGE_TYPES, loadAttachments, MAX_UPLOAD_BYTES, storeImage, verifyFileSig } from "./files";
@@ -55,14 +60,43 @@ import { createLinkCode, handleTelegramUpdate, setupTelegram, type TelegramConfi
 import type { AccountRow, AccountSettings, BotRow, Env } from "./env";
 import { codingApi, codingPublic } from "./coding-api";
 import { listNotifications, markNotificationsRead, pruneNotifications } from "./notifications";
+import { runMaintenance } from "./maintenance";
 
 export const app = new Hono<AppEnv>();
 
-app.use("/api/*", cors({ origin: (o) => o ?? "*", allowHeaders: ["authorization", "content-type"], allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE"] }));
+/** Browsers may call the API only from shipwith's own pages (the CLI and scripts send no Origin). */
+function allowedOrigin(origin: string, env: Env): string | null {
+  if (!origin) return null;
+  let host: string;
+  try {
+    host = new URL(origin).hostname;
+  } catch {
+    return null;
+  }
+  const home = new URL(env.PUBLIC_URL);
+  if (origin === home.origin || host === "shipwith.si" || host.endsWith(".shipwith.si")) return origin;
+  // Local development: the Vite dev server talks to the local worker.
+  if ((home.hostname === "localhost" || home.hostname === "127.0.0.1") && (host === "localhost" || host === "127.0.0.1")) return origin;
+  return null;
+}
 
+app.use("/api/*", cors({ origin: (o, c) => allowedOrigin(o, c.env as Env), allowHeaders: ["authorization", "content-type"], allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE"] }));
+
+// Sign-in endpoints are limited per IP and route (password guessing, code spraying); webhooks per source.
+const AUTH_LIMITED = new Set(["/api/auth/signup", "/api/auth/login", "/api/auth/cli/start", "/api/auth/cli/poll", "/api/auth/exchange", "/api/runner/ticket", "/api/socket-ticket"]);
+app.use("*", async (c, next) => {
+  const path = c.req.path;
+  const ip = c.req.header("cf-connecting-ip") ?? "local";
+  if (c.req.method === "POST" && AUTH_LIMITED.has(path) && (await overLimit(c.env.AUTH_LIMIT, `${path}:${ip}`))) return tooMany(c);
+  if (path.startsWith("/hooks/") && (await overLimit(c.env.HOOK_LIMIT, `${path.split("/").slice(0, 4).join("/")}:${ip}`))) return tooMany(c);
+  await next();
+});
+
+// Unexpected errors: the detail goes to the logs under a request id, never to the client.
 app.onError((err, c) => {
-  console.error(err);
-  return c.json({ error: "internal_error", detail: err.message }, 500);
+  const requestId = c.req.header("cf-ray") ?? crypto.randomUUID();
+  console.error(`request ${requestId}`, err);
+  return c.json({ error: "internal_error", detail: `Something went wrong on our side (request ${requestId}).`, requestId }, 500);
 });
 
 const botStub = (env: Env, botId: string) => env.BOT.get(env.BOT.idFromName(botId));
@@ -324,7 +358,14 @@ app.post("/api/auth/exchange", async (c) => {
 });
 
 app.post("/api/auth/cli/start", async (c) => {
-  const s = await startCliLogin(c.env);
+  const b = await body<{ host: string; platform: string }>(c);
+  const cf = (c.req.raw as unknown as { cf?: { city?: string; country?: string } }).cf;
+  const s = await startCliLogin(c.env, {
+    host: String(b.host ?? "").replace(/[^\w.\- ]/g, "").slice(0, 80),
+    platform: String(b.platform ?? "").replace(/[^\w.\- ]/g, "").slice(0, 40),
+    ip: c.req.header("cf-connecting-ip") ?? "",
+    location: [cf?.city, cf?.country].filter(Boolean).join(", "),
+  });
   return c.json({ ...s, url: `${c.env.PUBLIC_URL.replace(/\/$/, "")}/app/cli?code=${encodeURIComponent(s.code)}` });
 });
 
@@ -334,14 +375,26 @@ app.post("/api/auth/cli/poll", async (c) => {
   return c.json(await pollCliLogin(c.env, b.code, b.pollSecret));
 });
 
-// Realtime: browsers can't set headers on WebSockets, so the token rides the query string.
+// Realtime: browsers can't set headers on WebSockets, so clients connect with a single-use ticket
+// (POST /api/socket-ticket) instead of putting their token in the URL.
 app.get("/api/realtime", async (c) => {
-  const acct = await accountForToken(c.env, bearer(c));
-  if (!acct) return c.text("unauthorized", 401);
+  let accountId: string | null = null;
+  let client: "web" | "cli" = c.req.query("client") === "cli" ? "cli" : "web";
+  const t = await redeemSocketTicket(c.env, c.req.query("ticket"), ["web", "cli"]);
+  if (t) {
+    accountId = t.accountId;
+    client = t.client === "cli" ? "cli" : "web";
+  } else if (c.req.query("token") && Date.now() < LEGACY_SOCKET_TOKENS_UNTIL) {
+    // Older app builds (a cached PWA) still send ?token=; accepted until the date above.
+    console.warn("realtime: legacy ?token= connect");
+    accountId = (await accountForToken(c.env, c.req.query("token")))?.id ?? null;
+  }
+  if (!accountId) return c.text("unauthorized", 401);
   const req = new Request(c.req.raw);
-  req.headers.set("x-shipwith-account", acct.id);
-  req.headers.set("x-shipwith-client", c.req.query("client") ?? "web");
-  return hubStub(c.env, acct.id).fetch(req);
+  req.headers.set("x-shipwith-account", accountId);
+  // Only web or CLI here: runners connect through /api/runner with their own credential.
+  req.headers.set("x-shipwith-client", client);
+  return hubStub(c.env, accountId).fetch(req);
 });
 
 // Coding agents: the runner socket, GitHub's install callback and webhooks.
@@ -350,6 +403,9 @@ app.route("/", codingPublic);
 // =================================================================== authenticated
 
 const api = new Hono<AppEnv>();
+
+/** Accepts ?token= on the realtime socket until this date (ms), for app builds from before tickets. */
+const LEGACY_SOCKET_TOKENS_UNTIL = Date.parse("2026-11-16T00:00:00Z");
 api.use("*", requireAuth);
 
 api.get("/me", async (c) => {
@@ -389,15 +445,36 @@ api.delete("/auth/identities/:provider/:subject", async (c) => {
   return c.json({ ok: true });
 });
 
+api.get("/auth/cli/request", async (c) => {
+  const code = c.req.query("code") ?? "";
+  const r = /^[A-Z0-9]{4}-[A-Z0-9]{4}$/i.test(code) ? await cliLoginRequest(c.env, code) : null;
+  return r ? send(r) : c.json({ error: "invalid_or_expired_code" }, 404);
+});
+
 api.post("/auth/cli/approve", async (c) => {
   const b = await body<{ code: string }>(c);
   const ok = b.code ? await approveCliLogin(c.env, b.code, c.get("account").id) : false;
   return ok ? c.json({ ok: true }) : c.json({ error: "invalid_or_expired_code" }, 400);
 });
 
+api.post("/auth/cli/deny", async (c) => {
+  const b = await body<{ code: string }>(c);
+  return b.code && (await denyCliLogin(c.env, b.code)) ? c.json({ ok: true }) : c.json({ error: "invalid_or_expired_code" }, 400);
+});
+
 api.post("/tokens", async (c) => {
   const b = await body<{ label: string }>(c);
-  return c.json({ token: await issueToken(c.env, c.get("account").id, "api", b.label ?? "api") });
+  return c.json({ token: await issueToken(c.env, c.get("account").id, "api", String(b.label ?? "api").slice(0, 60)) });
+});
+
+/** Your sign-ins and API tokens (never the token itself), and revoking one. */
+api.get("/tokens", async (c) => send(await listTokens(c.env, c.get("account").id)));
+api.delete("/tokens/:id", async (c) => ((await revokeTokenById(c.env, c.get("account").id, c.req.param("id"))) ? c.json({ ok: true }) : notFound(c)));
+
+/** Trade the bearer token (in a header) for a 30-second, single-use WebSocket ticket. */
+api.post("/socket-ticket", async (c) => {
+  const b = await body<{ client: "web" | "cli" }>(c);
+  return send(await issueSocketTicket(c.env, { accountId: c.get("account").id, client: b.client === "cli" ? "cli" : "web" }));
 });
 
 api.get("/settings", (c) => c.json(JSON.parse(c.get("account").settings || "{}")));
@@ -1096,9 +1173,14 @@ app.post("/hooks/telegram/:accountId", async (c) => {
   const conn = await getConnector<TelegramConfig>(c.env, accountId, "telegram");
   if (!conn || !timingSafeEqual(c.req.header("x-telegram-bot-api-secret-token") ?? "", conn.config.webhookSecret)) return c.json({ error: "forbidden" }, 403);
   const update = await c.req.json<any>();
-  if (!(await firstSeen(c.env, `tg:${accountId}:${update.update_id}`))) return c.json({ ok: true, duplicate: true });
-  c.executionCtx.waitUntil(handleTelegramUpdate(c.env, accountId, update).catch((e) => console.error("telegram", e)));
-  return c.json({ ok: true });
+  // Processed before replying: if it fails, Telegram retries and the retry isn't dropped as a duplicate.
+  try {
+    const r = await once(c.env, `tg:${accountId}:${update.update_id}`, () => handleTelegramUpdate(c.env, accountId, update));
+    return c.json({ ok: true, duplicate: r === "duplicate" });
+  } catch (e) {
+    console.error("telegram", e);
+    return c.json({ error: "retry" }, 500);
+  }
 });
 
 app.post("/hooks/slack/:accountId", async (c) => {
@@ -1109,8 +1191,12 @@ app.post("/hooks/slack/:accountId", async (c) => {
   const payload = JSON.parse(raw);
   if (payload.type === "url_verification") return c.json({ challenge: payload.challenge });
   if (payload.type === "event_callback") {
-    if (!(await firstSeen(c.env, `slack:${accountId}:${payload.event_id}`))) return c.json({ ok: true, duplicate: true });
-    c.executionCtx.waitUntil(handleSlackEvent(c.env, accountId, payload).catch((e) => console.error("slack", e)));
+    try {
+      if ((await once(c.env, `slack:${accountId}:${payload.event_id}`, () => handleSlackEvent(c.env, accountId, payload))) === "duplicate") return c.json({ ok: true, duplicate: true });
+    } catch (e) {
+      console.error("slack", e);
+      return c.json({ error: "retry" }, 500);
+    }
   }
   return c.json({ ok: true });
 });
@@ -1136,6 +1222,13 @@ app.post("/internal/step", async (c) => {
 });
 
 /** Sets an account's plan (billing will do this; until then it's an operator action). */
+/** Runs the maintenance cron now (operators and tests). */
+app.post("/internal/maintenance", async (c) => {
+  const secret = c.env.INTERNAL_SECRET;
+  if (!secret || !timingSafeEqual(c.req.header("x-shipwith-internal") ?? "", secret)) return c.json({ error: "forbidden" }, 403);
+  return send(await runMaintenance(c.env));
+});
+
 app.post("/internal/plan", async (c) => {
   const secret = c.env.INTERNAL_SECRET;
   if (!secret || !timingSafeEqual(c.req.header("x-shipwith-internal") ?? "", secret)) return c.json({ error: "forbidden" }, 403);

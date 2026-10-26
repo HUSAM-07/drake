@@ -1,0 +1,45 @@
+# Checks every pull request and push to main: types, unit tests, the design guard (part of the
+# web build) and a packed CLI that installs and runs. The end-to-end suite needs local Cloudflare,
+# Postgres and fixtures, so it runs on a developer machine (scripts/e2e.mjs).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm --filter @shipwith/core test
+      - run: pnpm --filter @shipwith/web build
+      - name: Pack the CLI and run it from the tarball
+        working-directory: apps/cli
+        run: |
+          pnpm pack
+          mkdir -p "$RUNNER_TEMP/cli" && cd "$RUNNER_TEMP/cli"
+          npm init -y >/dev/null
+          npm install "$GITHUB_WORKSPACE/apps/cli/"shipwith-*.tgz
+          npx shipwith --version
+          npx shipwith --help >/dev/null

@@ -51,6 +51,14 @@
   "workflows": [{ "name": "drake-agent-run", "binding": "RUN_WORKFLOW", "class_name": "AgentRunWorkflow" }],
   "containers": [{ "class_name": "Computer", "image": "./computer/Dockerfile", "instance_type": "standard-1", "max_instances": 50 }],
   "browser": { "binding": "BROWSER" },
+  "ratelimits": [
+    // Per IP and route on sign-in endpoints; per account on the API; per source on webhooks.
+    { "name": "AUTH_LIMIT", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } },
+    { "name": "API_LIMIT", "namespace_id": "1002", "simple": { "limit": 1200, "period": 60 } },
+    { "name": "HOOK_LIMIT", "namespace_id": "1003", "simple": { "limit": 600, "period": 60 } }
+  ],
+  // Maintenance: reconcile stuck board tasks and prune expired rows (src/maintenance.ts).
+  "triggers": { "crons": ["*/15 * * * *"] },
   "env": {
     "dev": {
       // Don't inherit the production custom domain.
@@ -74,7 +82,12 @@
           { "name": "COMPUTER", "class_name": "Computer" }
         ]
       },
-      "workflows": [{ "name": "drake-agent-run-dev", "binding": "RUN_WORKFLOW", "class_name": "AgentRunWorkflow" }]
+      "workflows": [{ "name": "drake-agent-run-dev", "binding": "RUN_WORKFLOW", "class_name": "AgentRunWorkflow" }],
+      "ratelimits": [
+        { "name": "AUTH_LIMIT", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } },
+        { "name": "API_LIMIT", "namespace_id": "1002", "simple": { "limit": 1200, "period": 60 } },
+        { "name": "HOOK_LIMIT", "namespace_id": "1003", "simple": { "limit": 600, "period": 60 } }
+      ]
     }
   }
 }

@@ -1,11 +1,11 @@
 // AccountHub: one Durable Object per account. Fans realtime events out to every
 // connected web/CLI client (hibernatable WebSockets) and owns group-chat threads.
 import { DurableObject } from "cloudflare:workers";
-import { estimateTask, id as newId, OpenRouter, type AgentEvent, type ClientEvent, type CodingEvent, type CodingTask, type JobResult, type RunnerInfo, type RunnerMessage, type ScmEvent, type ServerEvent, type Task, type TranscriptEntry } from "@shipwith/core";
+import { estimateTask, id as newId, OpenRouter, parseRunnerMessage, type AgentEvent, type ClientEvent, type CodingEvent, type CodingTask, type JobResult, type RunnerInfo, type ScmEvent, type ServerEvent, type Task, type TranscriptEntry } from "@shipwith/core";
 import { boardTasks, getProject, toTask, type TaskRow } from "../board";
 import { resolveOpenRouterKey } from "../connectors/openrouter";
 import type { Env } from "../env";
-import { CodingPipeline } from "./coding";
+import { CodingPipeline, type RunnerAttachment } from "./coding";
 import { DONE_KINDS, notify } from "../notifications";
 
 export type TaskOutcome = { status: "done" | "failed" | "cancelled"; cost: number; runId: string; summary: string | null };
@@ -52,19 +52,19 @@ export class AccountHub extends DurableObject<Env> {
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return new Response("expected websocket", { status: 426 });
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
-    this.ctx.acceptWebSocket(server, [request.headers.get("x-shipwith-client") ?? "web"]);
+    const kind = request.headers.get("x-shipwith-client") ?? "web";
+    this.ctx.acceptWebSocket(server, [kind]);
+    // A runner's identity comes from its credential (set by the Worker), never from its messages.
+    if (kind === "runner") server.serializeAttachment({ runner: true, runnerId: request.headers.get("x-shipwith-runner") ?? "", drivers: [], ready: false } satisfies RunnerAttachment);
     server.send(JSON.stringify({ type: "hello", accountId, at: Date.now() } satisfies ServerEvent));
     return new Response(null, { status: 101, webSocket: client });
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     if (this.ctx.getTags(ws).includes("runner")) {
-      let m: RunnerMessage;
-      try {
-        m = JSON.parse(typeof message === "string" ? message : new TextDecoder().decode(message));
-      } catch {
-        return;
-      }
+      // Shape and size are checked before anything is stored, sent on or acted upon.
+      const m = parseRunnerMessage(message);
+      if (!m) return;
       return this.coding.runnerMessage(ws, m);
     }
     let evt: ClientEvent;
@@ -147,10 +147,10 @@ export class AccountHub extends DurableObject<Env> {
   }
   /** From the cloud Computer, which runs jobs for hosted agents. */
   codingJobEvent(accountId: string, jobId: string, event: AgentEvent): Promise<void> {
-    return this.forAccount(accountId).jobEvent(jobId, event);
+    return this.forAccount(accountId).jobEvent(jobId, event, "cloud");
   }
   codingJobResult(accountId: string, jobId: string, result: JobResult): Promise<void> {
-    return this.forAccount(accountId).jobResult(jobId, result);
+    return this.forAccount(accountId).jobResult(jobId, result, "cloud");
   }
   scmEvent(accountId: string, ev: ScmEvent): Promise<void> {
     return this.forAccount(accountId).scmEvent(ev);
@@ -158,8 +158,11 @@ export class AccountHub extends DurableObject<Env> {
   runners(accountId: string): RunnerInfo[] {
     return this.forAccount(accountId).runners();
   }
-  forgetRunner(accountId: string, runnerId: string): void {
-    this.forAccount(accountId).forgetRunner(runnerId);
+  forgetRunner(accountId: string, runnerId: string): Promise<void> {
+    return this.forAccount(accountId).forgetRunner(runnerId);
+  }
+  jobSentTo(jobId: string, runnerId: string): boolean {
+    return this.coding.jobSentTo(jobId, runnerId);
   }
 
   // ------------------------------------------------------------- Delegate board

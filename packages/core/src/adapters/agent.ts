@@ -58,6 +58,8 @@ export interface SessionOptions {
   env?: Record<string, string>;
   /** API-key drivers (shipwith): the model and key to call, sent with the job. */
   llm?: { apiKey: string; baseUrl: string; model: string } | null;
+  /** Paths the agent's own file tools must not touch (the runner's credentials), where the driver supports it. */
+  denyPaths?: string[];
 }
 
 export interface AgentSession {

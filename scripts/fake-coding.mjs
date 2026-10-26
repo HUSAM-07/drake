@@ -35,6 +35,10 @@ seedRepo();
 
 const appPublicKey = process.env.FAKE_GITHUB_APP_KEY_FILE ? crypto.createPublicKey(readFileSync(process.env.FAKE_GITHUB_APP_KEY_FILE, "utf8")) : null;
 const tokens = new Set();
+/** Installation tokens and what each was scoped to: { repositories, permissions } (asserted by e2e). */
+const tokenScopes = [];
+/** OAuth codes handed out by the install page, and the user tokens they become. */
+const oauthUsers = new Map();
 const pulls = [];
 const comments = [];
 const cfScripts = new Map();
@@ -60,16 +64,43 @@ export async function handleCoding(req, url, raw, json, rawOut) {
   // ------------------------------------------------------------ GitHub
   // The install page: GitHub sends the browser back with the installation id and the state.
   if (/^\/githubweb\/apps\/[^/]+\/installations\/new$/.test(url.pathname)) {
-    const back = `${process.env.FAKE_SHIPWITH_URL ?? "http://127.0.0.1:8797"}/api/github/callback?installation_id=${INSTALLATION}&setup_action=install&state=${encodeURIComponent(url.searchParams.get("state") ?? "")}`;
+    // "Request user authorization during installation": GitHub adds an OAuth code for the installer.
+    const code = `oauth_${crypto.randomBytes(6).toString("hex")}`;
+    oauthUsers.set(code, { installations: [Number(INSTALLATION)] });
+    const back = `${process.env.FAKE_SHIPWITH_URL ?? "http://127.0.0.1:8797"}/api/github/callback?installation_id=${INSTALLATION}&setup_action=install&code=${code}&state=${encodeURIComponent(url.searchParams.get("state") ?? "")}`;
     return rawOut(302, "text/plain", "", { location: back });
+  }
+  // The OAuth code exchange (web host): the app's client id + secret and a code from the install page.
+  if (url.pathname === "/githubweb/login/oauth/access_token" && req.method === "POST") {
+    const b = JSON.parse(raw || "{}");
+    const user = oauthUsers.get(b.code);
+    if (b.client_id !== "Iv-test-client" || !String(b.client_secret ?? "").startsWith("test-client-secret") || !user) return json(200, { error: "bad_verification_code" });
+    oauthUsers.delete(b.code);
+    const access = `ghu_fake_${crypto.randomBytes(6).toString("hex")}`;
+    oauthUsers.set(access, user);
+    return json(200, { access_token: access, token_type: "bearer" });
   }
   if (url.pathname.startsWith("/github/")) {
     const path = url.pathname.slice("/github".length);
+    // Test control: an OAuth code for a user who can see these installations (e2e forges callbacks with it).
+    if (path === "/__oauth-code" && req.method === "POST") {
+      const code = `oauth_${crypto.randomBytes(6).toString("hex")}`;
+      oauthUsers.set(code, { installations: JSON.parse(raw || "{}").installations ?? [] });
+      return json(200, { code });
+    }
+    if (path.startsWith("/user/installations")) {
+      const user = oauthUsers.get((auth ?? "").replace(/^token /, ""));
+      if (!user) return json(401, { message: "Bad credentials" });
+      return json(200, { total_count: user.installations.length, installations: user.installations.map((id) => ({ id })) });
+    }
+    if (path === "/__tokens") return json(200, tokenScopes);
     if (path === `/app/installations/${INSTALLATION}`) return verifyAppJwt(auth) ? json(200, { id: Number(INSTALLATION), account: { login: "acme", type: "Organization" } }) : json(401, { message: "Bad credentials" });
     if (path === `/app/installations/${INSTALLATION}/access_tokens` && req.method === "POST") {
       if (!verifyAppJwt(auth)) return json(401, { message: "A JSON web token could not be decoded" });
       const t = `ghs_fake_${crypto.randomBytes(6).toString("hex")}`;
       tokens.add(t);
+      const scope = JSON.parse(raw || "{}");
+      tokenScopes.push({ repositories: scope.repositories ?? null, permissions: scope.permissions ?? null });
       return json(201, { token: t, expires_at: new Date(Date.now() + 3600e3).toISOString() });
     }
     const asInstallation = tokens.has((auth ?? "").replace(/^token /, ""));
@@ -102,6 +133,15 @@ export async function handleCoding(req, url, raw, json, rawOut) {
       return json(201, { id: comments.length });
     }
     // Test control: merge (or close) a PR and deliver the signed webhook to shipwith.
+    // Test control: deliver any signed webhook (installation removed, a PR review…) to shipwith.
+    if (path === "/__hook" && req.method === "POST") {
+      const b = JSON.parse(raw);
+      const payload = JSON.stringify({ installation: { id: Number(INSTALLATION), account: { login: "acme" } }, repository: { full_name: REPO }, ...b.payload });
+      const headers = { "content-type": "application/json", "x-github-event": b.event, "x-hub-signature-256": await hmac(b.secret, payload) };
+      if (b.delivery) headers["x-github-delivery"] = b.delivery;
+      const res = await fetch(b.hookUrl, { method: "POST", headers, body: payload });
+      return json(200, { delivered: res.status, body: await res.json().catch(() => null) });
+    }
     if (path === "/__close" && req.method === "POST") {
       const b = JSON.parse(raw);
       const p = pulls.find((x) => x.number === b.number);

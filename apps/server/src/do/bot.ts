@@ -50,7 +50,14 @@ import { deliverProactive, deliverReply, notifyApproval } from "../connectors/de
 import { googleAvailable, googleTool } from "../connectors/google";
 import { noKeyMessage, resolveOpenRouterKey } from "../connectors/openrouter";
 import { makeEngine } from "../engine";
-import { DONE_KINDS, markNotificationsRead, notify, type NotifyInput } from "../notifications";
+import { DONE_KINDS, markNotificationsRead, notifyOrThrow, type NotifyInput, type ReadWhere } from "../notifications";
+
+/** Durable side work, delivered at least once (see "outbox" in BotAgent). */
+type OutboxItem =
+  | { kind: "notify"; notice: NotifyInput & { id: string } }
+  | { kind: "notifications.read"; where: ReadWhere }
+  | { kind: "tasks.report"; runId: string }
+  | { kind: "approval.connectors"; approvalId: string };
 import type { Env } from "../env";
 import { browse } from "../browser";
 import { findProject, getProject, listProjects } from "../board";
@@ -173,6 +180,8 @@ export class BotAgent extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS compaction (thread TEXT PRIMARY KEY, summary TEXT NOT NULL, cutoff_seq INTEGER NOT NULL, cutoff_id TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS spans (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, data TEXT NOT NULL, started_at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS spans_run ON spans(run_id, started_at);
+      CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, payload TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS outbox_due ON outbox(next_at);
     `);
     // Bots created before attachments existed: add the column in place.
     const cols = this.sql.exec<{ name: string }>(`PRAGMA table_info(transcript)`).toArray();
@@ -248,8 +257,68 @@ export class BotAgent extends DurableObject<Env> {
     this.kvSet("unread", 0);
     this.emitNow({ type: "bot.updated", bot: { id: this.config().id, unread: 0 } });
     // Opening the chat counts as seeing what the agent did in the background.
-    this.track(markNotificationsRead(this.env, this.config().accountId, { botId: this.config().id }));
-    await this.flush();
+    this.enqueue({ kind: "notifications.read", where: { botId: this.config().id } });
+    await this.drainOutbox();
+  }
+
+  // ================================================================ outbox
+  //
+  // Work that must happen after a state change but outside this object (reporting a board task to
+  // the hub, a notification, a Telegram/Slack approval prompt) is written here in the same
+  // synchronous step as the change, then delivered: right away when possible, else by the alarm
+  // with backoff. An eviction or a failed call can delay it, never lose it.
+
+  private enqueue(item: OutboxItem): void {
+    this.sql.exec(`INSERT INTO outbox (kind, payload, next_at) VALUES (?, ?, ?)`, item.kind, JSON.stringify(item), Date.now());
+    this.track(this.drainOutbox());
+  }
+
+  private draining: Promise<void> | null = null;
+
+  private drainOutbox(): Promise<void> {
+    this.draining ??= this.drainOnce().finally(() => (this.draining = null));
+    return this.draining;
+  }
+
+  private async drainOnce(): Promise<void> {
+    const due = this.sql.exec<{ id: number; payload: string; attempts: number }>(`SELECT id, payload, attempts FROM outbox WHERE next_at <= ? ORDER BY id LIMIT 25`, Date.now()).toArray();
+    for (const row of due) {
+      try {
+        await this.deliver(JSON.parse(row.payload) as OutboxItem);
+        this.sql.exec(`DELETE FROM outbox WHERE id = ?`, row.id);
+      } catch (err) {
+        const attempts = row.attempts + 1;
+        if (attempts >= 10) {
+          console.error("outbox: giving up", row.payload.slice(0, 200), err);
+          this.sql.exec(`DELETE FROM outbox WHERE id = ?`, row.id);
+        } else {
+          this.sql.exec(`UPDATE outbox SET attempts = ?, next_at = ? WHERE id = ?`, attempts, Date.now() + Math.min(600_000, 5_000 * 2 ** attempts), row.id);
+        }
+      }
+    }
+    this.scheduleAlarm();
+  }
+
+  private async deliver(item: OutboxItem): Promise<void> {
+    const cfg = this.config();
+    switch (item.kind) {
+      case "notify":
+        // A fixed id makes a retried delivery a no-op instead of a duplicate notice.
+        await notifyOrThrow(this.env, cfg.accountId, item.notice);
+        return;
+      case "notifications.read":
+        await markNotificationsRead(this.env, cfg.accountId, item.where);
+        return;
+      case "tasks.report":
+        await this.reportTasks(this.getRunSync(item.runId));
+        return;
+      case "approval.connectors": {
+        const a = this.getApprovalSync(item.approvalId);
+        if (!a || a.status !== "pending") return;
+        await notifyApproval(this.env, cfg, a, this.getRunSync(a.runId).replyTo ?? null);
+        return;
+      }
+    }
   }
 
   // ================================================================ notifications
@@ -258,7 +327,7 @@ export class BotAgent extends DurableObject<Env> {
   private notify(n: Omit<NotifyInput, "botId">): void {
     const cfg = this.config();
     if (cfg.notify === false && DONE_KINDS.includes(n.kind)) return;
-    this.track(notify(this.env, cfg.accountId, { link: `/app/bot/${cfg.id}`, ...n, botId: cfg.id }));
+    this.enqueue({ kind: "notify", notice: { id: newId("ntf"), link: `/app/bot/${cfg.id}`, ...n, botId: cfg.id } });
   }
 
   /** A run ended: routines always report; other background runs report only when they failed. */
@@ -660,7 +729,7 @@ export class BotAgent extends DurableObject<Env> {
     this.saveRunSync(run);
     this.sql.exec(`UPDATE inbox SET status = 'consumed' WHERE run_id = ?`, runId);
     this.emitNow({ type: "run.status", botId: run.botId, run });
-    this.track(this.reportTasks(run));
+    this.enqueue({ kind: "tasks.report", runId: run.id });
     this.scheduleAlarm(Date.now() + 100);
     return run;
   }
@@ -695,7 +764,7 @@ export class BotAgent extends DurableObject<Env> {
     }
     this.sql.exec(`INSERT OR REPLACE INTO run_steps (run_id, name, output) VALUES (?, ?, ?)`, runId, name, JSON.stringify(out));
     if (input.kind === "finish") {
-      this.track(this.reportTasks(this.getRunSync(runId)));
+      this.enqueue({ kind: "tasks.report", runId });
       this.notifyRunFinished(this.getRunSync(runId));
       this.emitNow({ type: "bot.updated", bot: { id: run.botId, ...(await this.summary()) } });
       this.scheduleAlarm(Date.now() + 50); // start the next batch, if any
@@ -828,14 +897,14 @@ export class BotAgent extends DurableObject<Env> {
       createApproval(a) {
         self.sql.exec(`INSERT INTO approvals (id, run_id, status, data, expires_at) VALUES (?, ?, ?, ?, ?)`, a.id, a.runId, a.status, JSON.stringify(a), a.expiresAt);
         const run = self.getRunSync(a.runId);
-        self.track(notifyApproval(self.env, self.config(), a, run.replyTo ?? null));
+        self.enqueue({ kind: "approval.connectors", approvalId: a.id });
         self.notify({ kind: "approval", title: `${self.config().name} needs your approval`, body: approvalLine(a), data: { approvalId: a.id, runId: a.runId, tool: a.tool } });
         self.emitNow({ type: "bot.updated", bot: { id: a.botId, status: "waiting", attention: self.pendingApprovalCount() } });
       },
       getApproval: (aid) => self.getApprovalSync(aid),
       updateApproval(a) {
         self.sql.exec(`UPDATE approvals SET status = ?, data = ? WHERE id = ?`, a.status, JSON.stringify(a), a.id);
-        if (a.status !== "pending") self.track(markNotificationsRead(self.env, self.config().accountId, { approvalId: a.id }));
+        if (a.status !== "pending") self.enqueue({ kind: "notifications.read", where: { approvalId: a.id } });
       },
       emit: (e) => self.emitNow(e),
       deliverReply: (run, text, target) => deliverReply(self.env, self.config(), text, target ?? null, run.thread),
@@ -997,7 +1066,7 @@ export class BotAgent extends DurableObject<Env> {
     this.sql.exec(`UPDATE approvals SET status = ?, data = ? WHERE id = ?`, a.status, JSON.stringify(a), a.id);
     this.emitNow({ type: "approval.resolved", botId: a.botId, approval: a });
     this.emitNow({ type: "bot.updated", bot: { id: a.botId, attention: this.pendingApprovalCount() } });
-    this.track(markNotificationsRead(this.env, this.config().accountId, { approvalId: a.id }));
+    this.enqueue({ kind: "notifications.read", where: { approvalId: a.id } });
     if (a.status !== "expired") {
       const ev = { decision: a.status === "approved" ? ("approved" as const) : ("rejected" as const) };
       const waiter = this.waiters.get(approvalEventName(a.id));
@@ -1130,6 +1199,8 @@ export class BotAgent extends DurableObject<Env> {
       candidates.push(last + cfg.heartbeatMinutes * 60_000);
     }
     if (this.activeRun()) candidates.push(Date.now() + 5 * 60_000); // watchdog
+    const outboxNext = this.sql.exec<{ t: number | null }>(`SELECT MIN(next_at) AS t FROM outbox`).one().t;
+    if (outboxNext) candidates.push(outboxNext);
     const pendingCount = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM inbox WHERE status = 'pending'`).one().n;
     if (pendingCount > 0 && !this.activeRun()) candidates.push(Date.now() + 100);
     if (candidates.length === 0) return;
@@ -1138,6 +1209,7 @@ export class BotAgent extends DurableObject<Env> {
 
   async alarm(): Promise<void> {
     const now = Date.now();
+    await this.drainOutbox();
     // 1. Routines that are due.
     const due = this.sql
       .exec<{ data: string }>(`SELECT data FROM routines WHERE enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= ?`, now)
@@ -1155,17 +1227,28 @@ export class BotAgent extends DurableObject<Env> {
       }
     }
 
-    // 3. Watchdog: a run whose engine died must not block the bot forever.
+    // 3. Watchdog: a run whose engine died must not block the bot forever. A run waiting for an
+    //    approval is only checked once that approval expired (the engine should have moved on).
     const active = this.activeRun();
-    if (active && active.status !== "waiting_approval") {
+    if (active) {
       const updated = this.sql.exec<{ updated_at: number }>(`SELECT updated_at FROM runs WHERE id = ?`, active.id).one().updated_at;
-      if (now - updated > 15 * 60_000) {
+      const waitingSince =
+        active.status === "waiting_approval"
+          ? this.sql.exec<{ e: number | null }>(`SELECT MAX(expires_at) AS e FROM approvals WHERE run_id = ? AND status = 'pending'`, active.id).one().e
+          : null;
+      const stale = active.status === "waiting_approval" ? !!waitingSince && now - waitingSince > 15 * 60_000 : now - updated > 15 * 60_000;
+      if (stale) {
         const st = await makeEngine(this.env).status(active.id).catch(() => "unknown");
-        if (st === "errored" || st === "terminated" || st === "complete" || st === "unknown") {
+        // "unknown" (the engine API didn't answer) is only believed after three checks in a row.
+        const unknowns = st === "unknown" ? this.kvGet(`watchdog_unknown:${active.id}`, 0) + 1 : 0;
+        this.kvSet(`watchdog_unknown:${active.id}`, unknowns);
+        if (st === "errored" || st === "terminated" || st === "complete" || unknowns >= 3) {
           await this.step(active.id, "finish-watchdog", { kind: "finish", status: "failed", error: `run engine stopped (${st})` });
         }
       }
     }
+
+    this.pruneOld(now);
 
     // 4. Start the next batch.
     await this.kick().catch((e) => console.error("kick", e));
@@ -1174,6 +1257,25 @@ export class BotAgent extends DurableObject<Env> {
   }
 
   // ================================================================ Delegate board
+
+  /** Whether this agent still owes a report on a board task: queued, running, or a report waiting to go out. */
+  async taskActive(taskId: string): Promise<boolean> {
+    const rows = this.sql.exec<{ meta: string | null; status: string; run_id: string | null }>(`SELECT meta, status, run_id FROM inbox WHERE kind = 'task'`).toArray();
+    for (const r of rows) {
+      if (safeJsonParse<{ taskId?: string }>(r.meta ?? "{}", {}).taskId !== taskId) continue;
+      if (r.status === "pending" || r.status === "running") return true;
+      if (r.run_id && this.sql.exec(`SELECT 1 FROM outbox WHERE kind = 'tasks.report' AND payload LIKE ?`, `%${r.run_id}%`).toArray().length) return true;
+    }
+    return false;
+  }
+
+  /** Once a day: keep run memo steps for the latest 200 runs and drop consumed wake events older than 30 days. */
+  private pruneOld(now: number): void {
+    if (now - this.kvGet("last_prune", 0) < 86_400_000) return;
+    this.kvSet("last_prune", now);
+    this.sql.exec(`DELETE FROM run_steps WHERE run_id NOT IN (SELECT id FROM runs ORDER BY started_at DESC LIMIT 200)`);
+    this.sql.exec(`DELETE FROM inbox WHERE status IN ('consumed', 'skipped') AND received_at < ?`, now - 30 * 86_400_000);
+  }
 
   /** Tell the hub how the board tasks this run handled ended, so the agent can start its next one. */
   private async reportTasks(run: RunRecord): Promise<void> {

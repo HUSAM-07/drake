@@ -1,5 +1,5 @@
 import type { Context, Next } from "hono";
-import { hashPassword, randomCode, randomToken, sha256, verifyPassword } from "./crypto";
+import { decryptJson, encryptJson, hashPassword, randomCode, randomToken, sha256, timingSafeEqual, verifyPassword } from "./crypto";
 import type { AccountRow, Env } from "./env";
 import { id as newId } from "@shipwith/core";
 
@@ -48,44 +48,86 @@ export async function accountForToken(env: Env, token: string | null | undefined
   return acct;
 }
 
+/** The bearer token, from the Authorization header only: tokens in URLs end up in logs. */
 export function bearer(c: Context): string | null {
   const h = c.req.header("authorization");
-  if (h?.startsWith("Bearer ")) return h.slice(7).trim();
-  return c.req.query("token") ?? null;
+  return h?.startsWith("Bearer ") ? h.slice(7).trim() : null;
 }
+
+/** True when `key` is over its limit (and the binding exists; tests without one aren't limited). */
+export async function overLimit(limiter: RateLimit | undefined, key: string): Promise<boolean> {
+  if (!limiter) return false;
+  try {
+    return !(await limiter.limit({ key })).success;
+  } catch {
+    return false; // the limiter being down must not take the API with it
+  }
+}
+
+export const tooMany = (c: Context) => c.json({ error: "rate_limited", detail: "Too many requests. Try again in a minute." }, 429, { "retry-after": "60" });
 
 export async function requireAuth(c: Context<AppEnv>, next: Next) {
   const acct = await accountForToken(c.env, bearer(c));
   if (!acct) return c.json({ error: "unauthorized" }, 401);
+  if (await overLimit(c.env.API_LIMIT, `acct:${acct.id}`)) return tooMany(c);
   c.set("account", acct);
   await next();
 }
 
 // ------------------------------------------------------------- CLI device login
 
-export async function startCliLogin(env: Env): Promise<{ code: string; pollSecret: string; expiresAt: number }> {
+/** Who's asking: the terminal reports its host and platform; Cloudflare adds the IP and place. */
+export interface CliRequester {
+  host: string;
+  platform: string;
+  ip: string;
+  location: string;
+}
+
+export async function startCliLogin(env: Env, who: CliRequester): Promise<{ code: string; pollSecret: string; expiresAt: number }> {
   const code = `${randomCode(4)}-${randomCode(4)}`;
   const pollSecret = randomToken(24);
   const expiresAt = Date.now() + 10 * 60_000;
-  await env.DB.prepare(`INSERT INTO cli_logins (code, poll_secret, created_at, expires_at) VALUES (?, ?, ?, ?)`).bind(code, pollSecret, Date.now(), expiresAt).run();
+  await env.DB.prepare(`INSERT INTO cli_logins (code, poll_secret, created_at, expires_at, host, platform, ip, location) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(code, pollSecret, Date.now(), expiresAt, who.host.slice(0, 80), who.platform.slice(0, 40), who.ip.slice(0, 64), who.location.slice(0, 80))
+    .run();
   return { code, pollSecret, expiresAt };
 }
 
+/** What the approval page shows before you approve: which terminal, from where, how long ago. */
+export async function cliLoginRequest(env: Env, code: string): Promise<(CliRequester & { createdAt: number }) | null> {
+  const row = await env.DB.prepare(`SELECT host, platform, ip, location, created_at FROM cli_logins WHERE code = ? AND expires_at > ? AND account_id IS NULL AND denied = 0`)
+    .bind(code.toUpperCase(), Date.now())
+    .first<{ host: string; platform: string; ip: string; location: string; created_at: number }>();
+  return row ? { host: row.host, platform: row.platform, ip: row.ip, location: row.location, createdAt: row.created_at } : null;
+}
+
 export async function approveCliLogin(env: Env, code: string, accountId: string): Promise<boolean> {
-  const row = await env.DB.prepare(`SELECT * FROM cli_logins WHERE code = ? AND expires_at > ? AND account_id IS NULL`).bind(code.toUpperCase(), Date.now()).first();
+  const row = await env.DB.prepare(`SELECT * FROM cli_logins WHERE code = ? AND expires_at > ? AND account_id IS NULL AND denied = 0`).bind(code.toUpperCase(), Date.now()).first<{ host: string }>();
   if (!row) return false;
-  const token = await issueToken(env, accountId, "cli", "shipwith cli");
-  await env.DB.prepare(`UPDATE cli_logins SET account_id = ?, token = ? WHERE code = ?`).bind(accountId, token, code.toUpperCase()).run();
+  const token = await issueToken(env, accountId, "cli", `shipwith cli${row.host ? ` on ${row.host}` : ""}`.slice(0, 60));
+  // Held encrypted until the terminal collects it (at most 10 minutes), then deleted.
+  await env.DB.prepare(`UPDATE cli_logins SET account_id = ?, token = ? WHERE code = ?`).bind(accountId, await encryptJson(env.ENCRYPTION_KEY, token), code.toUpperCase()).run();
   return true;
 }
 
-export async function pollCliLogin(env: Env, code: string, pollSecret: string): Promise<{ status: "pending" | "approved" | "expired"; token?: string }> {
-  const row = await env.DB.prepare(`SELECT * FROM cli_logins WHERE code = ? AND poll_secret = ?`).bind(code.toUpperCase(), pollSecret).first<any>();
-  if (!row || row.expires_at < Date.now()) return { status: "expired" };
+export async function denyCliLogin(env: Env, code: string): Promise<boolean> {
+  const res = await env.DB.prepare(`UPDATE cli_logins SET denied = 1 WHERE code = ? AND account_id IS NULL AND expires_at > ?`).bind(code.toUpperCase(), Date.now()).run();
+  return !!res.meta.changes;
+}
+
+export async function pollCliLogin(env: Env, code: string, pollSecret: string): Promise<{ status: "pending" | "approved" | "expired" | "denied"; token?: string }> {
+  const row = await env.DB.prepare(`SELECT * FROM cli_logins WHERE code = ?`).bind(code.toUpperCase()).first<{ code: string; poll_secret: string; token: string | null; expires_at: number; denied: number }>();
+  // The poll secret proves this is the terminal that started the login (compared in constant time).
+  if (!row || !timingSafeEqual(row.poll_secret, pollSecret) || row.expires_at < Date.now()) return { status: "expired" };
+  if (row.denied) {
+    await env.DB.prepare(`DELETE FROM cli_logins WHERE code = ?`).bind(row.code).run();
+    return { status: "denied" };
+  }
   if (!row.token) return { status: "pending" };
   // One-shot: hand the token over and forget it.
   await env.DB.prepare(`DELETE FROM cli_logins WHERE code = ?`).bind(row.code).run();
-  return { status: "approved", token: row.token };
+  return { status: "approved", token: await decryptJson<string>(env.ENCRYPTION_KEY, row.token) };
 }
 
 // ------------------------------------------------------------- Google / Apple sign-in

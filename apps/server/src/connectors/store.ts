@@ -48,3 +48,18 @@ export async function firstSeen(env: Env, key: string): Promise<boolean> {
   const r = await env.DB.prepare(`INSERT OR IGNORE INTO inbound_seen (key, created_at) VALUES (?, ?)`).bind(key, Date.now()).run();
   return (r.meta.changes ?? 0) > 0;
 }
+
+/**
+ * Handles an inbound event exactly once: claims its key, does the work, and releases the claim if
+ * the work fails, so the provider's retry is processed instead of being dropped as a duplicate.
+ */
+export async function once(env: Env, key: string, work: () => Promise<unknown>): Promise<"done" | "duplicate"> {
+  if (!(await firstSeen(env, key))) return "duplicate";
+  try {
+    await work();
+    return "done";
+  } catch (err) {
+    await env.DB.prepare(`DELETE FROM inbound_seen WHERE key = ?`).bind(key).run();
+    throw err;
+  }
+}

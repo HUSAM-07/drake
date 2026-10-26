@@ -5,6 +5,8 @@ import { id as newId, type Notification, type NotificationCategory, type Notific
 import type { Env } from "./env";
 
 export interface NotifyInput {
+  /** Set by durable callers (the bot's outbox) so a retried delivery is a no-op, not a duplicate. */
+  id?: string;
   botId?: string | null;
   kind: NotificationKind;
   /** Defaults from the kind: approvals, failures and reviews need you; routines are scheduled. */
@@ -72,8 +74,18 @@ const hubPublish = (env: Env, accountId: string): Publish => (e) => env.HUB.get(
  */
 export async function notify(env: Env, accountId: string, n: NotifyInput, publish: Publish = hubPublish(env, accountId)): Promise<Notification | null> {
   try {
+    return await notifyOrThrow(env, accountId, n, publish);
+  } catch (err) {
+    console.error("notify failed", err);
+    return null;
+  }
+}
+
+/** notify() for durable callers: throws so the caller retries; idempotent when `n.id` is set. */
+export async function notifyOrThrow(env: Env, accountId: string, n: NotifyInput, publish: Publish = hubPublish(env, accountId)): Promise<Notification | null> {
+  {
     const row: NotificationRow = {
-      id: newId("ntf"),
+      id: n.id ?? newId("ntf"),
       account_id: accountId,
       bot_id: n.botId ?? null,
       kind: n.kind,
@@ -85,17 +97,16 @@ export async function notify(env: Env, accountId: string, n: NotifyInput, publis
       created_at: Date.now(),
       read_at: null,
     };
-    await env.DB.prepare(
-      `INSERT INTO notifications (id, account_id, bot_id, kind, category, title, body, link, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    const res = await env.DB.prepare(
+      `INSERT OR IGNORE INTO notifications (id, account_id, bot_id, kind, category, title, body, link, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(row.id, row.account_id, row.bot_id, row.kind, row.category, row.title, row.body, row.link, row.data, row.created_at)
       .run();
+    if (!res.meta.changes) return null; // already delivered on an earlier attempt
     const notification = toNotification(row);
-    await publish({ type: "notification.created", notification });
+    // Live push is best effort: clients reload the feed when they reconnect.
+    await publish({ type: "notification.created", notification }).catch(() => {});
     return notification;
-  } catch (err) {
-    console.error("notify failed", err);
-    return null;
   }
 }
 

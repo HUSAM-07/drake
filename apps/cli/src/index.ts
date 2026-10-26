@@ -1,8 +1,10 @@
 // shipwith — the shipwith CLI.
 import { spawn } from "node:child_process";
+import { hostname, platform } from "node:os";
 import { createInterface } from "node:readline/promises";
 import { describeCron, type ServerEvent, type ToolCall } from "@shipwith/core";
 import { Client, configPath, ShipwithError, loadConfig, saveConfig } from "./client";
+import { VERSION } from "./version";
 
 const c = {
   dim: (s: string) => `\x1b[2m${s}\x1b[22m`,
@@ -36,6 +38,9 @@ ${c.bold("Usage")}
   shipwith routines rm <bot> <id>
   shipwith runner [--name N]               run coding agents on this machine with your own
                                            signed-in claude / codex (Claude or ChatGPT plan)
+           [--concurrency 1-4]             jobs at once (default 1; the rest queue)
+           [--pass-env A,B]                extra env vars agents may see (default: an allowlist)
+           [--reset]                       forget this machine's runner credential
 
 ${c.bold("Env")}  SHIPWITH_URL, SHIPWITH_TOKEN, SHIPWITH_CONFIG (default ${configPath})`;
 
@@ -72,8 +77,9 @@ async function login(client: Client, flags: Record<string, string | boolean>) {
     console.log(`${c.green("✓")} Logged in as ${r.account.email}`);
     return;
   }
-  const start = await client.req<{ code: string; pollSecret: string; url: string; expiresAt: number }>("POST", "/api/auth/cli/start");
-  console.log(`\n  Open ${c.bold(start.url)}\n  and confirm the code ${c.orange(c.bold(start.code))}\n`);
+  // The approval page shows this machine's name and platform, so you can tell it's your terminal.
+  const start = await client.req<{ code: string; pollSecret: string; url: string; expiresAt: number }>("POST", "/api/auth/cli/start", { host: hostname(), platform: platform() });
+  console.log(`\n  Open ${c.bold(start.url)}\n  check it says ${c.bold(hostname())}, and confirm the code ${c.orange(c.bold(start.code))}\n`);
   process.stdout.write(c.dim("  waiting for approval…"));
   while (Date.now() < start.expiresAt) {
     await sleep(2000);
@@ -85,6 +91,7 @@ async function login(client: Client, flags: Record<string, string | boolean>) {
       console.log(`\r${c.green("✓")} Logged in as ${me.email}          `);
       return;
     }
+    if (r.status === "denied") throw new ShipwithError(403, "The sign-in was denied in the browser.");
     if (r.status === "expired") break;
   }
   throw new ShipwithError(408, "Login code expired. Run shipwith login again.");
@@ -229,7 +236,7 @@ async function main() {
   const [cmd, sub, ...rest] = pos;
 
   if (flags.help || cmd === "help" || flags.h) return console.log(HELP);
-  if (flags.version || cmd === "version") return console.log("shipwith 0.2.0");
+  if (flags.version || cmd === "version") return console.log(`shipwith ${VERSION}`);
 
   switch (cmd) {
     case undefined:
@@ -257,8 +264,28 @@ async function main() {
     case "key":
       return keyCommand(client, sub);
     case "runner": {
-      const { runRunner } = await import("./runner");
-      return runRunner({ cfg, name: typeof flags.name === "string" ? flags.name : undefined });
+      const { runRunner, RunnerError } = await import("./runner");
+      if (flags.reset) {
+        const { forgetRunnerCredential } = await import("./client");
+        forgetRunnerCredential();
+        console.log(`${c.green("✓")} Forgot this machine's runner credential; the next run registers it again.`);
+        return;
+      }
+      try {
+        return await runRunner({
+          cfg,
+          name: typeof flags.name === "string" ? flags.name : undefined,
+          concurrency: typeof flags.concurrency === "string" ? Number(flags.concurrency) || 1 : 1,
+          passEnv: typeof flags["pass-env"] === "string" ? flags["pass-env"].split(",").map((x) => x.trim()).filter(Boolean) : [],
+        });
+      } catch (err) {
+        if (err instanceof RunnerError) {
+          console.error(`${c.red("✗")} ${err.message}`);
+          process.exitCode = 1;
+          return;
+        }
+        throw err;
+      }
     }
     case "status": {
       const h = await client.health();

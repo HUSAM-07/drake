@@ -186,8 +186,13 @@ export class Computer extends DurableObject<Env> {
 
   // ------------------------------------------------------------- R2 backup of /workspace
 
-  private get backupKey(): string {
-    return `computers/${this.ctx.id.toString()}/workspace.tar.gz`;
+  /** Where backups live: one object per backup, newest three kept (a bad backup never replaces the last good one). */
+  private get backupPrefix(): string {
+    return `computers/${this.ctx.id.toString()}/`;
+  }
+  /** The single object older versions wrote; still restored when it's all there is. */
+  private get legacyBackupKey(): string {
+    return `${this.backupPrefix}workspace.tar.gz`;
   }
 
   /** tar.gz /workspace inside the container and store it in R2. Skipped (and logged) past MAX_BACKUP_BYTES. */
@@ -221,8 +226,14 @@ export class Computer extends DurableObject<Env> {
       body.set(ch, off);
       off += ch.byteLength;
     }
-    await this.env.FILES.put(this.backupKey, body, { httpMetadata: { contentType: "application/gzip" }, customMetadata: { at: String(startedAt) } });
+    const key = `${this.backupPrefix}workspace-${String(startedAt).padStart(15, "0")}.tar.gz`;
+    await this.env.FILES.put(key, body, { httpMetadata: { contentType: "application/gzip" }, customMetadata: { at: String(startedAt) } });
+    this.kvSet("backup_key", key);
     this.kvSet("backup_at", String(startedAt));
+    // Keep the newest three generations.
+    const list = await this.env.FILES.list({ prefix: `${this.backupPrefix}workspace-` });
+    const old = list.objects.map((o) => o.key).sort().slice(0, -3);
+    if (old.length) await this.env.FILES.delete(old);
     // Changes made while tar was running stay dirty and get the next backup.
     if (this.num("last_active") <= startedAt) this.kvSet("dirty_since", null);
     return { bytes: size };
@@ -232,7 +243,8 @@ export class Computer extends DurableObject<Env> {
   private async restore(): Promise<boolean> {
     const c = this.container;
     if (!c) return false;
-    const obj = await this.env.FILES.get(this.backupKey);
+    const latest = this.kvGet("backup_key");
+    const obj = (latest ? await this.env.FILES.get(latest) : null) ?? (await this.env.FILES.get(this.legacyBackupKey));
     if (!obj) return false;
     const proc = await c.exec(["bash", "-c", "rm -rf /workspace && tar -xzf - -C /"], { stdin: obj.body, stdout: "ignore", stderr: "pipe" });
     const out = await proc.output();

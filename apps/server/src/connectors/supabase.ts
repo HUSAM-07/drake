@@ -26,7 +26,9 @@ export const dashboardUrl = (ref: string) => `https://supabase.com/dashboard/pro
 export class SupabaseError extends Error {}
 
 async function call<T>(env: Env, token: string, path: string, init: RequestInit = {}): Promise<T> {
+  // Migrations can take a while; anything slower than two minutes is treated as a failure.
   const res = await fetch(`${apiBase(env)}${path}`, {
+    signal: AbortSignal.timeout(120_000),
     ...init,
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...(init.headers ?? {}) },
   });

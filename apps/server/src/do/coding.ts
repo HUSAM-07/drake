@@ -13,6 +13,8 @@ import {
   canMove,
   DRIVER_LABELS,
   id as newId,
+  RUNNER_LIMITS,
+  RUNNER_PROTOCOL,
   specPrompt,
   STAGE_LABELS,
   type AgentEvent,
@@ -73,15 +75,33 @@ type JobRow = {
   target: string;
   status: "queued" | "sent" | "done";
   sent_to: string | null;
+  created_at: number;
+  sent_at: number | null;
+  lease_until: number | null;
+  attempts: number;
+  event_count: number;
 };
 
-interface RunnerAttachment {
+/** On a runner socket: its id comes from the credential it connected with; `ready` after hello. */
+export interface RunnerAttachment {
   runner: true;
   runnerId: string;
   drivers: string[];
+  ready: boolean;
 }
 
-const RUNNER_HINT = "Waiting for your runner: run `npx shipwith runner` on your machine";
+/** Who a job event or result came from: a runner (by credential) or the account's cloud Computer. */
+type JobSender = { runner: string } | "cloud";
+
+/** A runner heartbeats every 20s; three missed beats and its jobs go back in the queue. */
+const LEASE_MS = 90_000;
+/** Cloud jobs report through their events; a long build can be quiet for a while. */
+const CLOUD_LEASE_MS = 20 * 60_000;
+/** A job is tried this many times, within this long, before the task fails. */
+const MAX_ATTEMPTS = 3;
+const JOB_DEADLINE_MS = 2 * 60 * 60_000;
+
+const RUNNER_HINT = "Waiting for your runner: run `npx shipwith@latest runner` on your machine";
 const VERCEL_POLL_MS = 15_000;
 const VERCEL_MAX_MS = 30 * 60_000;
 
@@ -95,6 +115,9 @@ export function parseCoding(p: Pick<ProjectRow, "repo" | "agent" | "deploy" | "a
   };
   return { repo: j(p.repo, null), agent: j(p.agent, null), deploy: j(p.deploy, { kind: "none" }), appSlug: p.app_slug };
 }
+
+/** GitHub author_association values that mean write access to the repository. */
+export const TRUSTED_REVIEWERS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
 export class CodingPipeline {
   constructor(
@@ -113,6 +136,11 @@ export class CodingPipeline {
       CREATE TABLE IF NOT EXISTS deploy_checks (task_id TEXT NOT NULL, purpose TEXT NOT NULL, next_at INTEGER NOT NULL, until INTEGER NOT NULL, PRIMARY KEY (task_id, purpose));
       CREATE TABLE IF NOT EXISTS coding_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     `);
+    // Leases (added later): a sent job must keep showing signs of life or it goes back in the queue.
+    const cols = new Set(sql.exec<{ name: string }>(`PRAGMA table_info(coding_jobs)`).toArray().map((c) => c.name));
+    for (const [name, def] of [["sent_at", "INTEGER"], ["lease_until", "INTEGER"], ["attempts", "INTEGER NOT NULL DEFAULT 0"], ["event_count", "INTEGER NOT NULL DEFAULT 0"]]) {
+      if (!cols.has(name)) sql.exec(`ALTER TABLE coding_jobs ADD COLUMN ${name} ${def}`);
+    }
   }
 
   // ------------------------------------------------------------ small helpers
@@ -316,19 +344,21 @@ export class CodingPipeline {
       this.sql.exec(`UPDATE coding_jobs SET status = 'done', finished_at = ? WHERE id = ?`, Date.now(), row.id);
       return this.onFailure(t, row.purpose, (err as Error).message);
     }
+    const now = Date.now();
     if (row.target === "cloud") {
       const r = await this.env.COMPUTER.get(this.env.COMPUTER.idFromName(this.accountId())).startCodingJob(this.accountId(), job);
       if (!r.accepted) {
         this.sql.exec(`UPDATE coding_jobs SET status = 'done', finished_at = ? WHERE id = ?`, Date.now(), row.id);
         return this.onFailure(t, row.purpose, r.error ?? "The Computer couldn't start the job");
       }
-      this.sql.exec(`UPDATE coding_jobs SET status = 'sent', sent_to = 'cloud' WHERE id = ?`, row.id);
+      this.sql.exec(`UPDATE coding_jobs SET status = 'sent', sent_to = 'cloud', sent_at = ?, lease_until = ?, attempts = attempts + 1 WHERE id = ?`, now, now + CLOUD_LEASE_MS, row.id);
     } else {
       const ws = this.pickRunner(row.target.slice("runner:".length), job.op === "spec" || job.op === "build" ? job.driver : null);
       if (!ws) return void (await this.changed(t)); // stays queued until a runner connects
       ws.ws.send(JSON.stringify({ type: "job", job }));
-      this.sql.exec(`UPDATE coding_jobs SET status = 'sent', sent_to = ? WHERE id = ?`, ws.runnerId, row.id);
+      this.sql.exec(`UPDATE coding_jobs SET status = 'sent', sent_to = ?, sent_at = ?, lease_until = ?, attempts = attempts + 1 WHERE id = ?`, ws.runnerId, now, now + LEASE_MS, row.id);
     }
+    await this.armAlarm();
     await this.changed(t);
   }
 
@@ -337,8 +367,9 @@ export class CodingPipeline {
     const repo = p.coding.repo!;
     const agent = p.coding.agent!;
     const source = scm(this.env);
-    const { token } = await source.accessToken(repo.installationId);
-    const base = { jobId: row.id, taskId: t.id, branch: t.branch ?? branchFor(t.id, t.title), repo: { fullName: repo.fullName, cloneUrl: repo.cloneUrl, authUrl: source.authedCloneUrl(repo, token), defaultBranch: repo.defaultBranch } };
+    // A token for this repository only (contents + pull requests), valid about an hour.
+    const { token } = await source.accessToken(repo.installationId, repo.fullName);
+    const base = { jobId: row.id, taskId: t.id, branch: t.branch ?? branchFor(t.id, t.title), repo: { fullName: repo.fullName, cloneUrl: repo.cloneUrl, token, defaultBranch: repo.defaultBranch } };
     const feedback = this.kv(`feedback:${t.id}`);
     // Our own agent (API keys): the account's OpenRouter key goes with the job, never stored with it.
     let llm: { apiKey: string; baseUrl: string; model: string } | null = null;
@@ -379,9 +410,20 @@ export class CodingPipeline {
     };
   }
 
-  async jobEvent(jobId: string, event: AgentEvent): Promise<void> {
+  /** The job, if it's out with this sender right now (anything else is stale or not theirs). */
+  private sentJob(jobId: string, from: JobSender): JobRow | null {
     const row = this.sql.exec<JobRow>(`SELECT * FROM coding_jobs WHERE id = ?`, jobId).toArray()[0];
-    if (!row || row.status === "done") return;
+    if (!row || row.status !== "sent") return null;
+    if (from === "cloud" ? row.sent_to !== "cloud" : row.sent_to !== from.runner || !row.target.startsWith("runner:")) return null;
+    return row;
+  }
+
+  async jobEvent(jobId: string, event: AgentEvent, from: JobSender): Promise<void> {
+    const row = this.sentJob(jobId, from);
+    if (!row) return;
+    // Signs of life extend the lease; past the cap the events are dropped (the job carries on).
+    this.sql.exec(`UPDATE coding_jobs SET lease_until = ?, event_count = event_count + 1 WHERE id = ?`, Date.now() + (from === "cloud" ? CLOUD_LEASE_MS : LEASE_MS), jobId);
+    if (row.event_count >= RUNNER_LIMITS.eventsPerJob) return;
     const at = Date.now();
     let seq = 0;
     if (event.type !== "output.delta") {
@@ -391,9 +433,9 @@ export class CodingPipeline {
     await this.publish({ type: "coding.event", taskId: row.task_id, event: { seq, jobId, purpose: row.purpose, event, at } });
   }
 
-  async jobResult(jobId: string, result: JobResult): Promise<void> {
-    const row = this.sql.exec<JobRow>(`SELECT * FROM coding_jobs WHERE id = ?`, jobId).toArray()[0];
-    if (!row || row.status === "done") return;
+  async jobResult(jobId: string, result: JobResult, from: JobSender): Promise<void> {
+    const row = this.sentJob(jobId, from);
+    if (!row) return;
     this.sql.exec(`UPDATE coding_jobs SET status = 'done', finished_at = ? WHERE id = ?`, Date.now(), jobId);
     const t = await this.task(row.task_id).catch(() => null);
     if (!t || t.stage === "cancelled") return; // the task (or its project) was deleted meanwhile
@@ -486,14 +528,17 @@ export class CodingPipeline {
     await this.env.DB.prepare(`UPDATE tasks SET status = 'done', finished_at = ? WHERE id = ?`).bind(Date.now(), t.id).run();
   }
 
+  /** The alarm wakes for the next deploy poll or the next job lease to expire, whichever is first. */
   private async armAlarm(): Promise<void> {
-    const next = this.sql.exec<{ n: number | null }>(`SELECT MIN(next_at) AS n FROM deploy_checks`).toArray()[0]?.n;
+    const next = this.sql
+      .exec<{ n: number | null }>(`SELECT MIN(n) AS n FROM (SELECT MIN(next_at) AS n FROM deploy_checks UNION ALL SELECT MIN(lease_until) FROM coding_jobs WHERE status = 'sent')`)
+      .toArray()[0]?.n;
     if (!next) return;
     const cur = await this.ctx.storage.getAlarm();
     if (!cur || cur > next) await this.ctx.storage.setAlarm(next);
   }
 
-  /** Polls deployments that were still building (Vercel). */
+  /** Polls deployments that were still building (Vercel), and reclaims jobs whose host went quiet. */
   async alarm(): Promise<void> {
     const due = this.sql.exec<{ task_id: string; purpose: JobPurpose }>(`SELECT task_id, purpose FROM deploy_checks WHERE next_at <= ?`, Date.now()).toArray();
     for (const d of due) {
@@ -501,7 +546,28 @@ export class CodingPipeline {
       if (!t) this.sql.exec(`DELETE FROM deploy_checks WHERE task_id = ?`, d.task_id);
       else await this.serverDeploy(t, d.purpose, null);
     }
+    await this.reclaimExpired();
     await this.armAlarm();
+  }
+
+  /**
+   * Jobs whose lease ran out (the runner vanished, the Computer was evicted) go back in the queue
+   * and are sent again; after MAX_ATTEMPTS tries or JOB_DEADLINE_MS the task fails with a notice.
+   */
+  async reclaimExpired(now = Date.now()): Promise<number> {
+    const expired = this.sql.exec<JobRow>(`SELECT * FROM coding_jobs WHERE status = 'sent' AND lease_until IS NOT NULL AND lease_until <= ?`, now).toArray();
+    for (const j of expired) {
+      if (j.sent_to && j.sent_to !== "cloud") this.runnerSocket(j.sent_to)?.send(JSON.stringify({ type: "cancel", jobId: j.id }));
+      const t = await this.task(j.task_id).catch(() => null);
+      if (!t || j.attempts >= MAX_ATTEMPTS || now - j.created_at > JOB_DEADLINE_MS) {
+        this.sql.exec(`UPDATE coding_jobs SET status = 'done', finished_at = ?, lease_until = NULL WHERE id = ?`, now, j.id);
+        if (t) await this.onFailure(t, j.purpose, j.target === "cloud" ? "The cloud agent stopped responding." : "Your runner stopped responding. Check that `npx shipwith@latest runner` is still running, then retry.");
+        continue;
+      }
+      this.sql.exec(`UPDATE coding_jobs SET status = 'queued', sent_to = NULL, lease_until = NULL WHERE id = ?`, j.id);
+      await this.send({ ...j, status: "queued", sent_to: null, lease_until: null });
+    }
+    return expired.length;
   }
 
   // ------------------------------------------------------------ source control events
@@ -516,7 +582,18 @@ export class CodingPipeline {
       .first<CodingTaskRow>();
     if (!t) return;
     if (ev.type === "pr.review") {
-      if (ev.state === "changes_requested" && t.stage === "pr_review" && ev.body.trim()) await this.requestChanges(t.id, ev.body);
+      if (ev.state !== "changes_requested" || t.stage !== "pr_review" || !ev.body.trim()) return;
+      // Review text becomes instructions for the agent: only people with write access may give them.
+      if (!TRUSTED_REVIEWERS.has(ev.association)) {
+        const repo = (await this.project(t.project_id)).coding.repo;
+        if (repo && t.pr_number) {
+          await scm(this.env)
+            .comment(repo.installationId, repo.fullName, t.pr_number, `shipwith ignored the requested changes from @${ev.reviewer || "someone"}: only the repository's owners, members and collaborators can direct the agent.`)
+            .catch(() => {});
+        }
+        return;
+      }
+      await this.requestChanges(t.id, ev.body);
       return;
     }
     if (t.stage !== "pr_review" && t.stage !== "implementing") return;
@@ -536,11 +613,11 @@ export class CodingPipeline {
 
   // ------------------------------------------------------------ runners
 
-  private runnerSockets(): { ws: WebSocket; runnerId: string; drivers: string[] }[] {
+  private runnerSockets() {
     return this.ctx
       .getWebSockets("runner")
       .map((ws) => ({ ws, a: ws.deserializeAttachment() as RunnerAttachment | null }))
-      .filter((x) => x.a?.runner)
+      .filter((x) => x.a?.runner && x.a.ready)
       .map((x) => ({ ws: x.ws, runnerId: x.a!.runnerId, drivers: x.a!.drivers }));
   }
 
@@ -553,34 +630,66 @@ export class CodingPipeline {
     return (want === "*" ? all[0] : all.find((r) => r.runnerId === want)) ?? null;
   }
 
+  /** True if the job is out with this runner now (artifact uploads are only accepted then). */
+  jobSentTo(jobId: string, runnerId: string): boolean {
+    return !!this.sentJob(jobId, { runner: runnerId });
+  }
+
+  /** A message from a runner socket, already parsed and checked (parseRunnerMessage). */
   async runnerMessage(ws: WebSocket, m: RunnerMessage): Promise<void> {
-    if (m.type === "event") return this.jobEvent(m.jobId, m.event);
-    if (m.type === "result") return this.jobResult(m.jobId, m.result);
-    if (m.type !== "hello") return;
+    const a = ws.deserializeAttachment() as RunnerAttachment | null;
+    if (!a?.runner) return;
+    if (m.type === "hello") return this.runnerHello(ws, a, m);
+    if (!a.ready) return;
+    const from = { runner: a.runnerId };
+    if (m.type === "heartbeat") return this.extendLeases(a.runnerId, m.active);
+    if (m.type === "event") return this.jobEvent(m.jobId, m.event, from);
+    if (m.type === "result") return this.jobResult(m.jobId, m.result, from);
+  }
+
+  private extendLeases(runnerId: string, active: string[]): void {
+    if (!active.length) return;
+    this.sql.exec(`UPDATE coding_jobs SET lease_until = ? WHERE status = 'sent' AND sent_to = ? AND id IN (${active.map(() => "?").join(",")})`, Date.now() + LEASE_MS, runnerId, ...active);
+  }
+
+  private async runnerHello(ws: WebSocket, a: RunnerAttachment, m: Extract<RunnerMessage, { type: "hello" }>): Promise<void> {
+    if (m.protocol !== RUNNER_PROTOCOL) {
+      const message = "This shipwith CLI is out of date. Run: npx shipwith@latest runner";
+      ws.send(JSON.stringify({ type: "update", message }));
+      ws.close(4426, message);
+      return;
+    }
     const drivers = m.drivers.filter((d) => d.status.installed && d.status.signedIn !== false).map((d) => d.id);
-    ws.serializeAttachment({ runner: true, runnerId: m.runnerId, drivers } satisfies RunnerAttachment);
+    ws.serializeAttachment({ runner: true, runnerId: a.runnerId, drivers, ready: true } satisfies RunnerAttachment);
     this.sql.exec(
       `INSERT INTO runners (id, name, platform, drivers, connected, last_seen) VALUES (?, ?, ?, ?, 1, ?)
        ON CONFLICT(id) DO UPDATE SET name = excluded.name, platform = excluded.platform, drivers = excluded.drivers, connected = 1, last_seen = excluded.last_seen`,
-      m.runnerId,
-      m.name.slice(0, 80),
-      m.platform.slice(0, 40),
+      a.runnerId,
+      m.name,
+      m.platform,
       JSON.stringify(m.drivers),
       Date.now(),
     );
     await this.publish({ type: "runners.updated" });
-    // Hand over the jobs that were waiting for a runner (and any this runner had when it dropped).
-    const waiting = this.sql.exec<JobRow>(`SELECT * FROM coding_jobs WHERE status = 'queued' AND target IN (?, 'runner:*') ORDER BY created_at`, `runner:${m.runnerId}`).toArray();
+    // Jobs it still holds keep going; jobs we sent that it no longer has (it restarted) go back in the queue.
+    const held = new Set(m.active);
+    this.extendLeases(a.runnerId, m.active);
+    for (const j of this.sql.exec<JobRow>(`SELECT * FROM coding_jobs WHERE status = 'sent' AND sent_to = ?`, a.runnerId).toArray()) {
+      if (!held.has(j.id)) this.sql.exec(`UPDATE coding_jobs SET status = 'queued', sent_to = NULL, lease_until = NULL WHERE id = ?`, j.id);
+    }
+    // Hand over the jobs that were waiting for a runner.
+    const waiting = this.sql.exec<JobRow>(`SELECT * FROM coding_jobs WHERE status = 'queued' AND target IN (?, 'runner:*') ORDER BY created_at`, `runner:${a.runnerId}`).toArray();
     for (const j of waiting) await this.send(j);
+    await this.armAlarm();
   }
 
+  /** A runner dropped: its jobs keep their leases (it may be back in seconds); the alarm reclaims them if not. */
   async runnerClosed(ws: WebSocket): Promise<void> {
     const a = ws.deserializeAttachment() as RunnerAttachment | null;
     if (!a?.runner) return;
     if (this.runnerSockets().some((r) => r.runnerId === a.runnerId && r.ws !== ws)) return;
     this.sql.exec(`UPDATE runners SET connected = 0, last_seen = ? WHERE id = ?`, Date.now(), a.runnerId);
-    // Work it was doing goes back in the queue; it re-runs when the runner reconnects.
-    this.sql.exec(`UPDATE coding_jobs SET status = 'queued', sent_to = NULL WHERE status = 'sent' AND sent_to = ?`, a.runnerId);
+    await this.armAlarm();
     await this.publish({ type: "runners.updated" });
   }
 
@@ -592,7 +701,16 @@ export class CodingPipeline {
       .map((r) => ({ id: r.id, name: r.name, platform: r.platform, drivers: JSON.parse(r.drivers), connected: live.has(r.id), lastSeen: r.last_seen }));
   }
 
-  forgetRunner(runnerId: string): void {
+  /** Revoked: close its connection now and put its jobs back in the queue for another runner. */
+  async forgetRunner(runnerId: string): Promise<void> {
+    for (const ws of this.ctx.getWebSockets("runner")) {
+      const a = ws.deserializeAttachment() as RunnerAttachment | null;
+      if (a?.runnerId !== runnerId) continue;
+      ws.send(JSON.stringify({ type: "revoked", message: "This runner was removed from shipwith" }));
+      ws.close(4401, "This runner was removed");
+    }
     this.sql.exec(`DELETE FROM runners WHERE id = ?`, runnerId);
+    this.sql.exec(`UPDATE coding_jobs SET status = 'queued', sent_to = NULL, lease_until = NULL WHERE status = 'sent' AND sent_to = ?`, runnerId);
+    await this.publish({ type: "runners.updated" });
   }
 }

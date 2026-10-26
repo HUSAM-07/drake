@@ -1,16 +1,46 @@
 // `shipwith runner`: runs coding agents on this machine, the way T3 Code does. It starts your own
 // installed, signed-in `claude` and `codex` (your Claude plan or ChatGPT plan, or their API keys),
 // in git worktrees under ~/.shipwith, and streams what they do to shipwith. Your agent credentials
-// never leave this machine; shipwith only sends a short-lived token for the repo it's working on.
+// never leave this machine; shipwith only sends a short-lived token for the one repo a job works on.
+//
+// Security model: the runner registers once with your CLI sign-in and gets its own credential
+// (runner.json), which can only open this runner's socket and upload builds for jobs sent to it.
+// The socket connects with a single-use ticket, never a token in the URL. Agents get an
+// environment built from an allowlist (no shipwith credentials), and one job runs at a time per
+// worktree.
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { homedir, hostname, platform } from "node:os";
+import { hostname, homedir, platform } from "node:os";
 import { join } from "node:path";
-import { defaultDrivers, runCodingJob, splitLines, type CodingJob, type ProcessHandle, type ProcessHost, type RunnerMessage, type ServerToRunner } from "@shipwith/core";
-import { saveConfig, type Config } from "./client";
+import { defaultDrivers, RUNNER_PROTOCOL, runCodingJob, splitLines, type CodingJob, type ProcessHandle, type ProcessHost, type RunnerMessage, type ServerToRunner } from "@shipwith/core";
+import { configDir, forgetRunnerCredential, loadRunnerCredential, saveRunnerCredential, type Config, type RunnerCredential } from "./client";
+import { VERSION } from "./version";
 
 const STDERR_KEEP = 8000;
+
+/**
+ * What agents and builds may see of this machine's environment: system basics, the agents' own
+ * sign-in variables and common toolchains. Never shipwith's own credentials. Add more with
+ * `--pass-env NAME`.
+ */
+const ENV_ALLOW = [
+  /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LANGUAGE|TERM|COLORTERM|TMPDIR|TZ|EDITOR|SSH_AUTH_SOCK)$/,
+  /^LC_/,
+  /^XDG_(CONFIG|DATA|CACHE|STATE|RUNTIME)_(HOME|DIR)$/,
+  /^(ANTHROPIC|CLAUDE|CLAUDE_CODE|OPENAI|CODEX)_/,
+  /^(HTTPS?_PROXY|NO_PROXY|https?_proxy|no_proxy|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE)$/,
+  /^(NVM_DIR|VOLTA_HOME|PNPM_HOME|BUN_INSTALL|DENO_INSTALL|GOPATH|GOROOT|CARGO_HOME|RUSTUP_HOME|JAVA_HOME|ANDROID_HOME|PYENV_ROOT|VIRTUAL_ENV|CONDA_PREFIX)$/,
+];
+
+export function agentEnv(env: NodeJS.ProcessEnv, extra: string[] = []): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(env)) {
+    if (v === undefined || /^(SHIPWITH|DRAKE)_/.test(k)) continue;
+    if (extra.includes(k) || ENV_ALLOW.some((re) => re.test(k))) out[k] = v;
+  }
+  return out;
+}
 
 /** ProcessHost on this machine (child_process). */
 export function nodeHost(baseEnv: NodeJS.ProcessEnv = process.env): ProcessHost {
@@ -61,87 +91,192 @@ export interface RunnerOptions {
   cfg: Config;
   name?: string;
   root?: string;
+  /** Jobs run at once on this machine (1 by default, at most 4); the rest wait their turn here. */
+  concurrency?: number;
+  /** Extra environment variables agents may see (`--pass-env`). */
+  passEnv?: string[];
   log?: (line: string) => void;
+}
+
+class RunnerError extends Error {}
+
+async function post<T>(server: string, path: string, auth: string, body?: unknown): Promise<{ status: number; json: T | null }> {
+  const res = await fetch(`${server}${path}`, { method: "POST", headers: { authorization: `Bearer ${auth}`, "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
+  return { status: res.status, json: (await res.json().catch(() => null)) as T | null };
+}
+
+/** This machine's runner credential: the saved one, or a new one registered with your CLI sign-in. */
+async function credential(cfg: Config, name: string): Promise<RunnerCredential> {
+  const saved = loadRunnerCredential(cfg.server);
+  if (saved) return saved;
+  if (!cfg.token) throw new RunnerError("Not signed in. Run: npx shipwith@latest login");
+  const r = await post<{ runnerId: string; secret: string }>(cfg.server, "/api/runners", cfg.token, { name, platform: platform() });
+  if (r.status === 401) throw new RunnerError("Your sign-in expired. Run: npx shipwith@latest login");
+  if (!r.json?.secret) throw new RunnerError(`Couldn't register this runner (${r.status})`);
+  const cred = { server: cfg.server, runnerId: r.json.runnerId, secret: r.json.secret };
+  saveRunnerCredential(cred);
+  return cred;
+}
+
+/** One job at a time per worktree, across processes too: a lock file holding the owner's pid. */
+function lockWorktree(root: string, taskId: string): (() => void) | null {
+  mkdirSync(join(root, "locks"), { recursive: true });
+  const path = join(root, "locks", `${taskId.replace(/[^\w-]/g, "")}.lock`);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const fd = openSync(path, "wx");
+      writeSync(fd, String(process.pid));
+      closeSync(fd);
+      return () => rmSync(path, { force: true });
+    } catch {
+      // Held: by a live process, wait; by a dead one (crash), take it over.
+      const pid = Number(readFileSync(path, "utf8").trim());
+      let alive = false;
+      try {
+        alive = !!pid && process.kill(pid, 0);
+      } catch {
+        alive = false;
+      }
+      if (alive) return null;
+      rmSync(path, { force: true });
+    }
+  }
+  return null;
 }
 
 /** Connects to shipwith and runs the jobs it sends until the process is stopped. */
 export async function runRunner(opts: RunnerOptions): Promise<never> {
   const { cfg } = opts;
   const log = opts.log ?? ((l) => console.log(l));
-  if (!cfg.token) throw new Error("Not logged in. Run: shipwith login");
-  if (!cfg.runnerId) {
-    cfg.runnerId = `rnr_${randomUUID().replace(/-/g, "").slice(0, 20)}`;
-    saveConfig(cfg);
-  }
-  const root = opts.root ?? process.env.SHIPWITH_RUNNER_ROOT ?? join(homedir(), ".shipwith");
   const name = opts.name ?? hostname();
-  const host = nodeHost();
+  const root = opts.root ?? process.env.SHIPWITH_RUNNER_ROOT ?? join(homedir(), ".shipwith");
+  const concurrency = Math.max(1, Math.min(4, opts.concurrency ?? 1));
+  const host = nodeHost(agentEnv(process.env, opts.passEnv));
   const drivers = defaultDrivers();
-  const running = new Map<string, AbortController>();
+  // Claude's file tools may not open shipwith's own folder (sign-in and runner credential).
+  const denyPaths = [configDir];
+  /** Jobs this machine holds: running, or waiting for a free slot. */
+  const held = new Map<string, { job: CodingJob; ctrl: AbortController; running: boolean }>();
+  let cred = await credential(cfg, name);
   let backoff = 1000;
+  let sendNow: (m: RunnerMessage) => void = () => {};
 
   const probe = async () => Promise.all(drivers.forHost("node").map(async (d) => ({ id: d.id, status: await d.probe(host) })));
+  const hello = async (): Promise<RunnerMessage> => ({ type: "hello", protocol: RUNNER_PROTOCOL, name, platform: platform(), version: VERSION, drivers: await probe(), active: [...held.keys()] });
 
   for (;;) {
-    const url = `${cfg.server.replace(/^http/, "ws")}/api/runner?token=${encodeURIComponent(cfg.token)}&runner=${encodeURIComponent(cfg.runnerId)}`;
-    await new Promise<void>((resolve) => {
-      const ws = new WebSocket(url);
-      const send = (m: RunnerMessage) => {
-        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
-      };
-      let heartbeat: ReturnType<typeof setInterval> | null = null;
-      ws.addEventListener("open", async () => {
-        backoff = 1000;
-        const found = await probe();
-        send({ type: "hello", runnerId: cfg.runnerId!, name, platform: platform(), version: "1", drivers: found });
-        log(`Connected to ${cfg.server} as runner "${name}".`);
-        for (const d of found) log(`  ${drivers.get(d.id).label}: ${d.status.installed ? `${d.status.version ?? "installed"}${d.status.signedIn ? `, signed in${d.status.account ? ` (${d.status.account})` : ""}` : d.status.signedIn === false ? ", not signed in" : ""}` : "not installed"}`);
-        log("Waiting for work. Leave this running; Ctrl+C to stop.");
-        heartbeat = setInterval(() => ws.readyState === WebSocket.OPEN && ws.send('{"type":"ping"}'), 25_000);
+    // A ticket per connection: the secret stays in a header, the URL carries a single-use ticket.
+    const t = await post<{ ticket: string }>(cfg.server, "/api/runner/ticket", cred.secret).catch(() => null);
+    if (t?.status === 401) {
+      forgetRunnerCredential();
+      log("This runner was removed or its credential revoked. Registering it again…");
+      cred = await credential(cfg, name);
+      continue;
+    }
+    if (t?.json?.ticket) {
+      const closed = await new Promise<{ code: number; reason: string }>((resolve) => {
+        const ws = new WebSocket(`${cfg.server.replace(/^http/, "ws")}/api/runner?ticket=${encodeURIComponent(t.json!.ticket)}`);
+        const send = (m: RunnerMessage) => {
+          if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
+        };
+        let beat: ReturnType<typeof setInterval> | null = null;
+        const finish = (r: { code: number; reason: string }) => {
+          if (beat) clearInterval(beat);
+          resolve(r);
+        };
+        ws.addEventListener("open", async () => {
+          backoff = 1000;
+          sendNow = send;
+          const h = await hello();
+          send(h);
+          if (h.type === "hello") {
+            log(`Connected to ${cfg.server} as runner "${name}" (${concurrency === 1 ? "one job at a time" : `${concurrency} jobs at a time`}).`);
+            for (const d of h.drivers) log(`  ${drivers.get(d.id).label}: ${d.status.installed ? `${d.status.version ?? "installed"}${d.status.signedIn ? `, signed in${d.status.account ? ` (${d.status.account})` : ""}` : d.status.signedIn === false ? ", not signed in" : ""}` : "not installed"}`);
+          }
+          log("Waiting for work. Leave this running; Ctrl+C to stop.");
+          // Heartbeats keep the leases on held jobs; without them shipwith hands the work to another runner.
+          beat = setInterval(() => send({ type: "heartbeat", active: [...held.keys()] }), 20_000);
+        });
+        ws.addEventListener("message", async (ev) => {
+          let m: ServerToRunner;
+          try {
+            m = JSON.parse(String(ev.data));
+          } catch {
+            return;
+          }
+          // Final word from the server: stop here rather than wait for the socket to finish closing.
+          if (m.type === "revoked" || m.type === "update") {
+            ws.close();
+            finish({ code: m.type === "revoked" ? 4401 : 4426, reason: m.message });
+            return;
+          }
+          if (m.type === "probe") send(await hello());
+          if (m.type === "cancel") {
+            const h = held.get(m.jobId);
+            h?.ctrl.abort();
+            if (h && !h.running) held.delete(m.jobId);
+          }
+          if (m.type === "job" && !held.has(m.job.jobId)) {
+            held.set(m.job.jobId, { job: m.job, ctrl: new AbortController(), running: false });
+            pump();
+          }
+        });
+        ws.addEventListener("close", (e) => finish({ code: e.code, reason: e.reason }));
+        ws.addEventListener("error", () => {
+          // close follows
+        });
       });
-      ws.addEventListener("message", async (ev) => {
-        let m: ServerToRunner;
-        try {
-          m = JSON.parse(String(ev.data));
-        } catch {
-          return;
-        }
-        if (m.type === "probe") send({ type: "hello", runnerId: cfg.runnerId!, name, platform: platform(), version: "1", drivers: await probe() });
-        if (m.type === "cancel") running.get(m.jobId)?.abort();
-        if (m.type === "job") void runJob(m.job, send);
-      });
-      ws.addEventListener("close", () => {
-        if (heartbeat) clearInterval(heartbeat);
-        resolve();
-      });
-      ws.addEventListener("error", () => {
-        // close follows
-      });
-    });
+      sendNow = () => {};
+      if (closed.code === 4426) throw new RunnerError(closed.reason || "This shipwith CLI is out of date. Run: npx shipwith@latest runner");
+      if (closed.code === 4401) {
+        forgetRunnerCredential();
+        throw new RunnerError("This runner was removed from shipwith. Run `npx shipwith@latest runner` again to add it back.");
+      }
+    }
     log(`Disconnected. Reconnecting in ${Math.round(backoff / 1000)}s…`);
     await new Promise((r) => setTimeout(r, backoff));
     backoff = Math.min(backoff * 2, 30_000);
   }
 
-  async function runJob(job: CodingJob, send: (m: RunnerMessage) => void) {
-    const ctrl = new AbortController();
-    running.set(job.jobId, ctrl);
-    log(`→ ${job.op} for ${job.repo.fullName} (${job.branch})`);
-    const result = await runCodingJob(job, { host, root, drivers, signal: ctrl.signal, emit: (event) => send({ type: "event", jobId: job.jobId, event }) });
-    running.delete(job.jobId);
-    if (result.artifact) {
-      // Builds can be megabytes; WebSocket messages can't. Upload it and send the key.
-      try {
-        const res = await fetch(`${cfg.server}/api/runner/artifacts/${job.jobId}`, { method: "POST", headers: { authorization: `Bearer ${cfg.token}`, "content-type": "application/json" }, body: JSON.stringify(result.artifact) });
-        if (!res.ok) throw new Error(`upload failed (${res.status})`);
-        result.artifactKey = ((await res.json()) as { key: string }).key;
-      } catch (err) {
-        result.ok = false;
-        result.error = `Couldn't upload the build: ${(err as Error).message}`;
-      }
-      delete result.artifact;
+  /** Starts waiting jobs while there are free slots and their worktree isn't busy. */
+  function pump() {
+    const running = [...held.values()].filter((h) => h.running).length;
+    let free = concurrency - running;
+    for (const h of held.values()) {
+      if (free <= 0) break;
+      if (h.running || [...held.values()].some((o) => o.running && o.job.taskId === h.job.taskId)) continue;
+      const unlock = lockWorktree(root, h.job.taskId);
+      if (!unlock) continue;
+      h.running = true;
+      free--;
+      void runJob(h.job, h.ctrl, unlock);
     }
-    log(result.ok ? `✓ ${job.op} done` : `✗ ${job.op} failed: ${result.error?.split("\n")[0]}`);
-    send({ type: "result", jobId: job.jobId, result });
+  }
+
+  async function runJob(job: CodingJob, ctrl: AbortController, unlock: () => void) {
+    log(`→ ${job.op} for ${job.repo.fullName} (${job.branch})`);
+    try {
+      const result = await runCodingJob(job, { host, root, drivers, denyPaths, signal: ctrl.signal, emit: (event) => sendNow({ type: "event", jobId: job.jobId, event }) });
+      if (result.artifact) {
+        // Builds can be megabytes; WebSocket messages can't. Upload it (runner credential) and send the key.
+        try {
+          const res = await fetch(`${cfg.server}/api/runner/artifacts/${job.jobId}`, { method: "POST", headers: { authorization: `Bearer ${cred.secret}`, "content-type": "application/json" }, body: JSON.stringify(result.artifact) });
+          if (!res.ok) throw new Error(`upload failed (${res.status})`);
+          result.artifactKey = ((await res.json()) as { key: string }).key;
+        } catch (err) {
+          result.ok = false;
+          result.error = `Couldn't upload the build: ${(err as Error).message}`;
+        }
+        delete result.artifact;
+      }
+      log(result.ok ? `✓ ${job.op} done` : `✗ ${job.op} failed: ${result.error?.split("\n")[0]}`);
+      sendNow({ type: "result", jobId: job.jobId, result });
+    } finally {
+      unlock();
+      held.delete(job.jobId);
+      pump();
+    }
   }
 }
+
+export { RunnerError };

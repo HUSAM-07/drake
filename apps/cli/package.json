@@ -1,8 +1,15 @@
 {
   "name": "shipwith",
-  "version": "0.2.0",
-  "description": "shipwith in your terminal: talk to your always-on bots, approve actions, manage routines.",
+  "version": "0.3.0",
+  "description": "shipwith in your terminal: talk to your always-on agents, approve actions, and run coding agents on your machine.",
   "homepage": "https://app.shipwith.si",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HUSAM-07/drake.git",
+    "directory": "apps/cli"
+  },
+  "license": "UNLICENSED",
+  "author": "shipwith",
   "keywords": [
     "shipwith",
     "ai",
@@ -27,7 +34,8 @@
     "build": "tsup",
     "dev": "tsup --watch",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node dist/index.js --version"
+    "test": "node dist/index.js --version && node dist/index.js --help >/dev/null",
+    "prepack": "tsup"
   },
   "dependencies": {
     "ink": "8.0.0",
@@ -41,5 +49,8 @@
     "@types/react": "19.3.0",
     "tsup": "8.5.1",
     "typescript": "5.9.3"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

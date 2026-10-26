@@ -1,7 +1,7 @@
 // The settings modal's pages other than the Marketplace: General, Profile, Appearance,
 // Notifications and Developer. Rows follow one pattern: label and hint on the left, control right.
 import { Monitor, Moon, Sun } from "@/components/icons";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { NotificationCategory } from "@shipwith/core";
 import { Toggle } from "../controls";
 import { CopyField, TerminalCard } from "../connect/cards";
@@ -182,10 +182,46 @@ export function NotificationsSection() {
   );
 }
 
+type TokenRow = Awaited<ReturnType<typeof api.tokens>>[number];
+
+const KIND_LABEL: Record<string, string> = { web: "Browser sign-in", cli: "CLI sign-in", api: "API token" };
+
+/** Sign-ins, API tokens and runners: every credential for this account, each revocable on its own. */
+function Credentials() {
+  const [tokens, setTokens] = useState<TokenRow[] | null>(null);
+  const [runners, setRunners] = useState<Awaited<ReturnType<typeof api.runners>> | null>(null);
+  const load = () => {
+    api.tokens().then(setTokens, () => setTokens([]));
+    api.runners().then(setRunners, () => setRunners([]));
+  };
+  useEffect(load, []);
+  const ago = (t: number | null) => (t ? new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "—");
+  return (
+    <>
+      <Group title="Runners" footer="Machines running `npx shipwith runner`. Removing one revokes its credential and disconnects it.">
+        {runners?.length === 0 && <div className="px-4 py-3.5 text-[13px] text-muted-foreground">No runners yet.</div>}
+        {runners?.map((r) => (
+          <Row key={r.id} label={<span className="flex items-center gap-2"><span className={cn("h-2 w-2 rounded-full", r.connected ? "bg-success" : "bg-tertiary")} />{r.name}</span>} hint={`${r.platform} · ${r.connected ? "connected" : `last seen ${ago(r.lastSeen)}`}`}>
+            <button className="btn btn-ghost h-8 text-[13px] text-destructive" onClick={async () => { await api.forgetRunner(r.id); toast(`Removed ${r.name}`); load(); }}>Remove</button>
+          </Row>
+        ))}
+      </Group>
+      <Group title="Sign-ins and tokens" footer="Revoke anything you don't recognise. Revoking the browser sign-in you're using signs you out.">
+        {tokens?.map((t) => (
+          <Row key={t.id} label={t.label || KIND_LABEL[t.kind] || t.kind} hint={`${KIND_LABEL[t.kind] ?? t.kind} · created ${ago(t.createdAt)}${t.expiresAt ? ` · expires ${ago(t.expiresAt)}` : " · never expires"}`}>
+            <button className="btn btn-ghost h-8 text-[13px] text-destructive" onClick={async () => { await api.revokeToken(t.id); toast("Revoked"); load(); }}>Revoke</button>
+          </Row>
+        ))}
+      </Group>
+    </>
+  );
+}
+
 export function DeveloperSection() {
   const [token, setToken] = useState("");
   return (
     <div className="space-y-6">
+      <Credentials />
       <Group title="API tokens" footer={<>For scripts and integrations: <span className="font-mono">Authorization: Bearer drk_…</span></>}>
         <div className="p-4">
           {token ? (

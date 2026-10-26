@@ -110,7 +110,7 @@ function AgentsCard({ setup, busy, run }: CardProps) {
       <div className="space-y-2">
         <h3 className="text-[13px] font-semibold text-foreground-2">On your machine</h3>
         <p className="text-[12.5px] text-muted-foreground">Run this where you're signed in to Claude Code or Codex. It runs your agents in git worktrees under ~/.shipwith and streams what they do here.</p>
-        <pre className="overflow-x-auto rounded-xl bg-muted p-3 font-mono text-[12.5px]">{`npx shipwith login${server}\nnpx shipwith runner`}</pre>
+        <pre className="overflow-x-auto rounded-xl bg-muted p-3 font-mono text-[12.5px]">{`npx shipwith@latest login${server}\nnpx shipwith@latest runner`}</pre>
         {setup.runners.map((r) => (
           <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-xl bg-muted px-3 py-2.5 inset-ring inset-ring-border">
             <span className={`h-2 w-2 rounded-full ${r.connected ? "bg-success" : "bg-secondary"}`} />

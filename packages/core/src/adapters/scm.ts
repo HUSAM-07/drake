@@ -27,7 +27,8 @@ export interface PullRequest {
 
 export type ScmEvent =
   | { type: "pr.closed"; repo: string; number: number; merged: boolean; mergeSha: string | null; headBranch: string }
-  | { type: "pr.review"; repo: string; number: number; state: string; body: string }
+  /** `association` is GitHub's author_association (OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE…). */
+  | { type: "pr.review"; repo: string; number: number; state: string; body: string; reviewer: string; association: string }
   | { type: "installation"; installationId: string; action: string; accountLogin: string };
 
 export interface SourceControl {
@@ -35,11 +36,18 @@ export interface SourceControl {
   /** Where the user installs or changes the app (picks repositories). */
   installUrl(state: string): string;
   installationAccount(installationId: string): Promise<{ login: string; type: string }>;
+  /**
+   * Proves the person finishing an install can see that installation: exchanges the OAuth code
+   * GitHub sends with the install callback and checks the user's installations. False when OAuth
+   * isn't configured, so an unproven installation id is never trusted.
+   */
+  verifyUserInstallation(code: string, installationId: string): Promise<boolean>;
   listRepos(installationId: string): Promise<Repo[]>;
-  /** A short-lived token that can clone and push to the installation's repos. */
-  accessToken(installationId: string): Promise<{ token: string; expiresAt: number }>;
-  /** The URL git clones and pushes with, carrying the token. */
-  authedCloneUrl(repo: Pick<Repo, "cloneUrl">, token: string): string;
+  /**
+   * A short-lived installation token. With `repo` ("owner/name") it reaches only that repository,
+   * with contents and pull requests write; without, only metadata (listing repositories).
+   */
+  accessToken(installationId: string, repo?: string): Promise<{ token: string; expiresAt: number }>;
   openPullRequest(input: { installationId: string; repo: string; head: string; base: string; title: string; body: string }): Promise<PullRequest>;
   getPullRequest(installationId: string, repo: string, number: number): Promise<PullRequest>;
   comment(installationId: string, repo: string, number: number, body: string): Promise<void>;

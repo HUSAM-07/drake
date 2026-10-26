@@ -1,5 +1,5 @@
 // Config + REST/WebSocket client for the shipwith app server.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Approval, BotSummary, Routine, RunRecord, ServerEvent, TranscriptEntry } from "@shipwith/core";
@@ -8,8 +8,13 @@ export interface Config {
   server: string;
   token?: string;
   email?: string;
-  /** This machine's id as a coding-agent runner (`shipwith runner`). */
-  runnerId?: string;
+}
+
+/** `shipwith runner`'s own credential (runner.json): scoped to its socket and artifact uploads. */
+export interface RunnerCredential {
+  server: string;
+  runnerId: string;
+  secret: string;
 }
 
 // The CLI was called drake-cli before; its env vars and config still work as a fallback.
@@ -47,12 +52,35 @@ export function loadConfig(): Config {
   return cfg;
 }
 
+/** Writes a private file: the folder is 0700 and the file 0600, including files made by older versions. */
+function writePrivate(path: string, data: string): void {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  chmodSync(dirname(path), 0o700);
+  writeFileSync(path, data, { mode: 0o600 });
+  chmodSync(path, 0o600);
+}
+
 export function saveConfig(cfg: Config): void {
-  mkdirSync(dirname(CONFIG_PATH), { recursive: true });
-  writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2), { mode: 0o600 });
+  const { server, token, email } = cfg;
+  writePrivate(CONFIG_PATH, JSON.stringify({ server, token, email }, null, 2));
 }
 
 export const configPath = CONFIG_PATH;
+export const configDir = dirname(CONFIG_PATH);
+const RUNNER_PATH = join(configDir, "runner.json");
+
+export function loadRunnerCredential(server: string): RunnerCredential | null {
+  const r = readConfig(RUNNER_PATH) as Partial<RunnerCredential> | null;
+  return r?.secret && r.runnerId && r.server === server ? (r as RunnerCredential) : null;
+}
+
+export function saveRunnerCredential(r: RunnerCredential): void {
+  writePrivate(RUNNER_PATH, JSON.stringify(r, null, 2));
+}
+
+export function forgetRunnerCredential(): void {
+  rmSync(RUNNER_PATH, { force: true });
+}
 
 export interface KeyStatus {
   connected: boolean;
@@ -132,10 +160,17 @@ export class Client {
     let stopped = false;
     let retry = 0;
     let ping: ReturnType<typeof setInterval> | undefined;
-    const url = `${this.cfg.server.replace(/^http/, "ws")}/api/realtime?client=cli&token=${encodeURIComponent(this.cfg.token ?? "")}`;
-    const open = () => {
+    const open = async () => {
       if (stopped) return;
-      ws = new WebSocket(url);
+      // The token stays in a header; the socket URL carries a 30-second, single-use ticket.
+      let ticket: string;
+      try {
+        ticket = (await this.req<{ ticket: string }>("POST", "/api/socket-ticket", { client: "cli" })).ticket;
+      } catch {
+        setTimeout(open, Math.min(15_000, 500 * 2 ** retry++));
+        return;
+      }
+      ws = new WebSocket(`${this.cfg.server.replace(/^http/, "ws")}/api/realtime?client=cli&ticket=${encodeURIComponent(ticket)}`);
       ws.onopen = () => {
         retry = 0;
         onStatus?.(true);
@@ -155,7 +190,7 @@ export class Client {
       };
       ws.onerror = () => {};
     };
-    open();
+    void open();
     return () => {
       stopped = true;
       clearInterval(ping);

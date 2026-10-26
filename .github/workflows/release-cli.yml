@@ -1,0 +1,54 @@
+# Publishes the shipwith CLI to npm when a tag like cli-v0.3.0 is pushed.
+#
+# npm trusted publishing (OIDC): npm trusts this workflow in this repository, so no npm token is
+# stored anywhere. One-time setup on npmjs.com → shipwith → Settings → Trusted publisher:
+# GitHub Actions, HUSAM-07/drake, workflow release-cli.yml. The package must exist first (the
+# first version is published by hand; see docs/coding-agents.md, "Releasing the CLI").
+name: release-cli
+
+on:
+  push:
+    tags: ["cli-v*"]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+      - name: The tag matches the package version
+        run: |
+          want="cli-v$(node -p "require('./apps/cli/package.json').version")"
+          [ "$GITHUB_REF_NAME" = "$want" ] || { echo "Tag $GITHUB_REF_NAME doesn't match $want"; exit 1; }
+      - run: pnpm --filter @shipwith/core test
+      - run: pnpm --filter shipwith typecheck
+      - name: Pack (bundles @shipwith/core; tsup runs in prepack)
+        working-directory: apps/cli
+        run: pnpm pack
+      - name: Smoke-test the tarball
+        run: |
+          mkdir -p "$RUNNER_TEMP/smoke" && cd "$RUNNER_TEMP/smoke"
+          npm init -y >/dev/null
+          npm install "$GITHUB_WORKSPACE/apps/cli/"shipwith-*.tgz
+          test "$(npx shipwith --version)" = "shipwith $(node -p "require('$GITHUB_WORKSPACE/apps/cli/package.json').version")"
+          npx shipwith --help >/dev/null
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@11.6.2
+      - name: Publish
+        working-directory: apps/cli
+        run: npm publish ./shipwith-*.tgz --access public
