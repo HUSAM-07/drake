@@ -2,6 +2,7 @@
 import { app } from "./api";
 import { dispatchApp } from "./coding-api";
 import type { Env } from "./env";
+import { runMaintenance } from "./maintenance";
 
 export { BotAgent } from "./do/bot";
 export { AccountHub } from "./do/hub";
@@ -38,5 +39,14 @@ export default {
     }
     if (env.ASSETS) return withCacheHeaders(url.pathname, await env.ASSETS.fetch(request));
     return new Response("shipwith API server. Build the web app (pnpm --filter @shipwith/web build) to serve the UI.", { status: 200 });
+  },
+
+  /** Every 15 minutes (wrangler.jsonc triggers): reconcile and prune. */
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(
+      runMaintenance(env)
+        .then((r) => console.log("maintenance", JSON.stringify(r)))
+        .catch((err) => console.error("maintenance failed", err)),
+    );
   },
 } satisfies ExportedHandler<Env>;

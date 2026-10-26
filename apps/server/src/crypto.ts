@@ -77,10 +77,17 @@ async function aesKey(secret: string): Promise<CryptoKey> {
   return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 
-const DEV_KEY = "drake-dev-insecure-key-set-ENCRYPTION_KEY";
+/**
+ * The server's master secret (encryption at rest and every signed state). Fails closed: a missing
+ * key is a misconfiguration, never a reason to fall back to a key anyone can read in the source.
+ */
+export function requireSecret(env: { ENCRYPTION_KEY?: string }): string {
+  if (!env.ENCRYPTION_KEY) throw new Error("ENCRYPTION_KEY is not set; refusing to encrypt or sign with a default key");
+  return env.ENCRYPTION_KEY;
+}
 
 export async function encryptJson(secret: string | undefined, value: unknown): Promise<string> {
-  const key = await aesKey(secret || DEV_KEY);
+  const key = await aesKey(requireSecret({ ENCRYPTION_KEY: secret }));
   const iv = new Uint8Array(12);
   crypto.getRandomValues(iv);
   const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc.encode(JSON.stringify(value)));
@@ -89,7 +96,7 @@ export async function encryptJson(secret: string | undefined, value: unknown): P
 
 export async function decryptJson<T>(secret: string | undefined, payload: string): Promise<T> {
   const [ivB64, ctB64] = payload.split(".");
-  const key = await aesKey(secret || DEV_KEY);
+  const key = await aesKey(requireSecret({ ENCRYPTION_KEY: secret }));
   const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64url(ivB64) }, key, fromB64url(ctB64));
   return JSON.parse(dec.decode(pt)) as T;
 }

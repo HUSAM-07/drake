@@ -365,24 +365,67 @@ export function OpenRouterCallbackPage() {
 export function CliApprovePage() {
   const [params] = useSearchParams();
   const [code, setCode] = useState(params.get("code") ?? "");
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<"approved" | "denied" | null>(null);
+  const [who, setWho] = useState<{ host: string; platform: string; ip: string; location: string; createdAt: number } | null | "unknown">(null);
   const me = useStore((s) => s.me);
   const valid = useMemo(() => /^[A-Z0-9]{4}-[A-Z0-9]{4}$/i.test(code.trim()), [code]);
+  // Show which terminal is asking before anyone approves it (a link alone could be a phishing lure).
+  useEffect(() => {
+    if (!valid) return setWho(null);
+    api.cliRequest(code.trim()).then(setWho, () => setWho("unknown"));
+  }, [code, valid]);
+  const decide = async (approve: boolean) => {
+    try {
+      if (approve) await api.approveCli(code.trim());
+      else await api.denyCli(code.trim());
+      setDone(approve ? "approved" : "denied");
+    } catch (e) {
+      toast((e as Error).message, "err");
+    }
+  };
+  const known = who && who !== "unknown" ? who : null;
   return (
     <div className="flex h-full flex-1 items-center justify-center p-6">
-      <div className="rounded-xl bg-card shadow-card w-full max-w-sm p-6 text-center">
-        <Terminal className="mx-auto text-primary" />
-        <h1 className="mt-3 text-lg font-semibold">Sign in the shipwith CLI</h1>
-        {done ? (
-          <p className="mt-2 text-sm text-muted-foreground">Done. Your terminal is signed in as {me?.email}. You can close this tab.</p>
+      <div className="w-full max-w-sm rounded-2xl bg-card p-6 text-center">
+        <Terminal className="mx-auto text-foreground" />
+        <h1 className="mt-3 text-lg font-medium">Sign in the shipwith CLI</h1>
+        {done === "approved" ? (
+          <p className="mt-2 text-sm text-muted-foreground">Done. That terminal is signed in as {me?.email}. You can close this tab.</p>
+        ) : done === "denied" ? (
+          <p className="mt-2 text-sm text-muted-foreground">Denied. That terminal won't be signed in.</p>
         ) : (
           <>
-            <p className="mt-2 text-sm text-muted-foreground">Confirm the code shown in your terminal.</p>
+            <p className="mt-2 text-sm text-muted-foreground">Check the code matches the one in your terminal.</p>
             <input className="input mt-4 text-center font-mono text-lg tracking-widest uppercase" value={code} onChange={(e) => setCode(e.target.value)} placeholder="ABCD-1234" />
-            <button className="btn btn-primary mt-3 w-full" disabled={!valid} onClick={async () => { try { await api.approveCli(code.trim()); setDone(true); } catch (e) { toast((e as Error).message, "err"); } }}>Approve</button>
+            {known && (
+              <div className="mt-4 rounded-xl bg-background px-4 py-3 text-left text-[13px] ring-1 ring-border">
+                <div className="font-medium">
+                  A terminal on <span className="font-mono">{known.host || "an unnamed machine"}</span>
+                  {known.platform ? ` (${known.platform})` : ""} wants to act as {me?.email}.
+                </div>
+                <div className="mt-1 text-muted-foreground">
+                  {[known.location, known.ip].filter(Boolean).join(" · ") || "Location unknown"} · {timeAgoShort(known.createdAt)}
+                </div>
+                <div className="mt-2 text-muted-foreground">Only approve if you just ran <span className="font-mono">shipwith login</span> yourself.</div>
+              </div>
+            )}
+            {who === "unknown" && <p className="mt-3 text-[13px] text-destructive">That code has expired or was already used.</p>}
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <button className="btn btn-outline" disabled={!known} onClick={() => decide(false)}>
+                Deny
+              </button>
+              <button className="btn btn-primary" disabled={!known} onClick={() => decide(true)}>
+                Approve
+              </button>
+            </div>
           </>
         )}
       </div>
     </div>
   );
 }
+
+const timeAgoShort = (at: number) => {
+  const s = Math.round((Date.now() - at) / 1000);
+  return s < 60 ? "just now" : `${Math.round(s / 60)} min ago`;
+};

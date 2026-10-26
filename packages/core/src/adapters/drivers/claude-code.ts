@@ -28,10 +28,13 @@ function resultText(content: unknown): string {
   return "";
 }
 
-export function claudeArgs(input: TurnInput, opts: Pick<SessionOptions, "model">, resume: string | null): string[] {
+export function claudeArgs(input: TurnInput, opts: Pick<SessionOptions, "model" | "denyPaths">, resume: string | null): string[] {
   const args = ["-p", input.prompt, "--output-format", "stream-json", "--verbose"];
   if (input.mode === "plan") args.push("--permission-mode", "plan");
   else args.push("--permission-mode", "acceptEdits", "--allowedTools", BUILD_TOOLS.join(","));
+  // Claude's own file tools can't open these (the runner's credentials). Bash still runs as you:
+  // see "Runner security" in docs/coding-agents.md.
+  if (opts.denyPaths?.length) args.push("--disallowedTools", opts.denyPaths.flatMap((p) => [`Read(${p}/**)`, `Edit(${p}/**)`, `Write(${p}/**)`]).join(","));
   if (resume) args.push("--resume", resume);
   if (opts.model) args.push("--model", opts.model);
   return args;

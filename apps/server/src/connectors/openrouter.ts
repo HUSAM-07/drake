@@ -23,7 +23,7 @@ export const noKeyMessage = (env: Env) => `No OpenRouter key connected. Connect 
 
 /** Asks OpenRouter about a key. Returns null when OpenRouter rejects it. */
 export async function checkOpenRouterKey(env: Env, key: string): Promise<OpenRouterKeyInfo | null> {
-  const res = await fetch(`${base(env)}/key`, { headers: { authorization: `Bearer ${key}` } });
+  const res = await fetch(`${base(env)}/key`, { signal: AbortSignal.timeout(30_000), headers: { authorization: `Bearer ${key}` } });
   if (res.status === 401 || res.status === 403) return null;
   if (!res.ok) throw new Error(`OpenRouter key check failed (${res.status})`);
   const { data } = (await res.json()) as { data?: Partial<OpenRouterKeyInfo> };
@@ -33,6 +33,7 @@ export async function checkOpenRouterKey(env: Env, key: string): Promise<OpenRou
 /** Second half of OpenRouter's OAuth PKCE flow: trades the callback code for a user-owned key. */
 export async function exchangeOpenRouterCode(env: Env, code: string, verifier: string): Promise<string> {
   const res = await fetch(`${base(env)}/auth/keys`, {
+    signal: AbortSignal.timeout(30_000),
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ code, code_verifier: verifier, code_challenge_method: "S256" }),

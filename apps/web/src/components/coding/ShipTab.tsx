@@ -160,7 +160,7 @@ function RunnerHint() {
   return (
     <div className="w-full rounded-xl bg-muted px-4 py-3 text-[13px] text-foreground-2 inset-ring inset-ring-border">
       Start the runner on the machine where you're signed in to Claude Code or Codex. It uses your own plan; your credentials never leave that machine:
-      <pre className="mt-2 overflow-x-auto rounded-lg bg-card p-2 font-mono text-[12.5px]">{`npx shipwith login${location.origin === "https://app.shipwith.si" ? "" : ` --server ${location.origin}`}\nnpx shipwith runner`}</pre>
+      <pre className="mt-2 overflow-x-auto rounded-lg bg-card p-2 font-mono text-[12.5px]">{`npx shipwith@latest login${location.origin === "https://app.shipwith.si" ? "" : ` --server ${location.origin}`}\nnpx shipwith@latest runner`}</pre>
     </div>
   );
 }
@@ -229,7 +229,7 @@ function SetupDialog({ open, project, coding, setup, onClose, onSaved }: { open:
               ? "Codex runs on your machine: OpenAI doesn't allow its sign-in in hosted services yet."
               : host === "cloud"
                 ? "Your cloud Computer, always on. Sign Claude Code in once under Connect apps."
-                : "Your machine, through `npx shipwith runner`. Nothing runs while it's off."
+                : "Your machine, through `npx shipwith@latest runner`. Nothing runs while it's off."
           }
         >
           <Segmented value={driver === "codex" || host === "local" ? "Your machine" : "Cloud"} options={driver === "codex" ? (["Your machine"] as const) : (["Your machine", "Cloud"] as const)} onChange={(v) => setHost(v === "Cloud" ? "cloud" : "local")} />

@@ -196,7 +196,27 @@ describe("github source control", () => {
     expect(await gh.verifyWebhook(`sha256=${await hmacHex("s3cret", body)}`, body)).toBe(true);
     expect(await gh.verifyWebhook(`sha256=${"0".repeat(64)}`, body)).toBe(false);
     expect(gh.parseWebhook("pull_request", JSON.parse(body))).toEqual({ type: "pr.closed", repo: "o/r", number: 7, merged: true, mergeSha: "m1", headBranch: "shipwith/x" });
-    expect(gh.authedCloneUrl({ cloneUrl: "https://github.com/o/r.git" }, "ghs_x")).toBe("https://x-access-token:ghs_x@github.com/o/r.git");
+    // Least privilege: the PR call's token is scoped to that one repo, with contents + pull requests.
+    expect(calls[0].body).toEqual({ repositories: ["r"], permissions: { contents: "write", pull_requests: "write", metadata: "read" } });
+    const review = { action: "submitted", pull_request: { number: 7 }, repository: { full_name: "o/r" }, review: { state: "changes_requested", body: "Fix it", user: { login: "eve" }, author_association: "NONE" } };
+    expect(gh.parseWebhook("pull_request_review", review)).toEqual({ type: "pr.review", repo: "o/r", number: 7, state: "changes_requested", body: "Fix it", reviewer: "eve", association: "NONE" });
+  });
+
+  it("only accepts an installation the signed-in GitHub user can see", async () => {
+    const fake = (async (url: string, init: RequestInit) => {
+      if (url === "https://gh.web/login/oauth/access_token") {
+        const b = JSON.parse(String(init.body));
+        return Response.json(b.code === "good" && b.client_secret === "cs" ? { access_token: "ghu_1" } : { error: "bad_verification_code" });
+      }
+      if (url.startsWith("https://gh.test/user/installations")) return Response.json({ total_count: 1, installations: [{ id: 777 }] });
+      return Response.json({ message: "Not Found" }, { status: 404 });
+    }) as typeof fetch;
+    const gh = github({ appId: "1", slug: "shipwith", privateKey, webhookSecret: "s", apiBase: "https://gh.test", webBase: "https://gh.web", clientId: "Iv1", clientSecret: "cs", fetch: fake });
+    expect(await gh.verifyUserInstallation("good", "777")).toBe(true);
+    expect(await gh.verifyUserInstallation("good", "888")).toBe(false);
+    expect(await gh.verifyUserInstallation("bad", "777")).toBe(false);
+    const noOauth = github({ appId: "1", slug: "shipwith", privateKey, webhookSecret: "s", apiBase: "https://gh.test", fetch: fake });
+    expect(await noOauth.verifyUserInstallation("good", "777")).toBe(false);
   });
 });
 

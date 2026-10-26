@@ -48,6 +48,13 @@ export interface Env {
   GITHUB_APP_SLUG?: string;
   GITHUB_APP_PRIVATE_KEY?: string;
   GITHUB_WEBHOOK_SECRET?: string;
+  /** The app's OAuth client: proves an install belongs to the user finishing it (id is a var, secret a secret). */
+  GITHUB_APP_CLIENT_ID?: string;
+  GITHUB_APP_CLIENT_SECRET?: string;
+  /** Rate limits (Cloudflare rate-limit bindings; absent in tests that don't configure them). */
+  AUTH_LIMIT?: RateLimit;
+  API_LIMIT?: RateLimit;
+  HOOK_LIMIT?: RateLimit;
   /** Test only: GitHub API / web bases (scripts/fake-openrouter.mjs). */
   GITHUB_API_BASE?: string;
   GITHUB_WEB_BASE?: string;

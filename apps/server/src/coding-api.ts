@@ -3,10 +3,12 @@
 // Claude Code sign-in, and the public side (GitHub webhooks, the runner socket).
 import { appLabel, appSlug, scriptName, type AgentHost, type DeployKind, type DriverId, type ProjectCoding, type ProjectRepo } from "@shipwith/core";
 import { Hono, type Context } from "hono";
-import { accountForToken, type AppEnv } from "./auth";
+import type { AppEnv } from "./auth";
+import { issueSocketTicket, redeemSocketTicket, registerRunner, revokeRunner, runnerForSecret } from "./sockets";
 import { getProject } from "./board";
 import { cloudflareConnector, connectCloudflare, connectCloudflareLogin, connectVercel, managedDeploysAvailable, vercelConnector } from "./connectors/deploy";
-import { accountForInstallation, accountRepos, githubAvailable, installations, installState, readInstallState, removeInstallation, saveInstallation, scm } from "./connectors/github";
+import { accountForInstallation, accountRepos, githubAvailable, InstallationError, installations, installState, readInstallState, removeInstallation, saveInstallation, scm } from "./connectors/github";
+import { once } from "./connectors/store";
 import { parseCoding } from "./do/coding";
 import type { Env } from "./env";
 import { entitlements } from "./plans";
@@ -29,7 +31,12 @@ async function call(fn: () => Promise<unknown>): Promise<Response> {
     return send((await fn()) ?? { ok: true });
   } catch (err) {
     const m = /^\[(\w+)\] (.*)$/s.exec((err as Error).message);
-    if (!m) return send({ error: "failed", detail: (err as Error).message }, 400);
+    if (!m) {
+      // Not one of our "[code] message" errors: log it, and don't hand internals to the client.
+      const requestId = crypto.randomUUID();
+      console.error(`coding call ${requestId}`, err);
+      return send({ error: "failed", detail: `That didn't work (request ${requestId}). Try again.`, requestId }, 400);
+    }
     return send({ error: m[1], detail: m[2] }, m[1] === "not_found" ? 404 : 409);
   }
 }
@@ -122,7 +129,7 @@ codingApi.put("/projects/:id/coding", async (c) => {
     else {
       if (!DRIVERS.includes(b.agent.driver)) return send({ error: "unknown_driver" }, 400);
       if (b.agent.host !== "cloud" && b.agent.host !== "local") return send({ error: "unknown_host" }, 400);
-      if (b.agent.driver === "codex" && b.agent.host === "cloud") return send({ error: "codex_local_only", detail: "OpenAI doesn't allow Codex sign-in in hosted services yet, so Codex runs on your machine (npx shipwith runner)" }, 400);
+      if (b.agent.driver === "codex" && b.agent.host === "cloud") return send({ error: "codex_local_only", detail: "OpenAI doesn't allow Codex sign-in in hosted services yet, so Codex runs on your machine (npx shipwith@latest runner)" }, 400);
       agent = { driver: b.agent.driver, host: b.agent.host, runnerId: b.agent.runnerId ?? null, model: b.agent.model?.trim() || null };
     }
   }
@@ -181,19 +188,89 @@ codingApi.post("/coding/tasks/:id/retry", (c) => call(() => hubStub(c.env, c.get
 codingApi.post("/coding/tasks/:id/cancel", (c) => call(() => hubStub(c.env, c.get("account").id).codingCancel(c.get("account").id, c.req.param("id"))));
 
 codingApi.get("/runners", async (c) => send(await hubStub(c.env, c.get("account").id).runners(c.get("account").id)));
+
+/** `shipwith runner` registers this machine once (with your CLI sign-in) and gets its own credential. */
+codingApi.post("/runners", async (c) => {
+  const b = await body<{ name: string; platform: string }>(c);
+  const name = String(b.name ?? "").replace(/[^\w.\- ]/g, "").trim().slice(0, 80) || "runner";
+  return send(await registerRunner(c.env, c.get("account").id, name, String(b.platform ?? "").replace(/[^\w.\- ]/g, "").slice(0, 40)), 201);
+});
+
+/** Forget a runner: its credential is revoked and its live connection closed. */
 codingApi.delete("/runners/:id", async (c) => {
-  await hubStub(c.env, c.get("account").id).forgetRunner(c.get("account").id, c.req.param("id"));
+  const id = c.req.param("id");
+  await revokeRunner(c.env, c.get("account").id, id);
+  await hubStub(c.env, c.get("account").id).forgetRunner(c.get("account").id, id);
   return send({ ok: true });
 });
 
-/** A runner's build output for a managed deploy (too big for the socket). */
-codingApi.post("/runner/artifacts/:jobId", async (c) => {
-  const len = Number(c.req.header("content-length") ?? 0);
-  if (len > ARTIFACT_LIMIT) return send({ error: "too_large" }, 413);
+// =================================================================== public
+
+export const codingPublic = new Hono<AppEnv>();
+
+const runnerSecret = (c: Context) => {
+  const h = c.req.header("authorization");
+  return h?.startsWith("Bearer ") ? h.slice(7).trim() : null;
+};
+
+/** A runner trades its secret (in a header) for a 30-second, single-use socket ticket. */
+codingPublic.post("/api/runner/ticket", async (c) => {
+  const r = await runnerForSecret(c.env, runnerSecret(c));
+  if (!r) return c.json({ error: "unauthorized" }, 401);
+  return send(await issueSocketTicket(c.env, { accountId: r.accountId, client: "runner", runnerId: r.runnerId }));
+});
+
+/** The runner socket. Its runner id comes from the credential, never from the client. */
+codingPublic.get("/api/runner", async (c) => {
+  if (c.req.query("token")) return c.text("This version of the shipwith CLI is too old. Update it: npx shipwith@latest runner", 426);
+  const t = await redeemSocketTicket(c.env, c.req.query("ticket"), ["runner"]);
+  if (!t?.runnerId) return c.text("unauthorized", 401);
+  const req = new Request(c.req.raw);
+  req.headers.set("x-shipwith-account", t.accountId);
+  req.headers.set("x-shipwith-client", "runner");
+  req.headers.set("x-shipwith-runner", t.runnerId);
+  return hubStub(c.env, t.accountId).fetch(req);
+});
+
+/** Reads a request body, refusing more than `limit` bytes whatever Content-Length claims. */
+async function readCapped(req: Request, limit: number): Promise<Uint8Array | null> {
+  if (!req.body) return new Uint8Array();
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const ch of chunks) {
+    out.set(ch, at);
+    at += ch.byteLength;
+  }
+  return out;
+}
+
+/** A runner's build output for a managed deploy (too big for the socket): only for a job sent to it. */
+codingPublic.post("/api/runner/artifacts/:jobId", async (c) => {
+  const r = await runnerForSecret(c.env, runnerSecret(c));
+  if (!r) return c.json({ error: "unauthorized" }, 401);
   const jobId = c.req.param("jobId");
   if (!/^job_[a-z0-9]+$/i.test(jobId)) return send({ error: "bad_job" }, 400);
-  const key = `coding-artifacts/${c.get("account").id}/${jobId}.json`;
-  await c.env.FILES.put(key, await c.req.arrayBuffer(), { httpMetadata: { contentType: "application/json" } });
+  const len = Number(c.req.header("content-length") ?? NaN);
+  if (!Number.isFinite(len)) return send({ error: "length_required" }, 411);
+  if (len > ARTIFACT_LIMIT) return send({ error: "too_large" }, 413);
+  if (!(await hubStub(c.env, r.accountId).jobSentTo(jobId, r.runnerId))) return send({ error: "not_your_job" }, 403);
+  const bytes = await readCapped(c.req.raw, ARTIFACT_LIMIT);
+  if (!bytes) return send({ error: "too_large" }, 413);
+  const key = `coding-artifacts/${r.accountId}/${jobId}.json`;
+  await c.env.FILES.put(key, bytes, { httpMetadata: { contentType: "application/json" } });
   return send({ key });
 });
 
@@ -224,19 +301,6 @@ codingApi.post("/computer/claude/login/code", async (c) => {
 codingApi.delete("/computer/claude/login", (c) => call(() => computerStub(c.env, c.get("account").id).claudeLoginCancel()));
 codingApi.post("/computer/claude/logout", (c) => call(() => computerStub(c.env, c.get("account").id).claudeLogout()));
 
-// =================================================================== public
-
-export const codingPublic = new Hono<AppEnv>();
-
-/** `shipwith runner` connects here (the token rides the query string, like /api/realtime). */
-codingPublic.get("/api/runner", async (c) => {
-  const acct = await accountForToken(c.env, c.req.query("token") ?? null);
-  if (!acct) return c.text("unauthorized", 401);
-  const req = new Request(c.req.raw);
-  req.headers.set("x-shipwith-account", acct.id);
-  req.headers.set("x-shipwith-client", "runner");
-  return hubStub(c.env, acct.id).fetch(req);
-});
 
 /** GitHub sends the browser back here after the app is installed (or its repos changed). */
 codingPublic.get("/api/github/callback", async (c) => {
@@ -245,8 +309,12 @@ codingPublic.get("/api/github/callback", async (c) => {
   const installationId = c.req.query("installation_id");
   if (!accountId || !installationId || !/^\d+$/.test(installationId)) return c.redirect(`${base}/app/connect?github=error`);
   try {
-    await saveInstallation(c.env, accountId, installationId);
+    await saveInstallation(c.env, accountId, installationId, c.req.query("code") ?? "");
   } catch (err) {
+    if (err instanceof InstallationError) {
+      console.warn("github install refused", err.code, installationId);
+      return c.redirect(`${base}/app/connect?github=${err.code === "taken" ? "taken" : "unverified"}`);
+    }
     console.error("github install failed", err);
     return c.redirect(`${base}/app/connect?github=error`);
   }
@@ -268,11 +336,23 @@ codingPublic.post("/hooks/github", async (c) => {
   if (!ev) return c.json({ ok: true, ignored: true });
   const installationId = String(payload.installation?.id ?? "");
   if (ev.type === "installation") {
-    if (ev.action === "deleted") await removeInstallation(c.env, installationId);
+    // Uninstalled or suspended: stop acting on it (a re-install links it again, verified).
+    if (ev.action === "deleted" || ev.action === "suspend") await removeInstallation(c.env, installationId);
     return c.json({ ok: true });
   }
   const accountId = installationId ? await accountForInstallation(c.env, installationId) : null;
-  if (accountId) c.executionCtx.waitUntil(hubStub(c.env, accountId).scmEvent(accountId, ev));
+  if (!accountId) return c.json({ ok: true });
+  // Processed before replying, once per delivery: on failure GitHub redelivers and it's tried again.
+  const delivery = c.req.header("x-github-delivery");
+  try {
+    const work = () => hubStub(c.env, accountId).scmEvent(accountId, ev);
+    if (delivery && /^[\w-]{8,64}$/.test(delivery)) {
+      if ((await once(c.env, `gh:${delivery}`, work)) === "duplicate") return c.json({ ok: true, duplicate: true });
+    } else await work();
+  } catch (err) {
+    console.error("github webhook", err);
+    return c.json({ error: "retry" }, 500);
+  }
   return c.json({ ok: true });
 });
 

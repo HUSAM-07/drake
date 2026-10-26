@@ -80,7 +80,8 @@ Create it at github.com/settings/apps/new (or under the organisation):
 | Setting | Value |
 |---|---|
 | Name / homepage | shipwith / `https://app.shipwith.si` |
-| Setup URL (post installation) | `https://app.shipwith.si/api/github/callback`, with **Redirect on update** ticked |
+| Callback URL (Identifying and authorizing users) | `https://app.shipwith.si/api/github/callback` |
+| Request user authorization (OAuth) during installation | **On** (required: it proves the installation belongs to the person finishing it) |
 | Webhook URL | `https://app.shipwith.si/hooks/github`, with a random secret |
 | Repository permissions | Contents: read & write · Pull requests: read & write · Metadata: read · (Workflows: read & write, if agents may edit `.github/workflows`) |
 | Subscribe to events | Pull request · Pull request review |
@@ -88,7 +89,13 @@ Create it at github.com/settings/apps/new (or under the organisation):
 
 Then:
 - vars in `apps/server/wrangler.jsonc`: `GITHUB_APP_ID`, `GITHUB_APP_SLUG` (the app's URL name);
-- secrets (`npx wrangler secret put …` from `apps/server`): `GITHUB_APP_PRIVATE_KEY` (the downloaded `.pem`) and `GITHUB_WEBHOOK_SECRET`.
+- vars: `GITHUB_APP_CLIENT_ID` (the app's Client ID; not secret);
+- secrets (`npx wrangler secret put …` from `apps/server`): `GITHUB_APP_PRIVATE_KEY` (the downloaded `.pem`), `GITHUB_WEBHOOK_SECRET` and `GITHUB_APP_CLIENT_SECRET` (generate one under Client secrets).
+
+**Why OAuth during installation.** An installation id is a small, guessable number. The callback
+only links an installation to an account when GitHub's OAuth code for the person finishing the
+install shows they can see it (`GET /user/installations`), and an installation already linked to
+another account is never moved. Without the client secret configured, installs are refused.
 
 ### 2. Hosted deploys (Workers for Platforms): deferred
 
@@ -144,6 +151,33 @@ npx wrangler d1 migrations apply drake --remote
 ```
 
 The migration is `0004_coding.sql`; run it from `apps/server`.
+
+## Runner security
+
+`shipwith runner` runs agents on someone's own machine, so it gets the least it needs:
+
+- **Its own credential.** On first start it registers with the user's CLI sign-in (`POST /api/runners`) and stores a runner secret in `~/.config/shipwith/runner.json` (0600, folder 0700). The secret can only open that runner's socket (`/api/runner/ticket` → `/api/runner?ticket=`) and upload builds for jobs sent to it. The server stores its hash only. Removing the runner (Settings → Developer, or `DELETE /api/runners/:id`) revokes it and closes the socket.
+- **No tokens in URLs.** Sockets (web, CLI, runner) connect with a 30-second, single-use ticket obtained with the token in a header. The API reads tokens from the `Authorization` header only.
+- **Server-issued identity.** The hub binds a runner socket to the runner id from its credential; messages can't claim another id. Events and results are accepted only from the socket the job was sent to, and never for cloud jobs.
+- **Validated input.** Every runner message goes through `parseRunnerMessage` (`packages/core/src/runner-protocol.ts`): strict shapes, size caps (16 KB events, 2,000 per job, 200 KB results), 40-hex SHAs, safe session ids and branch names.
+- **Least-privilege GitHub tokens.** A job's token covers one repository (contents and pull requests write), lasts about an hour, and reaches git through a credential helper reading an environment variable, never a URL, the repo's config or the command line.
+- **Leases.** A sent job has a 90-second lease the runner renews with heartbeats (cloud jobs: 20 minutes, renewed by their events). An expired lease puts the job back in the queue; after three attempts or two hours the task fails with a notice. `hello` lists the jobs the runner still holds, so reconnecting never runs one twice, and a per-worktree lock file stops two jobs sharing a worktree.
+- **The agent's environment.** Built from an allowlist (system basics, the agents' own `ANTHROPIC_*`/`OPENAI_*` variables, common toolchains; `--pass-env` adds more), never `SHIPWITH_*`. Claude Code's file tools are denied `~/.config/shipwith`. **An agent with a shell still runs as the user**: for untrusted repositories, run the runner on a separate machine, in a container or as a separate user.
+- **Reviews.** Only reviews from the repository's owners, members and collaborators (`author_association`) can send the agent back to work; others are ignored and the PR says so.
+
+## Releasing the CLI
+
+The `shipwith` npm package is `apps/cli`, bundled by tsup with `@shipwith/core` inside (no runtime workspace dependencies). The version comes from `apps/cli/package.json`.
+
+1. **First release (by hand, once).** npm needs the package to exist before a trusted publisher can be attached:
+   ```bash
+   cd apps/cli && npx -y pnpm@10.28.0 pack && npm publish shipwith-0.3.0.tgz --access public
+   ```
+   npm asks you to approve with your passkey in the browser. Then `npm view shipwith dist-tags.latest` should show the version (right after publishing it can briefly show a placeholder).
+2. **Trusted publishing.** On npmjs.com → shipwith → Settings → Trusted publisher: GitHub Actions, repository `HUSAM-07/drake`, workflow `release-cli.yml`, environment `npm`. From then on no npm token exists anywhere.
+3. **Every release after that.** Bump `apps/cli/package.json`, merge, then push a tag: `git tag cli-v0.3.1 && git push origin cli-v0.3.1`. `.github/workflows/release-cli.yml` checks the tag matches the version, runs the tests, packs, installs the tarball in a clean folder and runs it, then publishes.
+4. **Protocol changes.** When the runner protocol changes, bump `RUNNER_PROTOCOL` in `packages/core/src/coding.ts`; the server tells older runners to update instead of misreading them.
+5. Deprecate the old name once: `npm deprecate drake-cli "Renamed to shipwith: npx shipwith@latest"`.
 
 ## Testing
 

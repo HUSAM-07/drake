@@ -42,6 +42,8 @@ export interface OpenRouterOptions {
   appName?: string;
   fetch?: typeof fetch;
   maxRetries?: number;
+  /** Per-request timeout (default 120s); a timed-out call is retried like a 5xx. */
+  timeoutMs?: number;
 }
 
 export class LLMError extends Error {
@@ -116,7 +118,21 @@ export class OpenRouter implements LLM {
   }
 
   private async once(body: Record<string, unknown>, model: string): Promise<ChatResult> {
-    const res = await this.f(`${this.baseUrl}/chat/completions`, {
+    let res: Response;
+    try {
+      res = await this.post(body);
+    } catch (err) {
+      // A hung or dropped connection: retry it rather than wait out the step's own timeout.
+      const name = (err as Error).name;
+      if (name === "TimeoutError" || name === "AbortError" || err instanceof TypeError) throw new LLMError(`OpenRouter request failed: ${(err as Error).message}`, 504, true);
+      throw err;
+    }
+    return this.parse(res, model);
+  }
+
+  private post(body: Record<string, unknown>): Promise<Response> {
+    return this.f(`${this.baseUrl}/chat/completions`, {
+      signal: AbortSignal.timeout(this.opts.timeoutMs ?? 120_000),
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -126,6 +142,9 @@ export class OpenRouter implements LLM {
       },
       body: JSON.stringify(body),
     });
+  }
+
+  private async parse(res: Response, model: string): Promise<ChatResult> {
     const text = await res.text();
     if (!res.ok) {
       const retryable = res.status === 429 || res.status >= 500;

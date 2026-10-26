@@ -43,10 +43,10 @@ export type AgentHost = "cloud" | "local";
 
 export interface JobRepo {
   fullName: string;
-  /** Plain clone URL (kept in the checkout's config). */
+  /** Plain clone URL: the token never goes in a URL or on a command line. */
   cloneUrl: string;
-  /** Clone URL with a short-lived token, used for fetch/push only. */
-  authUrl: string;
+  /** A token for this repository only (about an hour), handed to git through a credential helper. */
+  token: string;
   defaultBranch: string;
 }
 
@@ -178,14 +178,28 @@ export interface RunnerDriver {
   status: DriverStatus;
 }
 
-/** Runner → server. */
+/** Bumped when the runner protocol changes; the server turns older runners away with "update". */
+export const RUNNER_PROTOCOL = 2;
+
+/**
+ * Runner → server. The runner's id comes from its credential, never from a message. `hello` and
+ * `heartbeat` list the jobs the runner holds (running or queued on the machine), which keeps their
+ * leases alive and stops the server sending them twice.
+ */
 export type RunnerMessage =
-  | { type: "hello"; runnerId: string; name: string; platform: string; version: string; drivers: RunnerDriver[] }
+  | { type: "hello"; protocol: number; name: string; platform: string; version: string; drivers: RunnerDriver[]; active: string[] }
+  | { type: "heartbeat"; active: string[] }
   | { type: "event"; jobId: string; event: AgentEvent }
   | { type: "result"; jobId: string; result: JobResult };
 
 /** Server → runner. */
-export type ServerToRunner = { type: "job"; job: CodingJob } | { type: "cancel"; jobId: string } | { type: "probe" };
+export type ServerToRunner =
+  | { type: "job"; job: CodingJob }
+  | { type: "cancel"; jobId: string }
+  | { type: "probe" }
+  /** Sent before the server closes the socket for good: the credential was revoked, or the CLI is too old. */
+  | { type: "revoked"; message: string }
+  | { type: "update"; message: string };
 
 export const branchFor = (taskId: string, title: string) =>
   `shipwith/${
@@ -223,26 +237,37 @@ export const workPaths = (root: string, repo: string, taskId: string) => ({
   worktree: `${root}/worktrees/${taskId}`,
 });
 
-async function sh(host: ProcessHost, command: string, cwd?: string, timeoutMs = 5 * 60_000) {
-  const r = await host.exec(command, { cwd, timeoutMs });
+async function sh(host: ProcessHost, command: string, cwd?: string, timeoutMs = 5 * 60_000, env?: Record<string, string>) {
+  const r = await host.exec(command, { cwd, timeoutMs, env });
   if (r.exitCode !== 0) throw new Error(`${command.replace(/https:\/\/[^@\s]+@/g, "https://***@")}\n${(r.stderr || r.stdout).replace(/https:\/\/[^@\s]+@/g, "https://***@").slice(-1500)}`);
   return r.stdout.trim();
 }
 
+/**
+ * git reads the job's token from an environment variable through a one-off credential helper, so
+ * it never appears in a URL, the repo's config or a command line (`ps`).
+ */
+const GIT_AUTH = `-c credential.helper= -c ${shq('credential.helper=!f() { echo username=x-access-token; echo "password=$SHIPWITH_GIT_TOKEN"; }; f')}`;
+const gitEnv = (job: JobBase) => ({ SHIPWITH_GIT_TOKEN: job.repo.token, GIT_TERMINAL_PROMPT: "0" });
+
+/** Branch and ref names from the server, checked before they reach git's command line. */
+export const SAFE_BRANCH = /^(?!-)[A-Za-z0-9._/-]{1,200}$/;
+export const SAFE_SHA = /^[0-9a-f]{40}$/;
+
 /** Clones or updates the repo and makes sure the task's worktree is on its branch. */
 export async function prepareWorktree(host: ProcessHost, root: string, job: JobBase): Promise<string> {
   const { repoDir, worktree } = workPaths(root, job.repo.fullName, job.taskId);
-  const { authUrl, cloneUrl, defaultBranch } = job.repo;
+  const { cloneUrl, defaultBranch } = job.repo;
+  if (!SAFE_BRANCH.test(job.branch) || !SAFE_BRANCH.test(defaultBranch)) throw new Error("Refusing an unexpected branch name");
   if ((await host.exec(`test -d ${shq(`${repoDir}/.git`)}`)).exitCode !== 0) {
-    await sh(host, `mkdir -p ${shq(`${root}/repos`)} ${shq(`${root}/worktrees`)} && git clone --quiet ${shq(authUrl)} ${shq(repoDir)}`, undefined, 10 * 60_000);
+    await sh(host, `mkdir -p ${shq(`${root}/repos`)} ${shq(`${root}/worktrees`)} && git ${GIT_AUTH} clone --quiet -- ${shq(cloneUrl)} ${shq(repoDir)}`, undefined, 10 * 60_000, gitEnv(job));
   } else {
-    await sh(host, `git remote set-url origin ${shq(authUrl)} && git fetch --quiet --prune origin`, repoDir);
+    await sh(host, `git remote set-url origin ${shq(cloneUrl)} && git ${GIT_AUTH} fetch --quiet --prune origin`, repoDir, undefined, gitEnv(job));
   }
   if ((await host.exec(`test -d ${shq(worktree)}`)).exitCode !== 0) {
     const remoteBranch = (await host.exec(`git rev-parse --verify --quiet ${shq(`refs/remotes/origin/${job.branch}`)}`, { cwd: repoDir })).exitCode === 0;
     await sh(host, `git worktree add --quiet -B ${shq(job.branch)} ${shq(worktree)} ${shq(`origin/${remoteBranch ? job.branch : defaultBranch}`)}`, repoDir);
   }
-  await sh(host, `git remote set-url origin ${shq(cloneUrl)}`, repoDir);
   // Our build and deploy scratch files (.shipwith-build/, generated configs) never get committed.
   await sh(host, `f="$(git rev-parse --git-common-dir)/info/exclude"; mkdir -p "$(dirname "$f")"; grep -qx '.shipwith-\\*' "$f" 2>/dev/null || echo '.shipwith-*' >> "$f"`, repoDir);
   return worktree;
@@ -255,16 +280,17 @@ async function commitAndPush(host: ProcessHost, worktree: string, job: JobBase, 
   const base = `origin/${job.repo.defaultBranch}`;
   const changed = Number((await host.exec(`git diff --name-only ${shq(base)}...HEAD | wc -l`, { cwd: worktree })).stdout.trim()) || 0;
   if (!changed) throw new Error("The agent finished without changing any files");
-  await sh(host, `git push --quiet ${shq(job.repo.authUrl)} ${shq(`HEAD:refs/heads/${job.branch}`)}`, worktree, 5 * 60_000);
+  await sh(host, `git ${GIT_AUTH} push --quiet origin ${shq(`HEAD:refs/heads/${job.branch}`)}`, worktree, 5 * 60_000, gitEnv(job));
   return { sha: await sh(host, "git rev-parse HEAD", worktree), changedFiles: changed };
 }
 
-type HostCtx = { host: ProcessHost; root: string; drivers: DriverRegistry; emit: (e: AgentEvent) => void | Promise<void>; signal?: AbortSignal };
+type HostCtx = { host: ProcessHost; root: string; drivers: DriverRegistry; emit: (e: AgentEvent) => void | Promise<void>; signal?: AbortSignal; denyPaths?: string[] };
 
 async function agentTurn(job: AgentJob, worktree: string, ctx: HostCtx): Promise<JobResult> {
   const driver = ctx.drivers.get(job.driver);
   if (!driver.capabilities.hosts.includes(ctx.host.kind) && ctx.host.kind !== "fake") throw new Error(`${driver.label} can't run on this host`);
-  const session = driver.openSession({ host: ctx.host, cwd: worktree, resume: job.resume, model: job.model, approvals: "auto", llm: job.llm });
+  if (job.resume && !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(job.resume)) throw new Error("Refusing an unexpected session id");
+  const session = driver.openSession({ host: ctx.host, cwd: worktree, resume: job.resume, model: job.model, approvals: "auto", llm: job.llm, denyPaths: ctx.denyPaths });
   ctx.signal?.addEventListener("abort", () => void session.interrupt());
   const turn = await collectTurn(session.runTurn({ prompt: job.prompt, mode: job.op === "spec" ? "plan" : "build" }), ctx.emit);
   await session.close();
@@ -275,7 +301,8 @@ async function agentTurn(job: AgentJob, worktree: string, ctx: HostCtx): Promise
 }
 
 async function hostStep(job: ArtifactJob | DeployJob, worktree: string, ctx: HostCtx): Promise<JobResult> {
-  await sh(ctx.host, `git fetch --quiet ${shq(job.repo.authUrl)} ${shq(job.ref)} && git checkout --quiet --detach FETCH_HEAD`, worktree);
+  if (!SAFE_SHA.test(job.ref)) throw new Error("Refusing an unexpected commit reference");
+  await sh(ctx.host, `git ${GIT_AUTH} fetch --quiet origin ${shq(job.ref)} && git checkout --quiet --detach FETCH_HEAD`, worktree, undefined, gitEnv(job));
   if (job.op === "artifact") {
     const artifact = await buildArtifact(ctx.host, worktree, (line) => ctx.emit({ type: "output.delta", itemId: "build", delta: `${line}\n` }));
     return { ok: true, artifact };

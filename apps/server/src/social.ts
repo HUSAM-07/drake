@@ -7,7 +7,7 @@
 //
 // Login asks for `openid email profile` (Google) / `name email` (Apple) only. The Gmail / Drive
 // scopes stay with the connector (connectors/google.ts), which the user grants separately.
-import { b64url, fromB64url, hmacSha256Hex, randomToken, sha256, timingSafeEqual } from "./crypto";
+import { b64url, fromB64url, hmacSha256Hex, randomToken, sha256, timingSafeEqual, requireSecret } from "./crypto";
 import type { Env } from "./env";
 import type { ProviderProfile } from "./auth";
 
@@ -42,7 +42,7 @@ function endpoints(env: Env) {
 }
 
 const redirectUri = (env: Env, p: Provider) => `${env.PUBLIC_URL.replace(/\/$/, "")}/api/auth/${p}/callback`;
-const stateKey = (env: Env) => `login-state:${env.ENCRYPTION_KEY ?? "drake-dev-insecure-key"}`;
+const stateKey = (env: Env) => `login-state:${requireSecret(env)}`;
 
 /** Only same-origin paths ("/app/x"), never "//evil.com", "/\evil.com" or absolute URLs. */
 export function safeNext(next: unknown): string | null {

@@ -3,13 +3,13 @@
 // computer can download it to process it, and <img> tags can show it without auth headers.
 // The signature never expires, so the URL is stable and prompt caching keeps working.
 import { id as newId, type Attachment } from "@shipwith/core";
-import { hmacSha256Hex, timingSafeEqual } from "./crypto";
+import { hmacSha256Hex, requireSecret, timingSafeEqual } from "./crypto";
 import type { Env } from "./env";
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 
-const signingKey = (env: Env) => `files:${env.ENCRYPTION_KEY ?? "drake-dev-insecure-key"}`;
+const signingKey = (env: Env) => `files:${requireSecret(env)}`;
 const sign = async (env: Env, id: string) => (await hmacSha256Hex(signingKey(env), id)).slice(0, 32);
 
 export async function fileUrl(env: Env, id: string): Promise<string> {

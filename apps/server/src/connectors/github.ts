@@ -1,7 +1,7 @@
 // GitHub, as the shipwith GitHub App. Users install it on the repositories they pick; the app's
 // private key (a Worker secret) mints short-lived installation tokens, so no user token is kept.
 import { github, type Repo, type SourceControl } from "@shipwith/core";
-import { b64url, fromB64url, hmacSha256Hex, timingSafeEqual } from "../crypto";
+import { b64url, fromB64url, hmacSha256Hex, requireSecret, timingSafeEqual } from "../crypto";
 import type { Env } from "../env";
 
 const enc = new TextEncoder();
@@ -14,17 +14,17 @@ let cached: { key: string; scm: SourceControl } | null = null;
 /** The GitHub source-control adapter for this deployment (tokens are cached per isolate). */
 export function scm(env: Env): SourceControl {
   if (!githubAvailable(env)) throw new Error("GitHub isn't set up on this server");
-  const key = `${env.GITHUB_APP_ID}|${env.GITHUB_API_BASE ?? ""}`;
+  const key = `${env.GITHUB_APP_ID}|${env.GITHUB_API_BASE ?? ""}|${env.GITHUB_APP_CLIENT_ID ?? ""}`;
   if (cached?.key !== key) {
     cached = {
       key,
-      scm: github({ appId: env.GITHUB_APP_ID!, slug: env.GITHUB_APP_SLUG!, privateKey: env.GITHUB_APP_PRIVATE_KEY!, webhookSecret: env.GITHUB_WEBHOOK_SECRET ?? "", apiBase: env.GITHUB_API_BASE, webBase: env.GITHUB_WEB_BASE }),
+      scm: github({ appId: env.GITHUB_APP_ID!, slug: env.GITHUB_APP_SLUG!, privateKey: env.GITHUB_APP_PRIVATE_KEY!, webhookSecret: env.GITHUB_WEBHOOK_SECRET ?? "", apiBase: env.GITHUB_API_BASE, webBase: env.GITHUB_WEB_BASE, clientId: env.GITHUB_APP_CLIENT_ID, clientSecret: env.GITHUB_APP_CLIENT_SECRET }),
     };
   }
   return cached.scm;
 }
 
-const stateKey = (env: Env) => `github-install:${env.ENCRYPTION_KEY ?? env.INTERNAL_SECRET ?? "dev"}`;
+const stateKey = (env: Env) => `github-install:${requireSecret(env)}`;
 
 /** Signed state for the install redirect: which account started it, for 30 minutes. */
 export async function installState(env: Env, accountId: string): Promise<string> {
@@ -43,11 +43,25 @@ export async function readInstallState(env: Env, state: string | undefined): Pro
   }
 }
 
-export async function saveInstallation(env: Env, accountId: string, installationId: string): Promise<{ login: string }> {
+export class InstallationError extends Error {
+  constructor(readonly code: "unverified" | "taken") {
+    super(code);
+  }
+}
+
+/**
+ * Links an installation to the account that finished installing it. The OAuth `code` GitHub sends
+ * with the callback must show the person can see that installation (an installation id alone is
+ * guessable), and an installation linked to another account is never moved.
+ */
+export async function saveInstallation(env: Env, accountId: string, installationId: string, code: string): Promise<{ login: string }> {
+  if (!(await scm(env).verifyUserInstallation(code, installationId))) throw new InstallationError("unverified");
+  const owner = await accountForInstallation(env, installationId);
+  if (owner && owner !== accountId) throw new InstallationError("taken");
   const acct = await scm(env).installationAccount(installationId);
   await env.DB.prepare(
     `INSERT INTO scm_installations (installation_id, provider, account_id, account_login, created_at) VALUES (?, 'github', ?, ?, ?)
-     ON CONFLICT(provider, installation_id) DO UPDATE SET account_id = excluded.account_id, account_login = excluded.account_login`,
+     ON CONFLICT(provider, installation_id) DO UPDATE SET account_login = excluded.account_login WHERE scm_installations.account_id = excluded.account_id`,
   )
     .bind(installationId, accountId, acct.login, Date.now())
     .run();

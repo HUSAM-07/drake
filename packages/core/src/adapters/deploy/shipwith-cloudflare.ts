@@ -50,7 +50,7 @@ export function shipwithCloudflare(cfg: ShipwithCloudflareConfig): DeployTarget 
   const ns = `${api}/accounts/${cfg.accountId}/workers/dispatch/namespaces/${cfg.namespace}/scripts`;
 
   async function call<T>(url: string, init: RequestInit, token = cfg.apiToken): Promise<T> {
-    const res = await f(url, { ...init, headers: { authorization: `Bearer ${token}`, ...(init.headers ?? {}) } });
+    const res = await f(url, { signal: AbortSignal.timeout(30_000), ...init, headers: { authorization: `Bearer ${token}`, ...(init.headers ?? {}) } });
     const body = (await res.json().catch(() => ({}))) as { success?: boolean; result?: T; errors?: { message: string }[] };
     if (!res.ok || body.success === false) throw new Error(`Cloudflare: ${body.errors?.map((e) => e.message).join("; ") || `${res.status} ${url.replace(api, "")}`}`);
     return body.result as T;

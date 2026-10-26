@@ -19,7 +19,7 @@ export function vercel(cfg: VercelConfig): DeployTarget & { ensureProject(ctx: D
   const team = (path: string) => (cfg.teamId ? `${path}${path.includes("?") ? "&" : "?"}teamId=${encodeURIComponent(cfg.teamId)}` : path);
 
   async function call<T>(path: string, init: RequestInit = {}): Promise<{ status: number; body: T }> {
-    const res = await f(`${api}${team(path)}`, { ...init, headers: { authorization: `Bearer ${cfg.token}`, "content-type": "application/json", ...(init.headers ?? {}) } });
+    const res = await f(`${api}${team(path)}`, { signal: AbortSignal.timeout(30_000), ...init, headers: { authorization: `Bearer ${cfg.token}`, "content-type": "application/json", ...(init.headers ?? {}) } });
     const body = (await res.json().catch(() => ({}))) as T & { error?: { message?: string } };
     if (!res.ok && res.status !== 404) throw new Error(`Vercel: ${body?.error?.message ?? `${res.status} ${path}`}`);
     return { status: res.status, body };
