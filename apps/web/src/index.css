@@ -185,6 +185,20 @@
   --shadow-card: 0 0 0 1px var(--border);
   --shadow-flyout: 0 0 0 1px var(--border), 0 8px 24px -8px color-mix(in oklab, var(--ink) 18%, transparent);
 
+  /* Dithers (lib/dither, the dithercn engine; .agents/skills/dithercn): dots in ink on paper, its named
+     colours mapped onto ours so they follow the theme. One cell is 3 CSS px. */
+  --dither-ink: var(--ink);
+  --dither-paper: var(--paper);
+  --dither-cell: 3px;
+  --dither-bloom: 0.6;
+  --dither-color-blue: var(--chart-3);
+  --dither-color-purple: var(--chart-4);
+  --dither-color-green: var(--green);
+  --dither-color-pink: var(--chart-7);
+  --dither-color-orange: var(--orange);
+  --dither-color-red: var(--red);
+  --dither-color-grey: color-mix(in oklab, var(--ink) 50%, var(--paper));
+
   --radius: 0.5rem;
   color-scheme: light;
 }
@@ -213,6 +227,7 @@
   --device: #3a3830;
   --device-bezel: var(--tone-2);
   --shadow-flyout: 0 0 0 1px var(--border), 0 12px 32px -8px rgb(0 0 0 / 0.6);
+  --dither-bloom: 1;
   color-scheme: dark;
 }
 
@@ -311,6 +326,15 @@
   --color-destructive-subtle: var(--destructive-subtle);
   --color-info: var(--info);
   --color-info-subtle: var(--info-subtle);
+  --color-dither-ink: var(--dither-ink);
+  --color-dither-paper: var(--dither-paper);
+  --color-dither-blue: var(--dither-color-blue);
+  --color-dither-purple: var(--dither-color-purple);
+  --color-dither-green: var(--dither-color-green);
+  --color-dither-pink: var(--dither-color-pink);
+  --color-dither-orange: var(--dither-color-orange);
+  --color-dither-red: var(--dither-color-red);
+  --color-dither-grey: var(--dither-color-grey);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
