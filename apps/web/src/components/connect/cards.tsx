@@ -1,9 +1,8 @@
 // Connect apps: the cards behind each Marketplace tile (model access, Google, Supabase, chat
 // surfaces, the CLI). Code and deploy cards live in coding/ConnectCards.tsx.
-import { Check, Copy, Mail, RefreshCw, Send, Sparkles, Terminal, Trash2 } from "@/components/icons";
+import { Check, Copy, RefreshCw, Terminal, Trash2 } from "@/components/icons";
 import { useEffect, useState } from "react";
-import { SlackIcon } from "@/components/Brand";
-import { SupabaseMark } from "../MigrationCard";
+import { IntegrationTile } from "../IntegrationLogo";
 import { Field } from "../ui";
 import { api, type ConnectorInfo, type GoogleStatus, type OpenRouterStatus } from "../../lib/api";
 import { startOpenRouterConnect } from "../../lib/openrouter";
@@ -78,7 +77,7 @@ export function OpenRouterCard() {
   return (
     <section className="rounded-xl bg-card shadow-card space-y-4 p-5">
       <div className="flex items-center gap-3">
-        <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.45)]"><Sparkles size={20} strokeWidth={2.3} /></span>
+        <IntegrationTile name="openrouter" size={44} />
         <div className="flex-1">
           <h2 className="text-[17px] font-semibold tracking-[-0.02em]">OpenRouter</h2>
           <p className="text-[12.5px] text-muted-foreground">{s ? sub : "Model access for your bots."}</p>
@@ -133,7 +132,7 @@ export function GoogleCard() {
   return (
     <section className="rounded-xl bg-card shadow-card space-y-4 p-5">
       <div className="flex items-center gap-3">
-        <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.45)]"><Mail size={20} strokeWidth={2.3} /></span>
+        <IntegrationTile name="google" size={44} />
         <div className="flex-1">
           <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Google</h2>
           <p className="text-[12.5px] text-muted-foreground">{s.configured ? `${s.email}${services ? ` · ${services}` : ""}` : "Let your bots send email for you, and read and write Docs."}</p>
@@ -174,9 +173,7 @@ export function SupabaseCard() {
   return (
     <section className="rounded-xl bg-card shadow-card space-y-4 p-5">
       <div className="flex items-center gap-3">
-        <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-elevated inset-ring inset-ring-border">
-          <SupabaseMark size={22} />
-        </span>
+        <IntegrationTile name="supabase" size={44} />
         <div className="flex-1">
           <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Supabase</h2>
           <p className="text-[12.5px] text-muted-foreground">
@@ -262,7 +259,7 @@ export function TelegramCard() {
   return (
           <section className="rounded-xl bg-card shadow-card space-y-4 p-5">
             <div className="flex items-center gap-3">
-              <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.45)]"><Send size={20} strokeWidth={2.3} /></span>
+              <IntegrationTile name="telegram" size={44} />
               <div className="flex-1">
                 <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Telegram</h2>
                 <p className="text-[12.5px] text-muted-foreground">{info?.telegram.configured ? `Connected as @${info.telegram.username}` : "Chat with any bot from Telegram. Approvals arrive as buttons."}</p>
@@ -303,7 +300,7 @@ export function SlackCard() {
   return (
           <section className="rounded-xl bg-card shadow-card space-y-4 p-5">
             <div className="flex items-center gap-3">
-              <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.35)]"><SlackIcon size={20} /></span>
+              <IntegrationTile name="slack" size={44} />
               <div className="flex-1">
                 <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Slack</h2>
                 <p className="text-[12.5px] text-muted-foreground">{info?.slack.configured ? `Connected to ${info.slack.team}` : "Team bots in your workspace. Mention them in a channel or DM them."}</p>
@@ -342,7 +339,7 @@ export function TerminalCard() {
   return (
           <section className="rounded-xl bg-card shadow-card space-y-3 p-5">
             <div className="flex items-center gap-3">
-              <span className="avatar-shape flex h-11 w-11 items-center justify-center bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.3)]"><Terminal size={20} strokeWidth={2.3} /></span>
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground"><Terminal size={20} /></span>
               <div>
                 <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Terminal</h2>
                 <p className="text-[12.5px] text-muted-foreground">The shipwith CLI: an interactive TUI plus scriptable commands.</p>

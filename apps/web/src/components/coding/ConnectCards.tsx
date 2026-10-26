@@ -1,19 +1,20 @@
 // Connect apps → code and deploys: GitHub (the shipwith GitHub App), coding agents (your own Claude
 // Code / Codex on a runner, or Claude Code in your cloud Computer), your Cloudflare and Vercel.
 import { DRIVER_LABELS, type RunnerInfo } from "@shipwith/core";
-import { Check, Cloud, ExternalLink, Laptop, Loader2, LogOut, Trash2, Triangle } from "@/components/icons";
+import { Check, Cloud, ExternalLink, Loader2, LogOut, Trash2 } from "@/components/icons";
+import { GithubIcon } from "@/components/Brand";
 import { useEffect, useState } from "react";
 import { api, type CodingSetup } from "../../lib/api";
 import { onCodingEvent, toast } from "../../lib/store";
 import { timeAgo } from "../ui";
-import { GithubIcon } from "@/components/Brand";
+import { IntegrationTile, type Integration } from "../IntegrationLogo";
 
 const CARD = "rounded-xl bg-card shadow-card space-y-4 p-5";
 
-function Head({ icon, title, sub, connected }: { icon: React.ReactNode; title: string; sub: string; connected?: boolean }) {
+function Head({ logo, title, sub, connected }: { logo: Integration; title: string; sub: string; connected?: boolean }) {
   return (
     <div className="flex items-center gap-3">
-      <span className="avatar-shape flex h-11 w-11 shrink-0 items-center justify-center bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.35)]">{icon}</span>
+      <IntegrationTile name={logo} size={44} />
       <div className="min-w-0 flex-1">
         <h2 className="text-[17px] font-semibold tracking-[-0.02em]">{title}</h2>
         <p className="text-[12.5px] text-muted-foreground">{sub}</p>
@@ -66,7 +67,7 @@ function GitHubCard({ setup, busy, run }: CardProps) {
   const insts = setup.github.installations;
   return (
     <section className={CARD}>
-      <Head icon={<GithubIcon size={20} />} title="GitHub" sub={insts.length ? `Installed on ${insts.map((i) => i.login).join(", ")}` : "Pick the repositories your coding agents work on. They open PRs; you merge."} connected={insts.length > 0} />
+      <Head logo="github" title="GitHub" sub={insts.length ? `Installed on ${insts.map((i) => i.login).join(", ")}` : "Pick the repositories your coding agents work on. They open PRs; you merge."} connected={insts.length > 0} />
       {!setup.github.available ? (
         <p className="text-[12.5px] text-muted-foreground">GitHub isn't set up on this server yet.</p>
       ) : (
@@ -104,7 +105,7 @@ function AgentsCard({ setup, busy, run }: CardProps) {
   const server = location.origin === "https://app.shipwith.si" ? "" : ` --server ${location.origin}`;
   return (
     <section className={CARD}>
-      <Head icon={<Laptop size={20} strokeWidth={2.3} />} title="Coding agents" sub="Claude Code and Codex with your own plan (Claude Max, ChatGPT Plus or Pro) or their API keys. shipwith never sees your agent's credentials." />
+      <Head logo="claude" title="Coding agents" sub="Claude Code and Codex with your own plan (Claude Max, ChatGPT Plus or Pro) or their API keys. shipwith never sees your agent's credentials." />
 
       <div className="space-y-2">
         <h3 className="text-[13px] font-semibold text-foreground-2">On your machine</h3>
@@ -189,7 +190,7 @@ function CloudflareCard({ setup, busy, run }: CardProps) {
   const [account, setAccount] = useState("");
   return (
     <section className={CARD}>
-      <Head icon={<Cloud size={20} strokeWidth={2.3} />} title="Your Cloudflare" sub={
+      <Head logo="cloudflare" title="Your Cloudflare" sub={
           setup.cloudflare.connected
             ? setup.cloudflare.mode === "wrangler"
               ? `Deploys with your runner's own wrangler login${setup.cloudflare.accountId ? ` (account ${setup.cloudflare.accountId})` : ""}`
@@ -235,7 +236,7 @@ function VercelCard({ setup, busy, run }: CardProps) {
   const [team, setTeam] = useState("");
   return (
     <section className={CARD}>
-      <Head icon={<Triangle size={18} strokeWidth={2.6} />} title="Vercel" sub={setup.vercel.connected ? "Vercel builds each PR and the merge; the links appear on your tasks." : "Link projects to Vercel: its Git integration builds a preview for every PR."} connected={setup.vercel.connected} />
+      <Head logo="vercel" title="Vercel" sub={setup.vercel.connected ? "Vercel builds each PR and the merge; the links appear on your tasks." : "Link projects to Vercel: its Git integration builds a preview for every PR."} connected={setup.vercel.connected} />
       {setup.vercel.connected ? (
         <button className="btn btn-ghost h-8 text-[12.5px] text-destructive" disabled={!!busy} onClick={() => run("v-rm", () => api.removeConnector("vercel"))}>
           Disconnect Vercel

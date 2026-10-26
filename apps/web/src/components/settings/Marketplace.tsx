@@ -3,8 +3,8 @@
 import { motion } from "motion/react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { Check, ChevronRight, Cloud, Laptop, Search, Send, Sparkles, Terminal, Triangle, X } from "@/components/icons";
-import { GithubIcon, GoogleLogo, ServiceIcon, SlackIcon } from "@/components/Brand";
+import { Check, ChevronRight, Search, Terminal, X } from "@/components/icons";
+import { IntegrationTile } from "../IntegrationLogo";
 import { cn } from "@/lib/utils";
 import { CharacterAvatar } from "../avatar/CharacterAvatar";
 import { CodeAndDeployCards, type CodeCard } from "../coding/ConnectCards";
@@ -39,15 +39,15 @@ const tile = (children: ReactNode, ink = false) => (
 const code = (only: CodeCard) => <CodeAndDeployCards only={only} />;
 
 export const APPS: AppDef[] = [
-  { id: "openrouter", name: "OpenRouter", category: "Models", blurb: "Model access for every agent, on your own key and credits.", mark: tile(<Sparkles size={19} />, true), card: <OpenRouterCard /> },
-  { id: "google", name: "Google", category: "Email and docs", blurb: "Send Gmail with your approval, and read and write Drive and Docs.", mark: tile(<GoogleLogo size={18} />), card: <GoogleCard /> },
-  { id: "supabase", name: "Supabase", category: "Database", blurb: "Query your databases and run migrations you can watch live.", mark: tile(<ServiceIcon name="supabase" size={19} />), card: <SupabaseCard /> },
-  { id: "github", name: "GitHub", category: "Code", blurb: "Pick the repositories coding agents work on. They open PRs; you merge.", mark: tile(<GithubIcon size={19} />), card: code("github") },
-  { id: "agents", name: "Coding agents", category: "Code", blurb: "Claude Code or Codex on your machine, or in your cloud computer.", mark: tile(<Laptop size={19} />, true), card: code("agents") },
-  { id: "cloudflare", name: "Cloudflare", category: "Deploys", blurb: "Deploy merged work to your own Cloudflare account.", mark: tile(<Cloud size={19} />, true), card: code("cloudflare") },
-  { id: "vercel", name: "Vercel", category: "Deploys", blurb: "Preview every PR and deploy the merge with Vercel's Git integration.", mark: tile(<Triangle size={16} weight="fill" />, true), card: code("vercel") },
-  { id: "telegram", name: "Telegram", category: "Chat", blurb: "Talk to any agent from Telegram. Approvals arrive as buttons.", mark: tile(<Send size={18} />, true), card: <TelegramCard /> },
-  { id: "slack", name: "Slack", category: "Chat", blurb: "Team agents in your workspace: mention them or DM them.", mark: tile(<SlackIcon size={18} />), card: <SlackCard /> },
+  { id: "openrouter", name: "OpenRouter", category: "Models", blurb: "Model access for every agent, on your own key and credits.", mark: <IntegrationTile name="openrouter" />, card: <OpenRouterCard /> },
+  { id: "google", name: "Google", category: "Email and docs", blurb: "Send Gmail with your approval, and read and write Drive and Docs.", mark: <IntegrationTile name="google" />, card: <GoogleCard /> },
+  { id: "supabase", name: "Supabase", category: "Database", blurb: "Query your databases and run migrations you can watch live.", mark: <IntegrationTile name="supabase" />, card: <SupabaseCard /> },
+  { id: "github", name: "GitHub", category: "Code", blurb: "Pick the repositories coding agents work on. They open PRs; you merge.", mark: <IntegrationTile name="github" />, card: code("github") },
+  { id: "agents", name: "Coding agents", category: "Code", blurb: "Claude Code or Codex on your machine, or in your cloud computer.", mark: <IntegrationTile name="claude" />, card: code("agents") },
+  { id: "cloudflare", name: "Cloudflare", category: "Deploys", blurb: "Deploy merged work to your own Cloudflare account.", mark: <IntegrationTile name="cloudflare" />, card: code("cloudflare") },
+  { id: "vercel", name: "Vercel", category: "Deploys", blurb: "Preview every PR and deploy the merge with Vercel's Git integration.", mark: <IntegrationTile name="vercel" />, card: code("vercel") },
+  { id: "telegram", name: "Telegram", category: "Chat", blurb: "Talk to any agent from Telegram. Approvals arrive as buttons.", mark: <IntegrationTile name="telegram" />, card: <TelegramCard /> },
+  { id: "slack", name: "Slack", category: "Chat", blurb: "Team agents in your workspace: mention them or DM them.", mark: <IntegrationTile name="slack" />, card: <SlackCard /> },
   { id: "terminal", name: "Terminal", category: "Developer", blurb: "The shipwith CLI: an interactive TUI plus scriptable commands.", mark: tile(<Terminal size={18} />, true), card: <TerminalCard /> },
 ];
 
