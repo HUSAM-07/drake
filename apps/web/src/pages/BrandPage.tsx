@@ -161,7 +161,7 @@ export function BrandPage() {
           </div>
         </Block>
 
-        <Block id="type" title="Type" sub="Switzer (Indian Type Foundry) for everything, Erode italic for rare editorial accents, JetBrains Mono for code, times, IDs and eyebrows. Weights: 400 body, 500 headings and labels, 600 the wordmark only.">
+        <Block id="type" title="Type" sub="Switzer (Indian Type Foundry) for everything, PP Neue Montreal italic (Pangram Pangram) for rare editorial accents, JetBrains Mono for code, times, IDs and eyebrows. Weights: 400 body, 500 headings and labels, 600 the wordmark only.">
           <div className="divide-y divide-border rounded-xl bg-card">
             {TYPE.map(([cls, name, spec]) => (
               <div key={name} className="flex flex-col gap-1 px-6 py-5 sm:flex-row sm:items-baseline sm:gap-6">
@@ -171,7 +171,7 @@ export function BrandPage() {
               </div>
             ))}
             <div className="px-6 py-5">
-              <span className="font-serif text-[32px] italic">Erode italic, for one word at a time.</span>
+              <span className="font-accent text-[32px] italic">PP Neue Montreal italic, for one word at a time.</span>
             </div>
           </div>
         </Block>

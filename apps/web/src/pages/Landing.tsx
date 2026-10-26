@@ -144,7 +144,7 @@ export function Landing() {
             </BlurFade>
             <BlurFade delay={0.1}>
               <h1 className="mt-7 text-[44px] leading-[1.05] font-medium tracking-[-0.035em] sm:text-display-2xl">
-                Agents that <span className="font-serif font-normal italic">never</span> clock out.
+                Agents that <span className="font-accent font-normal italic">never</span> clock out.
               </h1>
             </BlurFade>
             <BlurFade delay={0.16}>
@@ -399,7 +399,7 @@ export function Landing() {
           <BlurFade inView className="mx-auto max-w-3xl">
             <Eyebrow>Your first bot is ready</Eyebrow>
             <h2 className="mt-5 text-[40px] leading-[1.05] font-medium tracking-[-0.03em] sm:text-display-2xl">
-              Give it a job. <span className="font-serif font-normal italic text-muted-foreground">Close the laptop.</span>
+              Give it a job. <span className="font-accent font-normal italic text-muted-foreground">Close the laptop.</span>
             </h2>
             <p className="mx-auto mt-5 max-w-xl text-[17px] text-muted-foreground">Primary is waiting the moment you sign up. It already knows how to use its computer.</p>
             <div className="mt-9 flex flex-wrap justify-center gap-3">

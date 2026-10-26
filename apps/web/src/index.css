@@ -23,9 +23,10 @@
    sparingly. scripts/check-design.mjs keeps raw colours out of components.
    ===================================================================== */
 
-/* Switzer and Erode: Indian Type Foundry, ITF Free Font License (FFL-Switzer-Erode.txt):
-   commercial self-hosting allowed; files must ship unmodified (no subsetting or conversion).
-   JetBrains Mono: SIL OFL 1.1 (OFL-JetBrainsMono.txt). */
+/* Switzer: Indian Type Foundry, ITF Free Font License (FFL-Switzer-Erode.txt): commercial
+   self-hosting allowed; files must ship unmodified (no subsetting or conversion).
+   PP Neue Montreal: Pangram Pangram, commercial licence bought by shipwith; the accent face,
+   served as the foundry's own file. JetBrains Mono: SIL OFL 1.1 (OFL-JetBrainsMono.txt). */
 @font-face {
   font-family: "Switzer";
   src: url("./assets/fonts/Switzer-Variable.woff2") format("woff2");
@@ -41,9 +42,9 @@
   font-display: swap;
 }
 @font-face {
-  font-family: "Erode";
-  src: url("./assets/fonts/Erode-VariableItalic.woff2") format("woff2");
-  font-weight: 300 700;
+  font-family: "PP Neue Montreal";
+  src: url("./assets/fonts/PPNeueMontreal-Italic.otf") format("opentype");
+  font-weight: 400;
   font-style: italic;
   font-display: swap;
 }
@@ -296,7 +297,7 @@
 
   --font-sans: "Switzer", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --font-display: "Switzer", ui-sans-serif, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  --font-serif: "Erode", ui-serif, Georgia, serif;
+  --font-accent: "PP Neue Montreal", "Switzer", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --font-pixel: var(--font-mono);
 

@@ -76,7 +76,7 @@ Rules:
 | Family | Source and licence | Use |
 | --- | --- | --- |
 | **Switzer** (variable, 100–900, and italic) | Indian Type Foundry via Fontshare, ITF Free Font License v2.0 | Everything: UI, headlines, the wordmark |
-| **Erode** italic (variable) | Indian Type Foundry, same licence | Rare editorial accents on the landing page ("never", "Close the laptop."): one phrase at a time |
+| **PP Neue Montreal** italic | Pangram Pangram, commercial licence (bought) | Rare editorial accents on the landing page ("never", "Close the laptop."): one phrase at a time, `font-accent` |
 | **JetBrains Mono** | JetBrains, SIL OFL 1.1 | Code, SQL, times, IDs, eyebrows, the terminal |
 
 - **Weights:** 400 for body, 500 for headings and labels, 600 for the wordmark only.
@@ -94,8 +94,11 @@ Rules:
 **Licences.** The font files are self-hosted, **unmodified**, from `apps/web/src/assets/fonts/`,
 with their licences beside them.
 
-- **Switzer and Erode (FFL):** these may not be subsetted, converted or renamed, and the files
-  may not be redistributed publicly. The repository is private, so committing them is fine.
+- **Switzer (FFL):** may not be subsetted, converted or renamed, and the files may not be
+  redistributed publicly.
+- **PP Neue Montreal (Pangram Pangram):** a paid licence. Only the Italic file ships, as the
+  foundry's own OTF, unconverted. Web use needs the web licence tier; if the foundry supplies
+  WOFF2 files with it, use those instead. The full family stays out of git. The repository is private, so committing them is fine.
   Before the repository goes public, move them out of git: keep them in R2 or an untracked
   folder and copy them in at build time.
 - **Premium faces:** foundry trial fonts (Klim, Grilli, Pangram, Dinamo, Berkeley Mono) are
