@@ -131,7 +131,7 @@ import {
 export type IconProps = Omit<PhosphorProps, "ref"> & { strokeWidth?: number | string };
 export type IconComponent = ReturnType<typeof icon>;
 
-function icon(Glyph: PhosphorIcon, name: string) {
+export function icon(Glyph: PhosphorIcon, name: string) {
   const C = forwardRef<SVGSVGElement, IconProps>(function Icon({ strokeWidth, weight, size = 24, ...rest }, ref) {
     const bold = strokeWidth !== undefined && Number(strokeWidth) >= 2.3;
     return <Glyph ref={ref} size={size} weight={weight ?? (bold ? "bold" : "regular")} aria-hidden={rest["aria-label"] ? undefined : true} {...rest} />;

@@ -1,0 +1,19 @@
+/* Toast (components/kobra/toast.tsx): the lifetime bar. Its animation is also the timer: when it
+   ends the toast leaves, and pausing it (hover, focus, a hidden tab) pauses the countdown. */
+@keyframes k-toast-life {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+.k-toast-life {
+  transform-origin: left center;
+  animation-name: k-toast-life;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+.k-toast-life[data-paused] {
+  animation-play-state: paused;
+}

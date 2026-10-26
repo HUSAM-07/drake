@@ -4,7 +4,7 @@
 //   1. no raw colours (hex, rgb(), hsl(), oklch()) in components;
 //   2. no raw Tailwind palette classes (text-neutral-500, bg-emerald-400, bg-black/40…);
 //   3. no arbitrary var() classes ([var(--…)]): add a utility to the token layer instead;
-//   4. icons only through components/icons.tsx (Phosphor).
+//   4. icons only through components/icons.tsx (Phosphor), or icons-kobra.tsx for components/kobra/.
 // Usage: node scripts/check-design.mjs [--report]   (--report lists violations but exits 0)
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -14,7 +14,7 @@ const report = process.argv.includes("--report");
 
 // Files allowed to hold raw colours: third-party brand marks and illustrations.
 const COLOR_OK = [/components\/brand-paths\.ts$/, /components\/Brand\.tsx$/, /components\/illustrations\//, /lib\/theme\.ts$/];
-const ICON_REGISTRY = /components\/icons\.tsx$/;
+const ICON_REGISTRY = /components\/icons(-kobra)?\.tsx$/;
 
 const PALETTE = "slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";
 const UTIL = "bg|text|border|ring|fill|stroke|from|to|via|shadow|outline|divide|decoration|placeholder|caret|accent|ring-offset";

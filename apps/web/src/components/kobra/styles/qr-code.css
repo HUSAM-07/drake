@@ -1,0 +1,49 @@
+/* QR Code (components/kobra/qr-code.tsx): the plate colours per tone, and the ripple keyframes.
+   tone="light" keeps a light plate with dark modules in dark mode, so phone cameras that can't
+   read inverted codes still scan it; the gradient is shaded toward the ink to keep contrast. */
+[data-slot="qr-code"] {
+  --qr-paper: var(--popover);
+  --qr-ink: var(--foreground);
+  --qr-shade: 0%;
+}
+:root[data-theme="dark"] [data-slot="qr-code"][data-tone="light"] {
+  --qr-paper: var(--foreground);
+  --qr-ink: var(--background);
+  --qr-shade: 40%;
+}
+
+[data-slot="qr-code"] [data-qr-dot] {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+[data-slot="qr-code"] [data-qr-layer="in"] [data-qr-dot] {
+  animation: k-qr-in 320ms var(--ease-out) both;
+}
+[data-slot="qr-code"] [data-qr-layer="out"] [data-qr-dot] {
+  animation: k-qr-out 200ms var(--ease-out) both;
+}
+@keyframes k-qr-in {
+  from {
+    transform: scale(0);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.25);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes k-qr-out {
+  to {
+    transform: scale(0);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="qr-code"] [data-qr-layer] [data-qr-dot] {
+    animation: none;
+  }
+}

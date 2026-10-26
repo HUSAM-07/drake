@@ -1,0 +1,94 @@
+/* Enter and exit motion for the Kobra overlays (dialog, sheet, popover, hover-card, tooltip,
+   dropdown-menu, context-menu; the drawer animates with motion/react). Radix keeps a closing part
+   mounted until its exit animation ends, so plain keyframes on data-state are enough.
+   Tokens only; under prefers-reduced-motion everything opens and closes instantly. */
+@layer components {
+  /* Floating surfaces grow out of their trigger: Radix's popper sets the origin. */
+  .k-float {
+    transform-origin: var(--radix-popper-transform-origin, center);
+  }
+  .k-float[data-state="open"],
+  .k-float[data-state="delayed-open"] {
+    animation: k-float-in 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .k-float[data-state="closed"] {
+    animation: k-float-out 100ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+  /* A tooltip that opens while another just closed (moving along a toolbar) swaps instantly. */
+  .k-float[data-state="instant-open"] {
+    animation: none;
+  }
+
+  /* Backdrops fade. */
+  .k-overlay[data-state="open"] {
+    animation: k-fade-in 250ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .k-overlay[data-state="closed"] {
+    animation: k-fade-out 150ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  /* Dialogs scale up from the centre; on phones they are bottom sheets that rise. */
+  .k-dialog[data-state="open"] {
+    animation: k-float-in 250ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .k-dialog[data-state="closed"] {
+    animation: k-float-out 150ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+  @media (max-width: 639.98px) {
+    .k-dialog[data-state="open"] {
+      animation: k-from-bottom 400ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .k-dialog[data-state="closed"] {
+      animation: k-to-bottom 250ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+  }
+
+  /* Sheets slide in from their edge. */
+  .k-sheet[data-state="open"] {
+    animation-duration: 400ms;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .k-sheet[data-state="closed"] {
+    animation-duration: 250ms;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    animation-fill-mode: forwards;
+  }
+  .k-sheet[data-side="right"][data-state="open"] { animation-name: k-from-right; }
+  .k-sheet[data-side="right"][data-state="closed"] { animation-name: k-to-right; }
+  .k-sheet[data-side="left"][data-state="open"] { animation-name: k-from-left; }
+  .k-sheet[data-side="left"][data-state="closed"] { animation-name: k-to-left; }
+  .k-sheet[data-side="top"][data-state="open"] { animation-name: k-from-top; }
+  .k-sheet[data-side="top"][data-state="closed"] { animation-name: k-to-top; }
+  .k-sheet[data-side="bottom"][data-state="open"] { animation-name: k-from-bottom; }
+  .k-sheet[data-side="bottom"][data-state="closed"] { animation-name: k-to-bottom; }
+
+  @keyframes k-float-in {
+    from { opacity: 0; transform: scale(0.96); }
+  }
+  @keyframes k-float-out {
+    to { opacity: 0; transform: scale(0.96); }
+  }
+  @keyframes k-fade-in {
+    from { opacity: 0; }
+  }
+  @keyframes k-fade-out {
+    to { opacity: 0; }
+  }
+  @keyframes k-from-right { from { transform: translateX(calc(100% + 1rem)); } }
+  @keyframes k-to-right { to { transform: translateX(calc(100% + 1rem)); } }
+  @keyframes k-from-left { from { transform: translateX(calc(-100% - 1rem)); } }
+  @keyframes k-to-left { to { transform: translateX(calc(-100% - 1rem)); } }
+  @keyframes k-from-top { from { transform: translateY(calc(-100% - 1rem)); } }
+  @keyframes k-to-top { to { transform: translateY(calc(-100% - 1rem)); } }
+  @keyframes k-from-bottom { from { transform: translateY(calc(100% + 1rem)); } }
+  @keyframes k-to-bottom { to { transform: translateY(calc(100% + 1rem)); } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .k-float[data-state],
+    .k-overlay[data-state],
+    .k-dialog[data-state],
+    .k-sheet[data-state] {
+      animation: none !important;
+    }
+  }
+}

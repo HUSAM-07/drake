@@ -54,6 +54,7 @@ The tokens come in three layers, and **components only use the third**:
 | `success` | `#1f8a65` | `#1f8a65` | Done, free, applied, allowed |
 | `warning` | orange | orange | Needs attention |
 | `destructive` | `#cf2d56` | `#cf2d56` | Errors and destructive actions |
+| `info` | chart blue | chart blue | Neutral news (Kobra's info alert and toast); never a status |
 | `*-subtle` | the colour at 12–15% | same | Tinted backgrounds behind the colour |
 | `chart-1…7` | orange, green, blue, violet, amber, teal, rose | lighter in dark | Categories: trace lanes, context-map kinds, foreign-key dots |
 | `overlay`, `device`, `device-bezel` | | | Dialog backdrops; iPhone mockups |
@@ -112,6 +113,8 @@ with their licences beside them.
 `components/icons.tsx`, which names each one the way the app uses it and maps it to a Phosphor
 glyph. Swapping a glyph is a one-line change, and the guard rejects any other icon import.
 
+- Glyphs only the Kobra components use live in `components/icons-kobra.tsx` (it re-exports
+  `icons.tsx`), so the app's own icon chunk doesn't carry them.
 - **Regular** weight at 16–20px, **bold** at 12–14px (`weight="bold"`), and **fill** for active
   and selected states and captions.
 - Icons inherit `currentColor`, so colour them with text utilities.
@@ -132,6 +135,7 @@ glyph. Swapping a glyph is a one-line change, and the guard rejects any other ic
 | **AffectUI** (free components only) | email-draft-clean (the Gmail approval card), thinking-loader (the "working" pill) | MIT |
 | **Spectrum UI** | Reference for agent blocks (approval card, status tracker, agent steps) | Apache-2.0 |
 | **BoardUI** | Reference only; we don't install it, since its React Aria base would duplicate shadcn. The settings modal, Marketplace, notification center and multi-agent chat follow its structure, rebuilt with our primitives (its multi-agent chat template is Pro, so nothing is copied) | MIT |
+| **Kobra** ([kobra.systems](https://kobra.systems/components)) | All 84 components, rebuilt in `components/kobra/` (one file per component, shared bits in `_shared.tsx`) and shown on /brand. The ten free ones were read for behaviour and rewritten; the paid ones are original implementations from their observed behaviour and public props, nothing copied | Free tier: Kobra's licence; Pro: not used |
 
 They install through the registries in `apps/web/components.json`:
 
@@ -154,7 +158,7 @@ way, and the build won't pass until it is:
 2. **Icons become Phosphor** from `components/icons.tsx`.
 3. **Motion follows section 6,** and respects `prefers-reduced-motion`.
 
-Pro or paid components are never copied. AffectUI's Pro items include a trace waterfall and a
+Pro or paid components are never copied (Kobra's paid set included). AffectUI's Pro items include a trace waterfall and a
 context map, so ours stay our own designs.
 
 **Product components**, each shown on /brand:

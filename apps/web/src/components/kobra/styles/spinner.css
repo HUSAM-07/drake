@@ -1,0 +1,50 @@
+/* Spinner (components/kobra/spinner.tsx): the tapered gradient arc, drawn as a conic gradient
+   masked to a ring, with a round head. --k-sw is the stroke width, set inline from the size. */
+@property --k-sweep {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 72%;
+}
+.k-spinner-gradient {
+  position: absolute;
+  border-radius: 9999px;
+  background: conic-gradient(from 0deg, transparent 0% calc(100% - var(--k-sweep)), currentColor 100%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--k-sw) - 0.5px), black calc(100% - var(--k-sw)));
+  mask: radial-gradient(farthest-side, transparent calc(100% - var(--k-sw) - 0.5px), black calc(100% - var(--k-sw)));
+  animation: k-spin 0.75s linear infinite;
+}
+.k-spinner-gradient::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: var(--k-sw);
+  height: var(--k-sw);
+  margin-left: calc(var(--k-sw) / -2);
+  border-radius: 9999px;
+  background: currentColor;
+}
+.k-spinner-gradient[data-dynamic] {
+  animation:
+    k-spin 0.9s linear infinite,
+    k-sweep 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite alternate;
+}
+@keyframes k-sweep {
+  from {
+    --k-sweep: 30%;
+  }
+  to {
+    --k-sweep: 88%;
+  }
+}
+/* Loops pause while the spinner is offscreen. */
+[data-slot="spinner"][data-paused] *,
+[data-slot="spinner"][data-paused] *::after {
+  animation-play-state: paused !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .k-spinner-gradient,
+  .k-spinner-gradient[data-dynamic] {
+    animation: none;
+  }
+}

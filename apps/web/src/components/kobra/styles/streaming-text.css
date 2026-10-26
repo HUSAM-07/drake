@@ -1,0 +1,27 @@
+/* Streaming Text: each word arrives tinted, blurred and transparent, then settles into the text
+   colour. The tint runs chart-4 → chart-7, so the newest words read as a soft gradient tail. */
+@keyframes k-word-in {
+  0% {
+    opacity: 0;
+    filter: blur(4px);
+    color: var(--chart-4);
+  }
+  45% {
+    opacity: 1;
+    filter: blur(0);
+    color: var(--chart-7);
+  }
+}
+@keyframes k-word-fade {
+  from {
+    opacity: 0;
+  }
+}
+.k-word {
+  animation: k-word-in var(--k-word-dur, 600ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .k-word {
+    animation: k-word-fade 150ms linear both;
+  }
+}
