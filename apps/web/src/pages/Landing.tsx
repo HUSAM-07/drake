@@ -12,7 +12,7 @@ import { NumberTicker } from "@/components/ui/number-ticker";
 import { AnimatedSpan, Terminal, TypingAnimation } from "@/components/ui/terminal";
 import { getToken } from "../lib/api";
 import { useTheme } from "../lib/theme";
-import { Avatar, LiquidButton, Logo } from "../components/ui";
+import { Avatar, LiquidButton, Logo, Wordmark } from "../components/ui";
 
 function Eyebrow({ children, className = "" }: { children: ReactNode; className?: string }) {
   return <div className={`eyebrow ${className}`}>{children}</div>;
@@ -107,7 +107,7 @@ export function Landing() {
         <nav className="mx-auto flex h-14 max-w-[1200px] items-center gap-6 px-6">
           <Link to="/" className="flex items-center gap-2.5">
             <Logo size={24} />
-            <span className="text-[17px] font-semibold tracking-[-0.02em]">shipwith</span>
+            <Wordmark className="text-[17px]" />
           </Link>
           <div className="hidden items-center gap-1 text-[14px] text-muted-foreground md:flex">
             {[["#product", "Product"], ["#schedule", "Schedule"], ["#features", "Features"], ["#surfaces", "Surfaces"], ["#architecture", "Architecture"]].map(([href, label]) => (
@@ -417,7 +417,7 @@ export function Landing() {
             <div>
               <div className="flex items-center gap-2.5">
                 <Logo size={22} />
-                <span className="text-[16px] font-semibold tracking-[-0.02em]">shipwith</span>
+                <Wordmark className="text-[16px]" />
               </div>
               <p className="mt-4 max-w-[30ch] text-[14px] text-muted-foreground">The always-on agent. It works while you don't.</p>
             </div>

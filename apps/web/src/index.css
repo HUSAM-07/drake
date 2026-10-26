@@ -25,8 +25,9 @@
 
 /* Switzer: Indian Type Foundry, ITF Free Font License (FFL-Switzer-Erode.txt): commercial
    self-hosting allowed; files must ship unmodified (no subsetting or conversion).
-   PP Neue Montreal: Pangram Pangram, commercial licence bought by shipwith; the accent face,
-   served as the foundry's own file. JetBrains Mono: SIL OFL 1.1 (OFL-JetBrainsMono.txt). */
+   PP Lettra Mono: Pangram Pangram, commercial licence bought by shipwith; the brand face (wordmark,
+   headings, accents), served as the foundry's own files. JetBrains Mono: SIL OFL 1.1
+   (OFL-JetBrainsMono.txt). */
 @font-face {
   font-family: "Switzer";
   src: url("./assets/fonts/Switzer-Variable.woff2") format("woff2");
@@ -42,9 +43,23 @@
   font-display: swap;
 }
 @font-face {
-  font-family: "PP Neue Montreal";
-  src: url("./assets/fonts/PPNeueMontreal-Italic.otf") format("opentype");
-  font-weight: 400;
+  font-family: "PP Lettra Mono";
+  src: url("./assets/fonts/PPLettraMono-Ultralight.otf") format("opentype");
+  font-weight: 100 300;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "PP Lettra Mono";
+  src: url("./assets/fonts/PPLettraMono-Medium.otf") format("opentype");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "PP Lettra Mono";
+  src: url("./assets/fonts/PPLettraMono-MediumItalic.otf") format("opentype");
+  font-weight: 400 700;
   font-style: italic;
   font-display: swap;
 }
@@ -128,6 +143,13 @@
   --brand: var(--orange);
   --brand-foreground: var(--paper);
   --brand-subtle: color-mix(in oklab, var(--orange) 14%, transparent);
+  /* The logo (Night palette): its tile, mark and mint pennant. Inverts in dark mode so the tile never
+     disappears into the page. Generated assets use the same colours (scripts/brand-assets.mjs). */
+  --logo-tile: #14161c;
+  --logo-mark: #f4f5f7;
+  --logo-accent: #7cf2c4;
+  /* The bare mark sits on the page, not the tile, so its pennant takes the page's shade. */
+  --logo-accent-bare: #119b72;
   --running: var(--orange);
   --running-subtle: color-mix(in oklab, var(--orange) 12%, transparent);
   --success: var(--green);
@@ -169,6 +191,10 @@
 
 /* ---------------------------------------------------------------- 1 + 2: dark */
 :root[data-theme="dark"] {
+  --logo-tile: #f4f5f7;
+  --logo-mark: #14161c;
+  --logo-accent: #119b72;
+  --logo-accent-bare: #7cf2c4;
   --paper: #14120b;
   --ink: #edecec;
   --ink-hover: #d7d6d5;
@@ -301,8 +327,8 @@
   --color-kind-sub: var(--k-sub);
 
   --font-sans: "Switzer", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --font-display: "Switzer", ui-sans-serif, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  --font-accent: "PP Neue Montreal", "Switzer", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "PP Lettra Mono", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-accent: var(--font-display);
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --font-pixel: var(--font-mono);
 
@@ -417,6 +443,9 @@
   h3 {
     font-family: var(--font-display);
     letter-spacing: -0.02em;
+    /* PP Lettra Mono is monospaced: every space is a full cell, which gapes at display sizes. */
+    word-spacing: -0.22em;
+    text-wrap: balance;
   }
   ::selection {
     background: var(--selection);

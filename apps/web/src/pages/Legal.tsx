@@ -1,7 +1,7 @@
 import { ArrowLeft } from "@/components/icons";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Logo } from "../components/ui";
+import { Logo, Wordmark } from "../components/ui";
 
 const UPDATED = "October 24, 2026";
 const CONTACT = "uni.husam@gmail.com";
@@ -11,7 +11,7 @@ function LegalPage({ title, children }: { title: string; children: ReactNode }) 
     <div className="min-h-dvh bg-background text-foreground">
       <div className="mx-auto max-w-[720px] px-5 py-12 sm:px-8">
         <Link to="/" className="mb-10 inline-flex items-center gap-2 text-[14px] text-muted-foreground hover:text-foreground">
-          <ArrowLeft size={15} /> <Logo size={20} /> shipwith
+          <ArrowLeft size={15} /> <Logo size={20} /> <Wordmark />
         </Link>
         <h1 className="text-[34px] leading-[41px] font-semibold tracking-[-0.045em]">{title}</h1>
         <p className="mt-2 text-[14px] text-muted-foreground">Last updated {UPDATED}</p>

@@ -11,7 +11,7 @@ import { api } from "../lib/api";
 import { actions, toast, useStore } from "../lib/store";
 import { morphSpring } from "../lib/motion";
 import { useTheme, type ThemePref } from "../lib/theme";
-import { Avatar, Logo, timeAgo } from "./ui";
+import { Avatar, Logo, timeAgo, Wordmark } from "./ui";
 
 
 const rowClass = (active: boolean) => `group relative isolate flex items-center gap-2.5 rounded-lg px-2 py-[7px] transition-colors duration-200 ${active ? "" : "hover:bg-muted"}`;
@@ -258,7 +258,7 @@ export function Sidebar({ onNewGroup, onNewProject, onLogout, onNavigate }: { on
     <aside className="glass flex h-full w-full flex-col overflow-hidden rounded-2xl md:rounded-none md:border-0 md:border-r md:border-border md:bg-card md:shadow-none">
       <div className="relative flex items-center gap-2.5 px-4 pt-4 pb-2.5">
         <Logo size={26} />
-        <span className="text-[17px] font-semibold tracking-[-0.03em]">shipwith</span>
+        <Wordmark className="text-[17px]" />
         <span className={`ml-0.5 h-1.5 w-1.5 rounded-full ${connected ? "bg-success" : "bg-tertiary"}`} title={connected ? "Live" : "Reconnecting…"} />
       </div>
 

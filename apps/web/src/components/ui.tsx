@@ -6,6 +6,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { ThinkingLoader } from "@/components/ui/thinking-loader";
 import { morphSpring } from "../lib/motion";
 import { CharacterAvatar } from "./avatar/CharacterAvatar";
+import { LOGO_ACCENT, LOGO_BODY, LOGO_BOX } from "./logo-paths";
 
 // ---------------------------------------------------------------- avatar & status
 
@@ -126,17 +127,36 @@ export function Empty({ icon, title, children }: { icon: ReactNode; title: strin
   );
 }
 
-/** The shipwith mark's four pieces, centred on the cross (bounds x -90…156, y -79…79). */
-const MARK_PATH = "M-41 -79H-4V-28A24 24 0 0 1 -28 -4H-90V-41H-41ZM4 -79H41V-41H156V-4H28A24 24 0 0 1 4 -28ZM4 28A24 24 0 0 1 28 4H156V41H41V79H4ZM-90 4H-28A24 24 0 0 1 -4 28V79H-41V41H-90Z";
-
-export function Logo({ size = 26 }: { size?: number }) {
+/**
+ * The shipwith mark ("Sail"): a hull, a stepped sail and the mint pennant. On its tile by default
+ * (the app icon); `tile={false}` draws the bare mark in the text colour, sized by height.
+ */
+export function Logo({ size = 26, tile = true }: { size?: number; tile?: boolean }) {
+  const [x, y, w, h] = LOGO_BOX;
+  if (!tile) {
+    return (
+      <svg height={size} width={(size * w) / h} viewBox={`${x} ${y} ${w} ${h}`} aria-hidden className="shrink-0">
+        <path d={LOGO_BODY} fill="currentColor" />
+        <path d={LOGO_ACCENT} fill="var(--logo-accent-bare)" />
+      </svg>
+    );
+  }
+  // The mark 70% of the tile wide, centred by its bounds.
+  const s = (64 * 0.7) / w;
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden className="shrink-0">
-      <path d="M32 0c19.6 0 25.6 1.6 28.8 4.8C64 8 64 14 64 32s0 24-3.2 27.2C57.6 62.4 51.6 64 32 64S6.4 62.4 3.2 59.2C0 56 0 50 0 32S0 8 3.2 4.8C6.4 1.6 12.4 0 32 0Z" fill="var(--foreground)" />
-      {/* The shipwith mark (geometry from scripts/brand-assets.mjs), 62% of the tile wide, centred. */}
-      <path transform="translate(32 32) scale(0.1613) translate(-33 0)" fill="var(--background)" d={MARK_PATH} />
+      <path d="M32 0c19.6 0 25.6 1.6 28.8 4.8C64 8 64 14 64 32s0 24-3.2 27.2C57.6 62.4 51.6 64 32 64S6.4 62.4 3.2 59.2C0 56 0 50 0 32S0 8 3.2 4.8C6.4 1.6 12.4 0 32 0Z" fill="var(--logo-tile)" />
+      <g transform={`translate(${32 - (x + w / 2) * s} ${32 - (y + h / 2) * s}) scale(${s})`}>
+        <path d={LOGO_BODY} fill="var(--logo-mark)" />
+        <path d={LOGO_ACCENT} fill="var(--logo-accent)" />
+      </g>
     </svg>
   );
+}
+
+/** "shipwith" in the brand face: lowercase, PP Lettra Mono Medium. Size it with a text-size class. */
+export function Wordmark({ className = "" }: { className?: string }) {
+  return <span className={`font-display font-medium tracking-[-0.03em] lowercase ${className}`}>shipwith</span>;
 }
 
 

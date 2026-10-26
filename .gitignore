@@ -14,3 +14,6 @@ scripts/demo-video/out/
 
 # Font family as bought (only the files the site uses live in apps/web/src/assets/fonts)
 /PP Neue Montreal/
+/PP Lettra Mono/
+# Logo explorations: local review pages embed the licensed fonts
+/design/logo-review/
