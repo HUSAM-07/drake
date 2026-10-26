@@ -90,7 +90,7 @@ async function linkWith(t, provider, { move = false, ...opts } = {}) {
   return walk(provider, (await r.json()).url, (r.headers.get("set-cookie") ?? "").split(";")[0], opts);
 }
 
-async function walk(provider, startLocation, cookie, { test = {}, withCookie = true, tamper = false } = {}) {
+async function walk(provider, startLocation, cookie, { test = {}, withCookie = true, tamper = false, repeat = null } = {}) {
   const authUrl = new URL(startLocation);
   for (const [k, v] of Object.entries(test)) authUrl.searchParams.set(`test_${k}`, v);
   if (tamper) {
@@ -100,6 +100,17 @@ async function walk(provider, startLocation, cookie, { test = {}, withCookie = t
   const consent = await fetch(authUrl, { redirect: "manual" });
   const headers = withCookie ? { cookie } : {};
   let back;
+  if (provider === "google" && repeat) {
+    // The browser loads the callback twice: one after the other, or both at once.
+    const hit = () => fetch(consent.headers.get("location"), { redirect: "manual", headers });
+    const [a, b] = repeat === "parallel" ? await Promise.all([hit(), hit()]) : [await hit(), await hit()];
+    const parse = (r) => {
+      const loc = r.headers.get("location") ?? "";
+      const frag = new URLSearchParams(loc.split("#")[1] ?? "");
+      return { status: r.status, loc, code: frag.get("code"), error: frag.get("error") };
+    };
+    return { first: parse(a), second: parse(b) };
+  }
   if (provider === "google") back = await fetch(consent.headers.get("location"), { redirect: "manual", headers });
   else {
     // Apple: a page that form-POSTs to the callback.
@@ -151,6 +162,15 @@ async function socialChecks(passwordUser) {
   ok((await social("google", { test: { email: `unverified.${stamp}@gmail.test`, unverified: "1" } })).error === "unverified_email", "an unverified Google email is refused");
 
   // CSRF and redirects
+  // A repeated callback (the browser loads it twice) gets the first one's answer, not a failure: the
+  // provider's code works once, so a repeat must not spend it again.
+  const twice = await social("google", { test: { email: `twice.${stamp}@gmail.test`, sub: `g-twice-${stamp}` }, repeat: "after" });
+  ok(twice.first.code && twice.second.loc === twice.first.loc, "a callback loaded twice sends both to the same sign-in, not an error");
+  const together = await social("google", { test: { email: `together.${stamp}@gmail.test`, sub: `g-together-${stamp}` }, repeat: "parallel" });
+  ok(together.first.code && together.second.loc === together.first.loc, "two loads of the same callback at once settle to one sign-in");
+  const togetherX = await fetch(`${BASE}/api/auth/exchange`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: together.first.code }) });
+  ok(togetherX.status === 200 && (await togetherX.json()).created === true && /shipwith_login=;/.test(togetherX.headers.get("set-cookie") ?? ""), "it creates one account, and finishing the sign-in clears the state cookie");
+  ok((await exchange(together.first.code)).status === 401, "the shared login code still works only once");
   ok((await social("google", { test: { email: `x.${stamp}@gmail.test` }, tamper: true })).error === "expired", "a tampered state is rejected");
   ok((await social("google", { test: { email: `y.${stamp}@gmail.test` }, withCookie: false })).error === "expired", "a callback without the browser's state cookie is rejected");
   const evil = await social("google", { test: { email: `z.${stamp}@gmail.test` }, next: "//evil.example/app" });
@@ -624,6 +644,12 @@ async function main() {
   }
   const me = await api("GET", "/api/me");
   ok(me.json.email === email, "GET /api/me");
+  if (process.env.E2E_ONLY === "social") {
+    // Just Google / Apple sign-in.
+    await socialChecks(me.json);
+    console.log(failures ? `\n${failures} check(s) failed` : "\nall e2e checks passed");
+    process.exit(failures ? 1 : 0);
+  }
   const bad = await api("POST", "/api/auth/login", { email, password: "wrong" });
   ok(bad.status === 401, "wrong password rejected");
   await socialChecks(me.json);

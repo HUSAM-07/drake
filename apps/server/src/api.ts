@@ -48,7 +48,7 @@ import {
 } from "./auth";
 import { randomToken, timingSafeEqual } from "./crypto";
 import { issueSocketTicket, listTokens, redeemSocketTicket, revokeTokenById } from "./sockets";
-import { completeAppleLogin, completeGoogleLogin, LOGIN_COOKIE, LoginError, loginProviders, readLoginState, startLogin, type Provider } from "./social";
+import { completeAppleLogin, completeGoogleLogin, LOGIN_COOKIE, LoginError, loginProviders, onceCallback, readLoginState, startLogin, type LoginState, type Provider } from "./social";
 import { handleSlackEvent, handleSlackInteractive, setupSlack, verifySlack, type SlackConfig } from "./connectors/slack";
 import { completeGoogleAuth, disconnectGoogle, googleAvailable, startGoogleAuth, STATE_COOKIE, verifyGoogleState } from "./connectors/google";
 import { checkOpenRouterKey, exchangeOpenRouterCode, getOpenRouterKey, saveOpenRouterKey, sharedKeyAllowed } from "./connectors/openrouter";
@@ -300,20 +300,28 @@ app.get("/api/auth/:provider/start", async (c) => {
 });
 
 async function finishLogin(c: Context<AppEnv>, provider: Provider, input: { code?: string; state?: string; error?: string; user?: string }) {
+  // The state cookie stays until the sign-in completes (/api/auth/exchange clears it; it expires
+  // in 10 minutes anyway), so a repeated callback still carries it and passes the same check.
   const st = await readLoginState(c.env, provider, input.state, getCookie(c, LOGIN_COOKIE));
-  deleteCookie(c, LOGIN_COOKIE, loginCookieOpts(c.env, provider));
   // 303 so Apple's POST becomes a GET of the page.
-  const back = (from: string, error: string) => c.redirect(`${from}#error=${error}`, 303);
+  const go = (location: string) => c.redirect(location, 303);
   const errorPage = st.ok ? (st.state.link ? "/app/settings" : st.state.from) : st.from;
-  if (input.error) return back(errorPage, /denied|cancel/.test(input.error) ? "denied" : "failed");
-  if (!st.ok || !input.code) return back(errorPage, "expired");
-  const link = st.state.link;
+  if (input.error) return go(`${errorPage}#error=${/denied|cancel/.test(input.error) ? "denied" : "failed"}`);
+  if (!st.ok || !input.code) return go(`${errorPage}#error=expired`);
+  const state = st.state;
+  const failed = state.link ? `/app/settings#${new URLSearchParams({ provider, error: "failed" })}` : `${state.from}#error=failed`;
+  return go(await onceCallback(c.env, provider, input.code, () => settleLogin(c.env, provider, input.code!, state, input.user), failed));
+}
+
+/** The callback's work, once per provider code: where to send the browser. */
+async function settleLogin(env: Env, provider: Provider, code: string, state: LoginState, user?: string): Promise<string> {
+  const profile = () => (provider === "google" ? completeGoogleLogin(env, code, state.oidcNonce) : completeAppleLogin(env, code, state.oidcNonce, user));
+  const link = state.link;
   if (link) {
     // Connecting from Settings: the browser already has a session, so no login code.
-    const settings = (q: Record<string, string>) => c.redirect(`/app/settings#${new URLSearchParams({ provider, ...q })}`, 303);
+    const settings = (q: Record<string, string>) => `/app/settings#${new URLSearchParams({ provider, ...q })}`;
     try {
-      const profile = provider === "google" ? await completeGoogleLogin(c.env, input.code, st.state.oidcNonce) : await completeAppleLogin(c.env, input.code, st.state.oidcNonce, input.user);
-      const r = await linkIdentityTo(c.env, link.accountId, profile, link.move);
+      const r = await linkIdentityTo(env, link.accountId, await profile(), link.move);
       if (typeof r === "string") return settings({ [r]: "1" });
       return settings({ error: r.error, movable: r.movable ? "1" : "0", other: r.otherEmail });
     } catch (err) {
@@ -322,20 +330,20 @@ async function finishLogin(c: Context<AppEnv>, provider: Provider, input: { code
     }
   }
   try {
-    const profile = provider === "google" ? await completeGoogleLogin(c.env, input.code, st.state.oidcNonce) : await completeAppleLogin(c.env, input.code, st.state.oidcNonce, input.user);
-    let acct = await accountForIdentity(c.env, profile);
+    const p = await profile();
+    let acct = await accountForIdentity(env, p);
     const created = !acct;
     if (!acct) {
-      acct = await setUpAccount(c.env, { email: profile.email, password: null, name: profile.name, timezone: st.state.tz });
-      await linkIdentity(c.env, acct.id, profile);
-    } else if (!acct.name && profile.name) {
-      await c.env.DB.prepare(`UPDATE accounts SET name = ? WHERE id = ?`).bind(profile.name, acct.id).run();
+      acct = await setUpAccount(env, { email: p.email, password: null, name: p.name, timezone: state.tz });
+      await linkIdentity(env, acct.id, p);
+    } else if (!acct.name && p.name) {
+      await env.DB.prepare(`UPDATE accounts SET name = ? WHERE id = ?`).bind(p.name, acct.id).run();
     }
-    const code = await createLoginCode(c.env, acct.id, created);
-    return c.redirect(`/login#${new URLSearchParams({ code, ...(st.state.next ? { next: st.state.next } : {}) })}`, 303);
+    const loginCode = await createLoginCode(env, acct.id, created);
+    return `/login#${new URLSearchParams({ code: loginCode, ...(state.next ? { next: state.next } : {}) })}`;
   } catch (err) {
     console.error(`${provider} sign-in failed`, err);
-    return back(st.state.from, err instanceof LoginError ? err.code : "failed");
+    return `${state.from}#error=${err instanceof LoginError ? err.code : "failed"}`;
   }
 }
 
@@ -354,6 +362,8 @@ app.post("/api/auth/exchange", async (c) => {
   const acct = await c.env.DB.prepare(`SELECT id, email, name FROM accounts WHERE id = ?`).bind(r.accountId).first<{ id: string; email: string; name: string }>();
   if (!acct) return c.json({ error: "invalid_code" }, 401);
   const token = await issueToken(c.env, acct.id, "web", "web");
+  // The sign-in is complete: its state cookie (left for a repeated callback) can go.
+  deleteCookie(c, LOGIN_COOKIE, { path: "/api/auth", httpOnly: true, secure: c.env.PUBLIC_URL.startsWith("https://") });
   return c.json({ token, account: acct, created: r.created });
 });
 

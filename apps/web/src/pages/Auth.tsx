@@ -22,6 +22,27 @@ const MESSAGES: Record<string, string> = {
   invalid_code: "That sign-in expired. Try again.",
 };
 
+/**
+ * A Google / Apple sign-in button. It's a full page load to the server, and only the first click
+ * counts: a second would start a second sign-in, whose state cookie replaces the first's, and the
+ * first then fails when the provider sends the browser back.
+ */
+function ProviderLink({ href, leaving, onLeave, className, children }: { href: string; leaving: boolean; onLeave: (v: boolean) => void; className: string; children: React.ReactNode }) {
+  return (
+    <a
+      href={href}
+      aria-disabled={leaving || undefined}
+      onClick={(e) => {
+        if (leaving) e.preventDefault();
+        else onLeave(true);
+      }}
+      className={`btn ${className} h-[50px] w-full text-[17px] aria-disabled:pointer-events-none aria-disabled:opacity-60`}
+    >
+      {children}
+    </a>
+  );
+}
+
 /** Same-origin paths only: "next" can arrive in a crafted link. */
 const safeNext = (n: string | null) => (n && /^\/(?![/\\])/.test(n) ? n : null);
 
@@ -33,6 +54,14 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [providers, setProviders] = useState({ google: false, apple: false });
+  // Set once a Google / Apple sign-in starts, so a second click can't start another one.
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    // Back from the provider's page (the browser's back-forward cache): the buttons work again.
+    const reset = (e: PageTransitionEvent) => e.persisted && setLeaving(false);
+    window.addEventListener("pageshow", reset);
+    return () => window.removeEventListener("pageshow", reset);
+  }, []);
 
   useEffect(() => {
     api.providers().then(setProviders, () => {});
@@ -113,16 +142,16 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
           {(providers.apple || providers.google) && (
             <div className="relative mt-8 flex flex-col gap-3">
               {providers.apple && (
-                <LiquidButton to={startUrl("apple")} reloadDocument className="btn-primary h-[50px] w-full text-[17px]">
+                <ProviderLink href={startUrl("apple")} leaving={leaving} onLeave={setLeaving} className="btn-primary">
                   <AppleLogo />
                   Continue with Apple
-                </LiquidButton>
+                </ProviderLink>
               )}
               {providers.google && (
-                <LiquidButton to={startUrl("google")} reloadDocument className="btn-glass h-[50px] w-full text-[17px]">
+                <ProviderLink href={startUrl("google")} leaving={leaving} onLeave={setLeaving} className="btn-glass">
                   <GoogleLogo />
                   Continue with Google
-                </LiquidButton>
+                </ProviderLink>
               )}
               <div className="mt-3 flex items-center gap-3 text-[13px] text-tertiary" aria-hidden>
                 <span className="h-px flex-1 bg-border" />

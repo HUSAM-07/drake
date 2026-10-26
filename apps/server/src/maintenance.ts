@@ -14,6 +14,7 @@ export async function runMaintenance(env: Env, now = Date.now()): Promise<{ reco
   };
   await prune("inbound_seen", `DELETE FROM inbound_seen WHERE created_at < ?`, now - 14 * DAY);
   await prune("socket_tickets_used", `DELETE FROM socket_tickets_used WHERE expires_at < ?`, now - MIN);
+  await prune("oauth_callbacks", `DELETE FROM oauth_callbacks WHERE expires_at < ?`, now);
   await prune("cli_logins", `DELETE FROM cli_logins WHERE expires_at < ?`, now);
   await prune("notifications", `DELETE FROM notifications WHERE read_at IS NOT NULL AND created_at < ?`, now - 30 * DAY);
   await prune("runner_credentials", `DELETE FROM runner_credentials WHERE revoked_at IS NOT NULL AND revoked_at < ?`, now - 30 * DAY);
