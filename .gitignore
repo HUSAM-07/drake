@@ -11,3 +11,6 @@ coverage
 
 # Demo video builds (scripts/demo-video/build.mjs)
 scripts/demo-video/out/
+
+# Font family as bought (only the files the site uses live in apps/web/src/assets/fonts)
+/PP Neue Montreal/
