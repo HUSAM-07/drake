@@ -2,16 +2,18 @@
 // headlines at a modest scale, mono eyebrows, ink pill buttons, orange used sparingly. Its live
 // demos are the product's own components: the iPhone scenes (components/marketing/PhoneScenes.tsx).
 import { ArrowRight, ArrowUpRight, Bell, Bot, Brain, Check, Clock, Copy, Cpu, Globe, MessageCircle, Moon, Repeat, Send, ShieldCheck, Sun, Terminal as TerminalIcon, Users, Webhook, X, Zap } from "@/components/icons";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { GithubIcon, ServiceIcon, SlackIcon, Sparkle } from "@/components/Brand";
 import { PhoneScenes } from "@/components/marketing/PhoneScenes";
+import { SailWake } from "@/components/marketing/SailWake";
 import { BlurFade } from "@/components/ui/blur-fade";
 import { Marquee } from "@/components/ui/marquee";
 import { NumberTicker } from "@/components/ui/number-ticker";
 import { AnimatedSpan, Terminal, TypingAnimation } from "@/components/ui/terminal";
 import { getToken } from "../lib/api";
 import { useTheme } from "../lib/theme";
+import { LG, useMediaQuery } from "../lib/useMediaQuery";
 import { Avatar, LiquidButton, Logo, Wordmark } from "../components/ui";
 
 function Eyebrow({ children, className = "" }: { children: ReactNode; className?: string }) {
@@ -100,6 +102,10 @@ export function Landing() {
   const authed = !!getToken();
   const { theme, toggle: toggleTheme } = useTheme();
   const cta = authed ? "/app" : "/signup";
+  const hero = useRef<HTMLElement>(null);
+  const heroText = useRef<HTMLDivElement>(null);
+  const heroCard = useRef<HTMLDivElement>(null);
+  const wide = useMediaQuery(LG);
   return (
     <div className="min-h-full overflow-x-hidden bg-background text-foreground">
       {/* nav */}
@@ -130,47 +136,52 @@ export function Landing() {
       </header>
 
       <main>
-        {/* hero */}
-        <section className="mx-auto grid max-w-[1200px] items-center gap-12 px-6 pt-16 pb-16 sm:pt-24 lg:grid-cols-[1fr_1fr] lg:gap-16 lg:pb-24">
-          <div className="min-w-0">
-            <BlurFade delay={0.05}>
-              <span className="inline-flex items-center gap-2 rounded-full bg-card py-1 pr-3 pl-2 font-mono text-[12px] text-muted-foreground">
-                <span className="relative flex h-2 w-2">
-                  <span className="absolute inset-0 animate-ping rounded-full bg-brand opacity-60" />
-                  <span className="relative h-2 w-2 rounded-full bg-brand" />
+        {/* hero: a Sail's wake runs under it (components/marketing/SailWake.tsx) */}
+        <section ref={hero} className="relative isolate overflow-hidden">
+          <SailWake section={hero} text={heroText} card={heroCard} bow={wide ? [0.9, 0.8] : [0.88, 0.92]} spacing={wide ? 16 : 11} className="absolute inset-0 -z-10" />
+          <div className="mx-auto grid max-w-[1200px] items-center gap-12 px-6 pt-16 pb-28 sm:pt-24 lg:grid-cols-[1fr_1fr] lg:gap-16 lg:pb-36">
+            <div ref={heroText} className="min-w-0">
+              <BlurFade delay={0.05}>
+                <span className="inline-flex items-center gap-2 rounded-full bg-card py-1 pr-3 pl-2 font-mono text-[12px] text-muted-foreground">
+                  <span className="relative flex h-2 w-2">
+                    <span className="absolute inset-0 animate-ping rounded-full bg-brand opacity-60" />
+                    <span className="relative h-2 w-2 rounded-full bg-brand" />
+                  </span>
+                  shipwith --status <span className="text-foreground">always on</span>
                 </span>
-                shipwith --status <span className="text-foreground">always on</span>
-              </span>
-            </BlurFade>
-            <BlurFade delay={0.1}>
-              <h1 className="mt-7 text-[44px] leading-[1.05] font-medium tracking-[-0.035em] sm:text-display-2xl">
-                Agents that <span className="font-accent font-normal italic">never</span> clock out.
-              </h1>
-            </BlurFade>
-            <BlurFade delay={0.16}>
-              <p className="mt-6 max-w-[46ch] text-[18px] leading-[1.55] text-muted-foreground">
-                Named AI teammates with a shared cloud computer, memory and a schedule. Give one a job, close the laptop, and hear back on the web, in your terminal, on Telegram or in Slack.
-              </p>
-            </BlurFade>
-            <BlurFade delay={0.22} className="mt-9 flex flex-wrap items-center gap-3">
-              <LiquidButton to={cta} className="btn-primary h-11 px-6 text-[15px]">
-                Start shipping <ArrowRight size={16} strokeWidth={2.4} />
-              </LiquidButton>
-              <InstallPill />
-            </BlurFade>
+              </BlurFade>
+              <BlurFade delay={0.1}>
+                <h1 className="mt-7 text-[44px] leading-[1.05] font-medium tracking-[-0.035em] sm:text-display-2xl">
+                  Agents that <span className="font-accent font-normal italic">never</span> clock out.
+                </h1>
+              </BlurFade>
+              <BlurFade delay={0.16}>
+                <p className="mt-6 max-w-[46ch] text-[18px] leading-[1.55] text-muted-foreground">
+                  Named AI teammates with a shared cloud computer, memory and a schedule. Give one a job, close the laptop, and hear back on the web, in your terminal, on Telegram or in Slack.
+                </p>
+              </BlurFade>
+              <BlurFade delay={0.22} className="mt-9 flex flex-wrap items-center gap-3">
+                <LiquidButton to={cta} className="btn-primary h-11 px-6 text-[15px]">
+                  Start shipping <ArrowRight size={16} strokeWidth={2.4} />
+                </LiquidButton>
+                <InstallPill />
+              </BlurFade>
+            </div>
+            <div ref={heroCard} className="min-w-0">
+              <BlurFade delay={0.2}>
+                <Terminal className="w-full max-w-none border-border bg-card font-mono text-[13px]" startOnView>
+                  <TypingAnimation>{"$ npm i -g shipwith && shipwith login"}</TypingAnimation>
+                  <AnimatedSpan className="text-success">✓ Signed in as you@acme.io</AnimatedSpan>
+                  <TypingAnimation>{'$ shipwith send @primary "triage my inbox every weekday at 9"'}</TypingAnimation>
+                  <AnimatedSpan className="text-muted-foreground">↳ Primary scheduled a routine: 0 9 * * 1-5</AnimatedSpan>
+                  <TypingAnimation>{'$ shipwith send @builder "add workspaces to the db"'}</TypingAnimation>
+                  <AnimatedSpan className="text-muted-foreground">↳ Dry-ran it on acme-prod ✓</AnimatedSpan>
+                  <AnimatedSpan className="text-brand">⚑ Builder needs your approval: supabase_apply_migration</AnimatedSpan>
+                  <AnimatedSpan className="text-success">✓ Applied in 9.9s · 4 tables</AnimatedSpan>
+                </Terminal>
+              </BlurFade>
+            </div>
           </div>
-          <BlurFade delay={0.2} className="min-w-0">
-            <Terminal className="w-full max-w-none border-border bg-card font-mono text-[13px]" startOnView>
-              <TypingAnimation>{"$ npm i -g shipwith && shipwith login"}</TypingAnimation>
-              <AnimatedSpan className="text-success">✓ Signed in as you@acme.io</AnimatedSpan>
-              <TypingAnimation>{'$ shipwith send @primary "triage my inbox every weekday at 9"'}</TypingAnimation>
-              <AnimatedSpan className="text-muted-foreground">↳ Primary scheduled a routine: 0 9 * * 1-5</AnimatedSpan>
-              <TypingAnimation>{'$ shipwith send @builder "add workspaces to the db"'}</TypingAnimation>
-              <AnimatedSpan className="text-muted-foreground">↳ Dry-ran it on acme-prod ✓</AnimatedSpan>
-              <AnimatedSpan className="text-brand">⚑ Builder needs your approval: supabase_apply_migration</AnimatedSpan>
-              <AnimatedSpan className="text-success">✓ Applied in 9.9s · 4 tables</AnimatedSpan>
-            </Terminal>
-          </BlurFade>
         </section>
 
         {/* works with */}

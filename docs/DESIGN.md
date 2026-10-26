@@ -221,6 +221,11 @@ Settings → Notifications (Needs you is on by default).
 - **Loops** pause offscreen: the landing page's iPhone scenes, marquees and spinners.
 - **Reduced motion:** under `prefers-reduced-motion`, animations stop and the scenes show their
   finished frame.
+- **Dithers** are drawn with the dithercn engine in `apps/web/src/lib/dither` (vendored; the agent
+  skill is in `.agents/skills/dithercn`). They are ink dots on paper (`--dither-ink`,
+  `--dither-paper`, 3px cells), and the named dither colours map onto our tokens in `index.css`.
+  The landing hero's Sail wake (`components/marketing/SailWake.tsx`) is the one on the site:
+  a Kelvin wake with the pennant's mint at the bow, kept off the headline and the terminal.
 
 ## 7. Theme
 
