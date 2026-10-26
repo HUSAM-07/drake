@@ -12,7 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Iphone } from "@/components/ui/iphone";
 import { ThinkingLoader } from "@/components/ui/thinking-loader";
-import { Avatar, Logo, Segmented } from "../components/ui";
+import { Avatar, Logo, Segmented, Wordmark } from "../components/ui";
 import { AVATAR_COLORS, AVATAR_SHAPES, CharacterAvatar, FACE_NAMES, SHAPES } from "@/components/avatar/CharacterAvatar";
 import { toast } from "../lib/store";
 import { useTheme } from "../lib/theme";
@@ -27,13 +27,14 @@ const SEMANTIC: { group: string; tokens: [string, string][] }[] = [
 ];
 
 const TYPE: [string, string, string][] = [
-  ["text-display-2xl font-medium", "Display 2xl", "72 / 1.1 / -0.03em: the landing hero"],
-  ["text-display-xl font-medium", "Display xl", "52 / 1.15 / -0.025em: section heads"],
-  ["text-display-lg font-medium", "Display lg", "36 / 1.2 / -0.02em: page titles"],
-  ["text-display-md font-medium", "Display md", "26 / 1.25: card titles"],
-  ["text-[17px]", "Body large", "17 / 1.6: intros"],
-  ["text-[15px]", "Body", "15 / 1.5: the app's default"],
-  ["text-[13px] text-muted-foreground", "Small", "13: meta, captions"],
+  ["font-display text-display-2xl font-medium", "Display 2xl", "PP Lettra Mono 72 / 1.1: the landing hero"],
+  ["font-display text-display-xl font-medium", "Display xl", "PP Lettra Mono 52 / 1.15: section heads"],
+  ["font-display text-display-lg font-medium", "Display lg", "PP Lettra Mono 36 / 1.2: page titles"],
+  ["font-display text-display-md font-medium", "Display md", "PP Lettra Mono 26 / 1.25: card titles"],
+  ["font-display text-display-md font-light", "Ultralight", "PP Lettra Mono Ultralight: the contrast weight"],
+  ["text-[17px]", "Body large", "Switzer 17 / 1.6: intros"],
+  ["text-[15px]", "Body", "Switzer 15 / 1.5: the app's default"],
+  ["text-[13px] text-muted-foreground", "Small", "Switzer 13: meta, captions"],
   ["eyebrow", "Eyebrow", "JetBrains Mono 12, uppercase, +0.04em"],
 ];
 
@@ -121,7 +122,7 @@ export function BrandPage() {
         <div className="mx-auto flex h-14 max-w-[1100px] items-center gap-3 px-6">
           <Link to="/" className="flex items-center gap-2.5">
             <Logo size={24} />
-            <span className="text-[17px] font-semibold tracking-[-0.02em]">shipwith</span>
+            <Wordmark className="text-[17px]" />
           </Link>
           <span className="text-muted-foreground">/ brand</span>
           <div className="ml-auto w-[220px]">
@@ -138,14 +139,15 @@ export function BrandPage() {
           </p>
         </div>
 
-        <Block id="logo" title="Logo" sub="The mark sits on an ink tile and inverts with the theme. Keep clear space of half the tile around it, and don't recolour, stretch or put it on busy imagery.">
+        <Block id="logo" title="Logo" sub="Sail: a hull and a stepped sail on the type's grid, with the mint pennant as the one accent. On its Night tile in light mode; the tile inverts in dark mode. Keep clear space of half the tile around it, and don't recolour, stretch or put it on busy imagery.">
           <div className="flex flex-wrap items-center gap-8 rounded-xl bg-card p-8">
             <Logo size={64} />
+            <Logo size={44} tile={false} />
             <span className="flex items-center gap-3">
               <Logo size={36} />
-              <span className="text-[28px] font-semibold tracking-[-0.02em]">shipwith</span>
+              <Wordmark className="text-[30px]" />
             </span>
-            <span className="text-[13px] text-muted-foreground">Wordmark: Switzer Semibold, lowercase, -0.02em.</span>
+            <span className="text-[13px] text-muted-foreground">Wordmark: PP Lettra Mono Medium, lowercase, -0.03em. The mark is the height of two lines of the wordmark when they stack.</span>
           </div>
         </Block>
 
@@ -164,7 +166,7 @@ export function BrandPage() {
           </div>
         </Block>
 
-        <Block id="type" title="Type" sub="Switzer (Indian Type Foundry) for everything, PP Neue Montreal italic (Pangram Pangram) for rare editorial accents, JetBrains Mono for code, times, IDs and eyebrows. Weights: 400 body, 500 headings and labels, 600 the wordmark only.">
+        <Block id="type" title="Type" sub="PP Lettra Mono (Pangram Pangram) is the brand face: the wordmark, headings and the odd accent word, Medium with Ultralight for contrast. Switzer (Indian Type Foundry) for body text and UI, JetBrains Mono for code, times, IDs and eyebrows. Weights: 400 body, 500 headings, labels and the wordmark.">
           <div className="divide-y divide-border rounded-xl bg-card">
             {TYPE.map(([cls, name, spec]) => (
               <div key={name} className="flex flex-col gap-1 px-6 py-5 sm:flex-row sm:items-baseline sm:gap-6">
@@ -174,7 +176,7 @@ export function BrandPage() {
               </div>
             ))}
             <div className="px-6 py-5">
-              <span className="font-accent text-[32px] italic">PP Neue Montreal italic, for one word at a time.</span>
+              <span className="font-accent text-[32px] italic">PP Lettra Mono italic, for one word at a time.</span>
             </div>
           </div>
         </Block>

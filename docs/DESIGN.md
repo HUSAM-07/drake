@@ -76,11 +76,11 @@ Rules:
 
 | Family | Source and licence | Use |
 | --- | --- | --- |
-| **Switzer** (variable, 100–900, and italic) | Indian Type Foundry via Fontshare, ITF Free Font License v2.0 | Everything: UI, headlines, the wordmark |
-| **PP Neue Montreal** italic | Pangram Pangram, commercial licence (bought) | Rare editorial accents on the landing page ("never", "Close the laptop."): one phrase at a time, `font-accent` |
+| **PP Lettra Mono** (Medium, Medium Italic, Ultralight) | Pangram Pangram, commercial licence (bought) | The brand face: the wordmark, every heading (`h1`–`h3`, `font-display`), and accent words (`font-accent`). Ultralight is the contrast weight |
+| **Switzer** (variable, 100–900, and italic) | Indian Type Foundry via Fontshare, ITF Free Font License v2.0 | Body text and UI |
 | **JetBrains Mono** | JetBrains, SIL OFL 1.1 | Code, SQL, times, IDs, eyebrows, the terminal |
 
-- **Weights:** 400 for body, 500 for headings and labels, 600 for the wordmark only.
+- **Weights:** 400 for body; 500 for headings, labels and the wordmark (PP Lettra Mono ships Medium for 400–700 and Ultralight for 100–300).
 - **Scale:** Cursor's, on a 15px root that becomes 16px from 900px wide.
 
 | Utility | Size / line-height / tracking | Use |
@@ -97,8 +97,8 @@ with their licences beside them.
 
 - **Switzer (FFL):** may not be subsetted, converted or renamed, and the files may not be
   redistributed publicly.
-- **PP Neue Montreal (Pangram Pangram):** a paid licence. Only the Italic file ships, as the
-  foundry's own OTF, unconverted. Web use needs the web licence tier; if the foundry supplies
+- **PP Lettra Mono (Pangram Pangram):** a paid licence. Only the three files the site uses ship
+  (Medium, Medium Italic, Ultralight), as the foundry's own OTFs, unconverted. Web use needs the web licence tier; if the foundry supplies
   WOFF2 files with it, use those instead. The full family stays out of git. The repository is private, so committing them is fine.
   Before the repository goes public, move them out of git: keep them in R2 or an untracked
   folder and copy them in at build time.
@@ -231,13 +231,35 @@ the sidebar or footer toggle or /brand. The choice is stored as `shipwith.theme`
 
 ## 8. Logo
 
-The mark sits on an ink tile that inverts with the theme (`<Logo />`). The wordmark is
-"shipwith", lowercase, in Switzer Semibold at −0.02em. Rules:
+The mark is **Sail**: a block hull and a stepped sail, with a small square pennant at the
+masthead. It's drawn on a 64-unit grid in whole units, the same square cell PP Lettra Mono's
+characters sit in, with outer corners rounded 5 units and inner ones 3. The pennant is the one
+accent.
+
+- **Colours (Night palette):**
+  - in light mode, a Night tile `#14161c`, a paper mark `#f4f5f7` and a mint pennant `#7cf2c4`;
+  - in dark mode the tile inverts: paper tile, Night mark, deep mint pennant `#119b72`, because
+    bright mint fades on light grounds;
+  - these are the `--logo-tile`, `--logo-mark` and `--logo-accent` tokens, plus
+    `--logo-accent-bare` for the bare mark, whose pennant sits on the page (deep mint on light
+    pages, bright mint on dark);
+  - the app's UI accent stays orange: Night is the logo's palette only.
+- **Components:**
+  - `<Logo />` draws the mark on its tile; `<Logo tile={false} />` draws the bare mark in the
+    text colour;
+  - `<Wordmark />` is "shipwith", lowercase, in PP Lettra Mono Medium at −0.03em.
+- **The default lockup is horizontal:** the mark (or tile) and the wordmark on one line.
+
+Rules:
 
 - keep clear space of half the tile on every side;
 - never recolour, stretch, outline or rotate the mark, and never place it on busy imagery;
-- the source geometry is in `scripts/brand-assets.mjs`, which generates the PNG and SVG icons
-  in `apps/web/public/brand/`.
+- the source geometry is in `scripts/brand-assets.mjs`. It generates:
+  - the SVG and PNG icons in `apps/web/public/brand/`, including maskable icons with the mark
+    inside the safe zone;
+  - the favicon;
+  - `apps/web/src/components/logo-paths.ts`, the paths `<Logo />` draws.
+- Edit the geometry there and run `node scripts/brand-assets.mjs`; never hand-copy the paths.
 
 ## 9. Voice
 
