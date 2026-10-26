@@ -1,0 +1,27 @@
+/* Progress (components/kobra/progress.tsx): the indeterminate bar slides across the track. */
+@keyframes k-progress-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+.k-progress-indeterminate {
+  width: 40%;
+  animation: k-progress-slide 1.5s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+.k-progress-indeterminate:dir(rtl) {
+  animation-direction: reverse;
+}
+[data-slot="progress-track"][data-paused] .k-progress-indeterminate {
+  animation-play-state: paused;
+}
+/* Reduced motion: no sweep; a quiet full-width hatch says "working, amount unknown". */
+@media (prefers-reduced-motion: reduce) {
+  .k-progress-indeterminate {
+    width: 100%;
+    animation: none;
+    opacity: 0.35;
+  }
+}

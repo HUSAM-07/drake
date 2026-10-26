@@ -1,0 +1,30 @@
+/* Image Generation: the dot clouds breathe while the image forms. */
+@keyframes k-imggen-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.k-imggen-cloud {
+  background-repeat: space;
+  mask-repeat: no-repeat;
+  -webkit-mask-repeat: no-repeat;
+  animation: k-imggen-breathe 2.4s ease-in-out infinite;
+}
+.k-imggen-cloud:nth-child(2) {
+  animation-delay: -0.8s;
+}
+.k-imggen-cloud:nth-child(3) {
+  animation-delay: -1.6s;
+}
+[data-paused] .k-imggen-cloud {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .k-imggen-cloud {
+    animation: none;
+  }
+}

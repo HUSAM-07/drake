@@ -1,0 +1,21 @@
+/* Reasoning Steps: a 3 × 3 dot grid that pulses round its ring while the model works. */
+@keyframes k-dotgrid {
+  0%,
+  100% {
+    opacity: 0.18;
+    transform: scale(0.8);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.k-dotgrid > span {
+  animation: k-dotgrid 1.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .k-dotgrid > span {
+    animation: none;
+    opacity: 0.6;
+  }
+}

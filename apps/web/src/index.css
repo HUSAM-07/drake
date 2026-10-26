@@ -137,6 +137,9 @@
   --destructive: var(--red);
   --destructive-foreground: var(--white);
   --destructive-subtle: color-mix(in oklab, var(--red) 12%, transparent);
+  /* Neutral news (Kobra's Alert "info", toasts): the chart blue, never a status. */
+  --info: var(--chart-3);
+  --info-subtle: color-mix(in oklab, var(--chart-3) 12%, transparent);
   --selection: color-mix(in oklab, var(--ink) 15%, transparent);
   /* Device mockups (Magic UI's iphone): the frame and the bezel. */
   --device: var(--tone-4);
@@ -280,6 +283,8 @@
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-destructive-subtle: var(--destructive-subtle);
+  --color-info: var(--info);
+  --color-info-subtle: var(--info-subtle);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -1037,3 +1042,88 @@
 .cm-result { --k: var(--chart-1); }
 .cm-web { --k: var(--chart-5); }
 .cm-image { --k: var(--chart-2); }
+
+/* ---------------------------------------------------------------- kobra
+   Shared bits for components/kobra/ (the Kobra component set rebuilt on our tokens). */
+@layer components {
+  /* Kobra's "raised" controls, flattened to our system: a hairline plus a faint lower edge
+     drawn from the ink, so depth stays tone and line, never a drop shadow. */
+  .k-raise {
+    box-shadow:
+      inset 0 0 0 1px var(--border),
+      inset 0 -1px 0 0 var(--border-faint);
+  }
+  .k-raise-strong {
+    box-shadow:
+      inset 0 0 0 1px var(--border-strong),
+      inset 0 -1.5px 0 0 var(--border);
+  }
+  /* The Push button's key edge: a solid ledge under the face that the press sinks into. */
+  .k-push {
+    box-shadow:
+      inset 0 0 0 1px var(--border-strong),
+      0 3px 0 0 var(--border-strong);
+  }
+  .k-push:active,
+  .k-push[data-pressed] {
+    box-shadow:
+      inset 0 0 0 1px var(--border-strong),
+      0 0 0 0 var(--border-strong);
+    transform: translateY(3px);
+  }
+  /* Dotted canvas (dropzones, image generation, halftone frames). */
+  .k-dots {
+    background-image: radial-gradient(circle at center, var(--border-strong) 0.6px, transparent 1px);
+    background-size: 10px 10px;
+  }
+  /* Hatched fill for pending or free spans (trace waterfall, diffs). */
+  .k-hatch {
+    background-image: repeating-linear-gradient(-45deg, transparent 0 5px, var(--border-strong) 5px 6px);
+  }
+  /* Fades content out at the scroll edges. */
+  .k-fade-x {
+    mask-image: linear-gradient(to right, transparent, black 1.5rem, black calc(100% - 1.5rem), transparent);
+  }
+  .k-fade-y {
+    mask-image: linear-gradient(to bottom, transparent, black 1.5rem, black calc(100% - 1.5rem), transparent);
+  }
+  @keyframes k-spin {
+    to { transform: rotate(360deg); }
+  }
+  @keyframes k-bar {
+    0% { opacity: 1; }
+    100% { opacity: 0.15; }
+  }
+  @keyframes k-arc {
+    0%, 100% { stroke-dasharray: 12 100; }
+    50% { stroke-dasharray: 62 100; }
+  }
+  @keyframes k-shimmer {
+    from { background-position: 150% 0; }
+    to { background-position: -50% 0; }
+  }
+  /* Skeleton and "thinking" text shimmer, both from the ink. */
+  .k-shimmer {
+    background: linear-gradient(90deg, var(--muted) 0%, var(--secondary) 50%, var(--muted) 100%);
+    background-size: 200% 100%;
+    animation: k-shimmer 1.6s linear infinite;
+  }
+  .k-shimmer-text {
+    background: linear-gradient(90deg, var(--muted-foreground) 0%, var(--foreground) 45%, var(--muted-foreground) 90%);
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: k-shimmer 2s linear infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .k-shimmer,
+    .k-shimmer-text {
+      animation: none;
+    }
+    .k-push:active,
+    .k-push[data-pressed] {
+      transform: none;
+    }
+  }
+}

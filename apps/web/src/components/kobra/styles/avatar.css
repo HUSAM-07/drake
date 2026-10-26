@@ -1,0 +1,29 @@
+/* Avatar group (components/kobra/avatar.tsx): overlap, a ring in the page colour, and a small
+   spread on hover or keyboard focus. Each child carries --i (its index) from AvatarGroup. */
+[data-slot="avatar-group"] > * {
+  box-shadow: 0 0 0 2px var(--background);
+  transition:
+    translate 250ms var(--ease-out),
+    margin 250ms var(--ease-out);
+}
+[data-slot="avatar-group"] > * + * {
+  margin-inline-start: calc(var(--avatar-overlap) * -1);
+}
+[data-slot="avatar-group"]:hover > *,
+[data-slot="avatar-group"]:focus-within > * {
+  translate: calc(var(--i, 0) * var(--avatar-overlap) * 0.35) 0;
+}
+[data-slot="avatar-group"] > [data-slot="avatar"]:hover,
+[data-slot="avatar-group"] > [data-slot="avatar"]:focus-visible {
+  translate: calc(var(--i, 0) * var(--avatar-overlap) * 0.35) -3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="avatar-group"] > * {
+    transition: none;
+  }
+  [data-slot="avatar-group"]:hover > *,
+  [data-slot="avatar-group"]:focus-within > *,
+  [data-slot="avatar-group"] > [data-slot="avatar"]:hover {
+    translate: none;
+  }
+}

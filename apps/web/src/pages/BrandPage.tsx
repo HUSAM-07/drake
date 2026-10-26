@@ -1,6 +1,6 @@
 // /brand: the living style guide. Everything here renders from the real tokens and components,
 // so it's also the page to check after changing the design system (docs/DESIGN.md).
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import * as Icons from "@/components/icons";
 import { GithubIcon, ModelMark, ServiceIcon, SlackIcon, Sparkle } from "@/components/Brand";
@@ -49,7 +49,7 @@ function Swatch({ token, note }: { token: string; note: string }) {
     probe.remove();
   }, [token, theme]);
   return (
-    <div className="flex items-center gap-3 rounded-lg bg-card p-2.5">
+    <div className="flex min-w-0 items-center gap-3 rounded-lg bg-card p-2.5">
       <span className="h-10 w-10 shrink-0 rounded-md ring-1 ring-border" style={{ background: `var(--${token})` }} />
       <span className="min-w-0">
         <span className="block font-mono text-[12.5px]">--{token}</span>
@@ -104,6 +104,9 @@ const sampleMigration: MigrationView = {
     },
   ],
 };
+
+// The Kobra set is large, so it loads on its own after the rest of the page.
+const KobraSection = lazy(() => import("./brand/kobra/KobraSection").then((m) => ({ default: m.KobraSection })));
 
 const ICONS = Object.entries(Icons).filter(([n, v]) => typeof v === "object" && n !== "default" && /^[A-Z]/.test(n)) as [string, Icons.IconComponent][];
 
@@ -196,7 +199,7 @@ export function BrandPage() {
         </Block>
 
         <Block id="components" title="Components" sub="shadcn/ui (new-york, Radix) for primitives; Magic UI, Spectrum UI and AffectUI for richer pieces, each recoloured to the tokens and drawn with Phosphor. Product components below are the real ones.">
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid gap-4 *:min-w-0 lg:grid-cols-2">
             <div className="space-y-5 rounded-xl bg-card p-6">
               <h3 className="text-[15px] font-medium">Buttons</h3>
               <div className="flex flex-wrap gap-2">
@@ -264,7 +267,7 @@ export function BrandPage() {
               </div>
             </div>
           </div>
-          <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div className="mt-4 grid gap-4 *:min-w-0 lg:grid-cols-2">
             <div className="rounded-xl bg-card p-6">
               <h3 className="mb-4 text-[15px] font-medium">Approval: email draft (AffectUI)</h3>
               <EmailCard
@@ -324,6 +327,12 @@ export function BrandPage() {
               </div>
             ))}
           </div>
+        </Block>
+
+        <Block id="kobra" title="Kobra components" sub="The full Kobra set (kobra.systems/components), rebuilt in components/kobra/ on our tokens, icons and motion: every variant and state, keyboard and screen-reader behaviour, reduced motion and phone widths. Paid Kobra components are original implementations from their observed behaviour; nothing is copied.">
+          <Suspense fallback={<div className="h-40 rounded-xl bg-card" />}>
+            <KobraSection />
+          </Suspense>
         </Block>
 
         <Block id="voice" title="Voice" sub="Plain, specific, a little dry. Say what happened and what's next. No exclamation marks, no 'seamless', no 'unleash'.">

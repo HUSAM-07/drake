@@ -1,0 +1,55 @@
+/* Text and controls over photos and video (carousel, video, navigation-menu's featured card).
+   A photo is dark or light whatever the theme, so these stay light-on-dark in both themes:
+   the scrim is built from --overlay (an ink veil in light mode, black in dark) and the text is
+   --white. */
+.k-on-media {
+  color: var(--white);
+}
+.k-on-media-muted {
+  color: color-mix(in oklab, var(--white) 78%, transparent);
+}
+.k-scrim-b {
+  background-image:
+    linear-gradient(to top, var(--overlay), transparent 75%),
+    linear-gradient(to top, var(--overlay), transparent 45%);
+}
+.k-scrim-t {
+  background-image:
+    linear-gradient(to bottom, var(--overlay), transparent 60%),
+    linear-gradient(to bottom, var(--overlay), transparent 35%);
+}
+/* Frosted control: a translucent veil, a blur and a light hairline. */
+.k-media-glass {
+  background: color-mix(in oklab, var(--overlay) 70%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.5);
+  backdrop-filter: blur(14px) saturate(1.5);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--white) 18%, transparent);
+}
+.k-media-glass-strong {
+  background: var(--overlay);
+  -webkit-backdrop-filter: blur(28px) saturate(1.2);
+  backdrop-filter: blur(28px) saturate(1.2);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--white) 10%, transparent);
+}
+.k-media-hover:hover {
+  background-color: color-mix(in oklab, var(--white) 16%, transparent);
+}
+/* A light range input for over-video volume. */
+.k-media-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: var(--white);
+}
+.k-media-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--white);
+}
+.k-media-range::-moz-range-track {
+  background: transparent;
+}

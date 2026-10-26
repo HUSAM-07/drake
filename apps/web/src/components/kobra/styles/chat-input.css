@@ -1,0 +1,73 @@
+/* Chat Input's voice glow (our take on Kobra's Voice Glow): while the composer listens, a soft
+   band of the chart hues sweeps around its border, with a blurred bloom behind it whose strength
+   follows the input level (--ci-level, 0–1, set from script). Tokens only. */
+@property --ci-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@layer components {
+  .ci-ring,
+  .ci-bloom {
+    position: absolute;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 400ms var(--ease-out);
+    background: conic-gradient(
+      from var(--ci-angle),
+      transparent 0deg,
+      color-mix(in oklab, var(--chart-3) 85%, transparent) 50deg,
+      color-mix(in oklab, var(--chart-4) 75%, transparent) 115deg,
+      color-mix(in oklab, var(--chart-6) 60%, transparent) 170deg,
+      transparent 230deg,
+      transparent 360deg
+    );
+    animation: ci-sweep 3.2s linear infinite;
+    animation-play-state: paused;
+  }
+  /* The band on the border itself: the gradient masked down to a 1.5px ring. */
+  .ci-ring {
+    inset: -1px;
+    padding: 1.5px;
+    -webkit-mask:
+      linear-gradient(var(--foreground) 0 0) content-box,
+      linear-gradient(var(--foreground) 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(var(--foreground) 0 0) content-box exclude,
+      linear-gradient(var(--foreground) 0 0);
+  }
+  /* The bloom behind the surface; only its edges show around the composer. */
+  .ci-bloom {
+    inset: -5px;
+    filter: blur(14px);
+    z-index: -2;
+  }
+  [data-listening] > .ci-ring {
+    opacity: 1;
+    animation-play-state: running;
+  }
+  [data-listening] > .ci-bloom {
+    opacity: calc(0.18 + var(--ci-level, 0.3) * 0.55);
+    animation-play-state: running;
+    transition: opacity 120ms linear;
+  }
+  [data-listening][data-offscreen] > .ci-ring,
+  [data-listening][data-offscreen] > .ci-bloom {
+    animation-play-state: paused;
+  }
+  @keyframes ci-sweep {
+    to {
+      --ci-angle: 360deg;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ci-ring,
+    .ci-bloom {
+      animation: none;
+      --ci-angle: 200deg;
+    }
+  }
+}
