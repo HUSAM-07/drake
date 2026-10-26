@@ -80,7 +80,9 @@ async function immutable(request) {
   const cached = await caches.match(request);
   if (cached) return cached;
   const res = await fetch(request);
-  if (res.ok) {
+  // Never keep an HTML page under an asset's URL (a server's single-page fallback for a file that
+  // isn't there): cached, it would stand in for that file until the cache is replaced.
+  if (res.ok && !res.headers.get("content-type")?.includes("text/html")) {
     const copy = res.clone();
     caches.open(CACHE).then((c) => c.put(request, copy));
   }
