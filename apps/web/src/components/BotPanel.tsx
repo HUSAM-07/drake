@@ -1,11 +1,12 @@
 import { Activity, Bell, Brain, ChevronDown, Copy, Languages, LayoutGrid, Pin, Play, Plus, Repeat, Settings2, Trash2, User, Volume2, X } from "@/components/icons";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { avatarColor, describeCron, isValidCron, parseAvatar, type BotSummary, type MemoryItem, type Routine, type RunRecord } from "@shipwith/core";
+import { avatarColor, describeCron, isValidCron, parseAvatar, type BotSummary, type MemoryItem, type ProviderId, type Routine, type RunRecord } from "@shipwith/core";
 import { AvatarEditor, type AvatarValue } from "./avatar/AvatarEditor";
 import { BotOverview } from "./BotOverview";
 import { speak } from "./chat/MessageActions";
 import { api } from "../lib/api";
+import { PROVIDER_MENU, recommendedFor } from "../lib/models";
 import { actions, toast, useStore } from "../lib/store";
 import { Toggle } from "./controls";
 import { Field, Segmented, timeAgo } from "./ui";
@@ -193,19 +194,19 @@ function EditRow({ label, top, children }: { label: string; top?: boolean; child
 function Advanced({ bot }: { bot: BotSummary }) {
   const projects = useStore((s) => s.projects);
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ model: bot.model ?? "", timezone: bot.timezone, projectId: bot.projectId ?? "", heartbeat: bot.heartbeatMinutes ? String(bot.heartbeatMinutes) : "" });
+  const [form, setForm] = useState({ provider: bot.provider ?? ("openrouter" as ProviderId), model: bot.model ?? "", timezone: bot.timezone, projectId: bot.projectId ?? "", heartbeat: bot.heartbeatMinutes ? String(bot.heartbeatMinutes) : "" });
   const [webhook, setWebhook] = useState("");
   const [saving, setSaving] = useState(false);
   const navigate = useNavigate();
   useEffect(() => {
-    setForm({ model: bot.model ?? "", timezone: bot.timezone, projectId: bot.projectId ?? "", heartbeat: bot.heartbeatMinutes ? String(bot.heartbeatMinutes) : "" });
+    setForm({ provider: bot.provider ?? "openrouter", model: bot.model ?? "", timezone: bot.timezone, projectId: bot.projectId ?? "", heartbeat: bot.heartbeatMinutes ? String(bot.heartbeatMinutes) : "" });
     if (open) api.bot(bot.id).then((b) => setWebhook(b.webhookUrl)).catch(() => {});
   }, [bot.id, open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async () => {
     setSaving(true);
     try {
-      const b = await api.updateBot(bot.id, { model: form.model || null, timezone: form.timezone, projectId: form.projectId || null, heartbeatMinutes: form.heartbeat ? Number(form.heartbeat) : null } as Partial<BotSummary>);
+      const b = await api.updateBot(bot.id, { model: form.model || null, provider: form.provider, timezone: form.timezone, projectId: form.projectId || null, heartbeatMinutes: form.heartbeat ? Number(form.heartbeat) : null } as Partial<BotSummary>);
       actions.upsertBot(b);
       toast("Saved", "ok");
     } catch (err) {
@@ -244,9 +245,21 @@ function Advanced({ bot }: { bot: BotSummary }) {
               </select>
             </Field>
           </div>
-          <Field label="Model (OpenRouter id)" hint="Or pick one from the model menu in the composer. Empty uses the server default.">
-            <input className="input font-mono text-[12.5px]" placeholder="anthropic/claude-sonnet-5.5" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
-          </Field>
+          <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
+            <Field label="Provider">
+              <select className="input" value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value as ProviderId, model: "" })}>
+                {PROVIDER_MENU.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Model id">
+              <input className="input font-mono text-[12.5px]" placeholder={form.provider === "litellm" ? "your proxy's model name" : (recommendedFor(form.provider)[2]?.id ?? recommendedFor(form.provider)[0]?.id ?? "")} value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
+            </Field>
+          </div>
+          <p className="-mt-2 text-[12px] text-muted-foreground">Or pick one from the model menu in the composer. An empty model uses the provider's default.</p>
           <Field label="Heartbeat (minutes)" hint="Off by default. Each heartbeat goes through a cheap gate model first, so a quiet agent costs almost nothing.">
             <input className="input" type="number" min={5} placeholder="off" value={form.heartbeat} onChange={(e) => setForm({ ...form, heartbeat: e.target.value })} />
           </Field>

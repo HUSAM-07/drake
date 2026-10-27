@@ -8,7 +8,8 @@ import { IntegrationTile } from "../IntegrationLogo";
 import { cn } from "@/lib/utils";
 import { CharacterAvatar } from "../avatar/CharacterAvatar";
 import { CodeAndDeployCards, type CodeCard } from "../coding/ConnectCards";
-import { GOOGLE_RESULT, GoogleCard, OpenRouterCard, SlackCard, SupabaseCard, TelegramCard, TerminalCard } from "../connect/cards";
+import { ProviderTile } from "../ProviderMark";
+import { GOOGLE_RESULT, GoogleCard, OpenRouterCard, ProviderKeyCard, SlackCard, SupabaseCard, TelegramCard, TerminalCard } from "../connect/cards";
 import { api } from "../../lib/api";
 import { useConnections, type AppId } from "../../lib/connections";
 import { actions, toast, useStore } from "../../lib/store";
@@ -41,6 +42,10 @@ const code = (only: CodeCard) => <CodeAndDeployCards only={only} />;
 
 export const APPS: AppDef[] = [
   { id: "openrouter", name: "OpenRouter", category: "Models", blurb: "Model access for every agent, on your own key and credits.", mark: <IntegrationTile name="openrouter" />, card: <OpenRouterCard /> },
+  { id: "anthropic", name: "Anthropic", category: "Models", blurb: "Claude models directly, on your Anthropic API key.", mark: <ProviderTile provider="anthropic" />, card: <ProviderKeyCard provider="anthropic" /> },
+  { id: "openai", name: "OpenAI", category: "Models", blurb: "GPT models directly, on your OpenAI API key.", mark: <ProviderTile provider="openai" />, card: <ProviderKeyCard provider="openai" /> },
+  { id: "xai", name: "xAI", category: "Models", blurb: "Grok models directly, on your xAI API key.", mark: <ProviderTile provider="xai" />, card: <ProviderKeyCard provider="xai" /> },
+  { id: "litellm", name: "LiteLLM", category: "Models", blurb: "Your own LiteLLM proxy: its models, keys and budgets.", mark: <ProviderTile provider="litellm" />, card: <ProviderKeyCard provider="litellm" /> },
   { id: "google", name: "Google", category: "Email and docs", blurb: "Send Gmail with your approval, and read and write Drive and Docs.", mark: <IntegrationTile name="google" />, card: <GoogleCard /> },
   { id: "supabase", name: "Supabase", category: "Database", blurb: "Query your databases and run migrations you can watch live.", mark: <IntegrationTile name="supabase" />, card: <SupabaseCard /> },
   { id: "github", name: "GitHub", category: "Code", blurb: "Pick the repositories coding agents work on. They open PRs; you merge.", mark: <IntegrationTile name="github" />, card: code("github") },

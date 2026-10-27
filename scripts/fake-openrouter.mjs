@@ -66,6 +66,8 @@ function checkAppleSecret(secret, clientId) {
   return null;
 }
 
+/** Calls to the direct model providers, drained by GET /provider-calls. */
+const providerCalls = [];
 const text = (m) => (typeof m?.content === "string" ? m.content : Array.isArray(m?.content) ? m.content.map((p) => p.text ?? "").join("") : "");
 let n = 0;
 const call = (name, args) => ({ id: `call_${++n}`, type: "function", function: { name, arguments: JSON.stringify(args) } });
@@ -308,6 +310,57 @@ const server = http.createServer(async (req, res) => {
       ? json(200, { key: "sk-or-v1-fake-oauth-key-9876" })
       : json(403, { error: { message: "Invalid code or code_verifier" } });
   }
+  // OpenRouter's public catalogue, with per-token prices: the server prices direct-provider calls from it.
+  if (url.pathname === "/models") {
+    return json(200, {
+      data: [
+        { id: "anthropic/claude-sonnet-5.5", pricing: { prompt: "0.000003", completion: "0.000015", input_cache_read: "0.0000003" } },
+        { id: "anthropic/claude-haiku-5.5", pricing: { prompt: "0.000001", completion: "0.000005", input_cache_read: "0.0000001" } },
+        { id: "openai/gpt-5.6-terra", pricing: { prompt: "0.0000025", completion: "0.00001" } },
+        { id: "x-ai/grok-4.7", pricing: { prompt: "0.000003", completion: "0.000015" } },
+      ],
+    });
+  }
+  // Direct model providers (each on its own key): Anthropic's Messages API, and OpenAI, xAI and a
+  // LiteLLM proxy on the OpenAI format. Every call is recorded for the e2e (GET /provider-calls).
+  const direct = url.pathname.match(/^\/(anthropic|openai|xai|litellm)(\/.*)$/);
+  if (direct) {
+    const [, provider, path] = direct;
+    const key = provider === "anthropic" ? req.headers["x-api-key"] : (req.headers.authorization ?? "").replace(/^Bearer /, "");
+    if (key !== `sk-${provider}-e2e`) return provider === "anthropic" ? json(401, { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }) : json(401, { error: { message: "Incorrect API key provided" } });
+    if (req.method === "GET" && /\/models$/.test(path)) {
+      const ids = { anthropic: ["claude-sonnet-5-5", "claude-haiku-5-5"], openai: ["gpt-5.6-terra", "gpt-5.6-luna", "text-embedding-4", "gpt-5.6-realtime"], xai: ["grok-4.7"], litellm: ["team-claude", "team-fast"] }[provider];
+      return json(200, { data: ids.map((id) => ({ id, type: "model" })) });
+    }
+    const body = JSON.parse(raw || "{}");
+    if (provider === "anthropic" && path === "/v1/messages") {
+      // Into the OpenAI format the scripted model reads, and its answer back out.
+      const msgs = [...(body.system?.length ? [{ role: "system", content: body.system.map((b) => b.text).join("\n") }] : [])];
+      for (const t of body.messages ?? []) {
+        const blocks = typeof t.content === "string" ? [{ type: "text", text: t.content }] : t.content;
+        if (t.role === "assistant") {
+          msgs.push({ role: "assistant", content: blocks.filter((b) => b.type === "text").map((b) => b.text).join(""), tool_calls: blocks.filter((b) => b.type === "tool_use").map((b) => ({ id: b.id, type: "function", function: { name: b.name, arguments: JSON.stringify(b.input) } })) });
+        } else {
+          for (const b of blocks.filter((x) => x.type === "tool_result")) msgs.push({ role: "tool", tool_call_id: b.tool_use_id, content: b.content });
+          const rest = blocks.filter((x) => x.type !== "tool_result").map((b) => (b.type === "image" ? { type: "image_url", image_url: { url: b.source.url ?? "" } } : { type: "text", text: b.text }));
+          if (rest.length) msgs.push({ role: "user", content: rest });
+        }
+      }
+      const tools = (body.tools ?? []).map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.input_schema } }));
+      providerCalls.push({ provider, model: body.model, cached: !!body.system?.some((b) => b.cache_control) });
+      const r = reply({ ...body, messages: msgs, tools });
+      const content = [...(r.content ? [{ type: "text", text: r.content }] : []), ...(r.tool_calls ?? []).map((c) => ({ type: "tool_use", id: c.id, name: c.function.name, input: JSON.parse(c.function.arguments) }))];
+      return json(200, { id: `msg_${Date.now()}`, type: "message", role: "assistant", model: body.model, content, stop_reason: r.tool_calls ? "tool_use" : "end_turn", usage: { input_tokens: 200, cache_read_input_tokens: 1000, cache_creation_input_tokens: 0, output_tokens: 40 } });
+    }
+    if (path.endsWith("/chat/completions")) {
+      providerCalls.push({ provider, model: body.model });
+      const r = reply(body);
+      // Direct providers report usage but not cost (OpenRouter's usage.cost is its own).
+      return json(200, { id: `cmpl-${Date.now()}`, model: body.model, choices: [{ index: 0, finish_reason: r.tool_calls ? "tool_calls" : "stop", message: { role: "assistant", content: r.content ?? "", tool_calls: r.tool_calls } }], usage: { prompt_tokens: 1200, completion_tokens: 40, prompt_tokens_details: { cached_tokens: 0 } } });
+    }
+    return json(404, { error: `fake ${provider}: no route ${req.method} ${path}` });
+  }
+  if (url.pathname === "/provider-calls") return json(200, providerCalls.splice(0));
   if (url.pathname.endsWith("/chat/completions")) {
     const body = JSON.parse(raw);
     const sys0 = text(body.messages?.[0]);

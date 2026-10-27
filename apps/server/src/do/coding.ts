@@ -15,7 +15,6 @@ import {
   id as newId,
   RUNNER_LIMITS,
   RUNNER_PROTOCOL,
-  OpenRouter,
   specPrompt,
   suggestSpecEdit,
   type SpecEditResult,
@@ -38,6 +37,7 @@ import {
 } from "@shipwith/core";
 import { backendVars, cloudflareConnector, serverTarget } from "../connectors/deploy";
 import { scm } from "../connectors/github";
+import { resolveLLM } from "../connectors/llm";
 import { resolveOpenRouterKey } from "../connectors/openrouter";
 import type { Env } from "../env";
 import { notify } from "../notifications";
@@ -306,11 +306,11 @@ export class CodingPipeline {
     const t = await this.task(taskId);
     if (t.stage !== "spec_review" || !t.spec) throw new Error("[bad_stage] The spec can be edited while it's in review");
     const p = await this.project(t.project_id);
-    const key = await resolveOpenRouterKey(this.env, this.accountId());
-    if (!key) throw new Error("[no_key] Quick edits run on your OpenRouter key: connect one in the Marketplace");
+    // The coding agent's model is an OpenRouter id, so quick edits run on the OpenRouter key.
+    const llm = await resolveLLM(this.env, this.accountId(), "openrouter");
+    if (!llm) throw new Error("[no_key] Quick edits run on your OpenRouter key: connect one in the Marketplace");
     const kind = input.selection ? "selection" : "document";
     this.addSpecMessage(t.id, "user", input.instruction, kind);
-    const llm = new OpenRouter({ apiKey: key, baseUrl: this.env.OPENROUTER_BASE_URL, appUrl: this.env.PUBLIC_URL, appName: "shipwith" });
     const model = p.coding.agent?.model || this.env.DEFAULT_MODEL;
     const r = await suggestSpecEdit(llm, model, { spec: t.spec, instruction: input.instruction, selection: input.selection, title: t.title, repo: p.coding.repo?.fullName ?? "" });
     this.addSpecMessage(t.id, "agent", r.note || (kind === "selection" ? "Suggested a rewrite of the selection." : "Suggested a revision of the spec."), kind);

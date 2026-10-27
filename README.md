@@ -68,9 +68,15 @@ pnpm --filter @shipwith/server dev                          # http://localhost:8
 
 Open http://localhost:8787 and sign up. Your first bot, **Primary**, is already there.
 
-shipwith is bring-your-own-key: each account connects its own OpenRouter key under
-*Connect apps*, either through OpenRouter's one-click login or by pasting a key. Bots on
-accounts without a key reply with a link to connect one. The server's
+shipwith is bring-your-own-key. Each account connects its own OpenRouter key under
+*Connect apps*, either through OpenRouter's one-click login or by pasting a key.
+
+A bot can also run directly on Anthropic, OpenAI or xAI, or on the account's own LiteLLM
+proxy (its URL plus a key). The provider is picked in the composer's model menu, and each
+key is checked against the provider's model list before it's saved, encrypted.
+
+Calls to direct providers are priced from OpenRouter's published per-token rates. Bots
+whose provider has no key reply with a link to connect one. The server's
 `OPENROUTER_API_KEY` is only a fallback for accounts whose email is listed in
 `SHARED_KEY_EMAILS`.
 For live UI development, run `pnpm --filter @shipwith/web dev` (port 5173; it proxies

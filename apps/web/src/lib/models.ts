@@ -1,6 +1,8 @@
-// Models for the composer's model menu: a short recommended list (checked against OpenRouter's
-// catalogue, October 2026) plus OpenRouter's live catalogue for search, tool-capable models only.
-import { modelVendor, type ModelVendor } from "@shipwith/core";
+// Models for the composer's model menu, per provider: a short recommended list for each (OpenRouter's
+// checked against its catalogue, October 2026) plus the live list for search. OpenRouter's catalogue
+// is public; a direct provider's comes from the server, which asks with the account's key.
+import { modelLabel, modelVendor, type ModelVendor, type ProviderId } from "@shipwith/core";
+import { api } from "./api";
 
 export interface ModelChoice {
   id: string;
@@ -25,6 +27,35 @@ export const RECOMMENDED: ModelChoice[] = [
   { id: "moonshotai/kimi-k3", label: "Kimi K3" },
   { id: "qwen/qwen3.8-max-prime", label: "Qwen3.8 Max Prime" },
 ];
+
+/** Each direct provider's own model ids (OpenRouter's are RECOMMENDED above). */
+const DIRECT: Partial<Record<ProviderId, ModelChoice[]>> = {
+  anthropic: [
+    { id: "claude-fable-5-1", label: "Fable 5.1", tier: "Most capable" },
+    { id: "claude-opus-5-5", label: "Opus 5.5", tier: "Deep work" },
+    { id: "claude-sonnet-5-5", label: "Sonnet 5.5", tier: "Balanced" },
+    { id: "claude-haiku-5-5", label: "Haiku 5.5", tier: "Fast" },
+  ],
+  openai: [
+    { id: "gpt-5.6-sol", label: "GPT-5.6 Sol", tier: "Deep work" },
+    { id: "gpt-5.6-terra", label: "GPT-5.6 Terra", tier: "Balanced" },
+    { id: "gpt-5.6-luna", label: "GPT-5.6 Luna", tier: "Fast" },
+  ],
+  xai: [{ id: "grok-4.7", label: "Grok 4.7" }],
+};
+
+/** The recommended models for a provider (a LiteLLM proxy's names are its own: none). */
+export const recommendedFor = (p: ProviderId): ModelChoice[] => (p === "openrouter" ? RECOMMENDED : (DIRECT[p] ?? []));
+
+/** The providers in the model menu, in order. */
+export const PROVIDER_MENU: { id: ProviderId; label: string; note: string }[] = [
+  { id: "openrouter", label: "OpenRouter", note: "Any model, on one key" },
+  { id: "anthropic", label: "Anthropic", note: "Claude, on your Anthropic key" },
+  { id: "openai", label: "OpenAI", note: "GPT, on your OpenAI key" },
+  { id: "xai", label: "xAI", note: "Grok, on your xAI key" },
+  { id: "litellm", label: "LiteLLM", note: "Your own proxy's models" },
+];
+export const providerLabel = (p: ProviderId | null | undefined) => PROVIDER_MENU.find((x) => x.id === (p ?? "openrouter"))?.label ?? "OpenRouter";
 
 export const VENDORS: { id: ModelVendor | "all"; label: string }[] = [
   { id: "all", label: "All" },
@@ -52,8 +83,28 @@ export function liveModels(): Promise<ModelChoice[]> {
   return catalogue;
 }
 
-export function choiceLabel(id: string | null | undefined, fallback: string): string {
-  return RECOMMENDED.find((m) => m.id === id)?.label ?? fallback;
+const direct = new Map<ProviderId, Promise<ModelChoice[]>>();
+
+/** A direct provider's models for this account's key, cached for the session (cleared when keys change). */
+export function providerModels(p: ProviderId): Promise<ModelChoice[]> {
+  if (p === "openrouter") return liveModels();
+  let list = direct.get(p);
+  if (!list) {
+    list = api
+      .providerModels(p)
+      .then((r) => r.models.map((id) => ({ id, label: recommendedFor(p).find((m) => m.id === id)?.label ?? (p === "litellm" ? id : modelLabel(id)) })))
+      .catch(() => {
+        direct.delete(p);
+        return [];
+      });
+    direct.set(p, list);
+  }
+  return list;
+}
+export const forgetProviderModels = (p?: ProviderId) => (p ? direct.delete(p) : direct.clear());
+
+export function choiceLabel(id: string | null | undefined, fallback: string, provider: ProviderId = "openrouter"): string {
+  return recommendedFor(provider).find((m) => m.id === id)?.label ?? fallback;
 }
 
 export const vendorOf = (id: string): ModelVendor => modelVendor(id);

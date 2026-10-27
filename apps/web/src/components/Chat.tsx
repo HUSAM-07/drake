@@ -39,6 +39,7 @@ import type { Entry } from "../lib/api";
 import { api } from "../lib/api";
 import { ACCEPTED_IMAGES, prepareImage } from "../lib/images";
 import { actions, freshIds, toast, useStore } from "../lib/store";
+import { providerLabel } from "../lib/models";
 import { EmailCard } from "./EmailCard";
 import { MigrationCard, SupabaseStatusLine } from "./MigrationCard";
 import { IntegrationLogo } from "./IntegrationLogo";
@@ -561,7 +562,9 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
   const entries = useStore((s) => s.messages[bot.id]);
   const approvals = useStore((s) => s.approvals);
   const activity = useStore((s) => s.activity[bot.id]);
-  const needsKey = useStore((s) => s.me?.openrouter && !s.me.openrouter.connected);
+  // The bot's own provider needs a key (OpenRouter unless it runs on another).
+  const provider = bot.provider ?? "openrouter";
+  const needsKey = useStore((s) => (s.me?.providers ? s.me.providers[provider]?.connected === false : provider === "openrouter" && !!s.me?.openrouter && !s.me.openrouter.connected));
   const supabaseOn = useStore((s) => !!s.supabase?.configured);
   const project = useStore((s) => (bot.projectId ? s.projects.find((p) => p.id === bot.projectId) : undefined));
   const mentions = useMemo<Mention[]>(() => (supabaseOn ? [{ name: "Supabase", description: "Databases, auth and storage", icon: <IntegrationLogo name="supabase" size={17} /> }] : []), [supabaseOn]);
@@ -766,8 +769,10 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
         hint={working ? "Working — new messages join the current run" : undefined}
         notice={
           needsKey && (
-            <Link to="/app/connect" className="flex items-center justify-between gap-3 rounded-2xl bg-card px-4 py-2.5 text-[13px] ring-1 ring-border hover:text-foreground">
-              <span className="text-foreground-2">Connect your OpenRouter key so {bot.name} can reply.</span>
+            <Link to={`/app/settings/marketplace/${provider}`} className="flex items-center justify-between gap-3 rounded-2xl bg-card px-4 py-2.5 text-[13px] ring-1 ring-border hover:text-foreground">
+              <span className="text-foreground-2">
+                Connect your {providerLabel(provider)} {provider === "litellm" ? "proxy" : "key"} so {bot.name} can reply.
+              </span>
               <span className="shrink-0 font-medium">Connect →</span>
             </Link>
           )

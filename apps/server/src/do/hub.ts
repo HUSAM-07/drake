@@ -1,9 +1,9 @@
 // AccountHub: one Durable Object per account. Fans realtime events out to every
 // connected web/CLI client (hibernatable WebSockets) and owns group-chat threads.
 import { DurableObject } from "cloudflare:workers";
-import { estimateTask, id as newId, OpenRouter, parseRunnerMessage, type AgentEvent, type ClientEvent, type CodingEvent, type CodingTask, type JobResult, type RunnerInfo, type ScmEvent, type ServerEvent, type SpecEditResult, type SpecMessage, type Task, type TranscriptEntry } from "@shipwith/core";
+import { estimateTask, id as newId, parseRunnerMessage, type AgentEvent, type ClientEvent, type CodingEvent, type CodingTask, type JobResult, type RunnerInfo, type ScmEvent, type ServerEvent, type SpecEditResult, type SpecMessage, type Task, type TranscriptEntry } from "@shipwith/core";
 import { boardTasks, getProject, toTask, type TaskRow } from "../board";
-import { resolveOpenRouterKey } from "../connectors/openrouter";
+import { resolveLLM } from "../connectors/llm";
 import type { Env } from "../env";
 import { CodingPipeline, type RunnerAttachment } from "./coding";
 import { DONE_KINDS, notify } from "../notifications";
@@ -229,9 +229,9 @@ export class AccountHub extends DurableObject<Env> {
 
   private async estimate(accountId: string, t: TaskRow): Promise<void> {
     try {
-      const key = await resolveOpenRouterKey(this.env, accountId);
-      if (!key) return;
-      const llm = new OpenRouter({ apiKey: key, baseUrl: this.env.OPENROUTER_BASE_URL, appUrl: this.env.PUBLIC_URL, appName: "shipwith" });
+      // FAST_MODEL is an OpenRouter id; without that key, tasks just go unestimated.
+      const llm = await resolveLLM(this.env, accountId, "openrouter");
+      if (!llm) return;
       const est = await estimateTask(llm, this.env.FAST_MODEL, t.title, t.body);
       // Only fill in what the user hasn't set by hand meanwhile.
       await this.env.DB.prepare(`UPDATE tasks SET estimate_min = ?, services = ? WHERE id = ? AND estimating = 1`).bind(est.minutes, JSON.stringify(est.services), t.id).run();

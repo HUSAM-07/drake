@@ -4,7 +4,6 @@ import { DurableObject } from "cloudflare:workers";
 import {
   EMPTY_USAGE,
   Harness,
-  OpenRouter,
   WAKE_PRIORITY,
   approvalEventName,
   fallbackCostPerMin,
@@ -26,6 +25,8 @@ import {
   type BotSummary,
   type ContextMapData,
   type HarnessStore,
+  type LLM,
+  type ProviderId,
   type MemoryItem,
   type MemoryScope,
   type NewEntry,
@@ -48,7 +49,7 @@ import {
 } from "@shipwith/core";
 import { deliverProactive, deliverReply, notifyApproval } from "../connectors/delivery";
 import { googleAvailable, googleTool } from "../connectors/google";
-import { noKeyMessage, resolveOpenRouterKey } from "../connectors/openrouter";
+import { noProviderKeyMessage, providerModels, resolveLLM } from "../connectors/llm";
 import { makeEngine } from "../engine";
 import { DONE_KINDS, markNotificationsRead, notifyOrThrow, type NotifyInput, type ReadWhere } from "../notifications";
 
@@ -145,8 +146,9 @@ export class BotAgent extends DurableObject<Env> {
     project: { name: string; description: string } | null;
     at: number;
   } | null = null;
-  /** The account's OpenRouter key, cached briefly. A missing key is never cached, so connecting one takes effect on the next step. */
-  private llmKey: { key: string; at: number } | null = null;
+  /** A client for the bot's provider on the account's key, cached briefly. A missing key is never
+   * cached, so connecting one takes effect on the next step. */
+  private llmCache: { provider: ProviderId; llm: LLM; at: number } | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -249,7 +251,7 @@ export class BotAgent extends DurableObject<Env> {
       unread: this.kvGet("unread", 0),
       attention,
       lastMessage: last ? { text: lastText.slice(0, 200), at: last.created_at } : null,
-      costPerMin: this.costPerMin() ?? fallbackCostPerMin(this.config().model ?? this.env.DEFAULT_MODEL),
+      costPerMin: this.costPerMin() ?? fallbackCostPerMin(this.config().model || this.models().main),
     };
   }
 
@@ -534,7 +536,7 @@ export class BotAgent extends DurableObject<Env> {
   /** Start a run for the next batch of pending events if nothing is running. */
   private async kick(): Promise<string | null> {
     // Resolve the key before the check-and-claim below, which must stay free of awaits.
-    const apiKey = await this.openRouterKey();
+    const llm = await this.llm();
     if (this.activeRun()) return null;
     const pending = this.sql.exec<InboxRow>(`SELECT * FROM inbox WHERE status = 'pending' ORDER BY received_at`).toArray().map((r) => this.rowToEvent(r));
     const batch = selectBatch(pending);
@@ -562,10 +564,10 @@ export class BotAgent extends DurableObject<Env> {
     for (const e of batch) this.sql.exec(`UPDATE inbox SET status = 'running', run_id = ? WHERE id = ?`, run.id, e.id);
     this.emitNow({ type: "run.status", botId: run.botId, run });
     this.emitNow({ type: "bot.updated", bot: { id: run.botId, status: "working" } });
-    if (!apiKey) {
+    if (!llm) {
       // No model access: a durable run could only fail (after the engine's retries), so finish
       // straight away through the harness, which posts the note and delivers it to the reply surface.
-      this.ctx.waitUntil(this.step(run.id, "finish-error", { kind: "finish", status: "failed", error: noKeyMessage(this.env) }).catch((err) => console.error("no-key finish failed", err)));
+      this.ctx.waitUntil(this.step(run.id, "finish-error", { kind: "finish", status: "failed", error: noProviderKeyMessage(this.env, this.provider()) }).catch((err) => console.error("no-key finish failed", err)));
       return run.id;
     }
     try {
@@ -657,7 +659,7 @@ export class BotAgent extends DurableObject<Env> {
     const run = this.sql.exec<{ data: string }>(`SELECT data FROM runs ORDER BY started_at DESC LIMIT 20`).toArray().map((r) => JSON.parse(r.data) as RunRecord).find((r) => r.thread === thread);
     return contextMap({
       prompt: { bot, coreMemory: store.coreMemory(), skills: store.skillsIndex(), team: store.team(), connections: store.connections?.() ?? [], project: store.project?.() ?? null },
-      model: bot.model || this.env.DEFAULT_MODEL,
+      model: bot.model || this.models().main,
       tools: [...CORE_TOOL_NAMES, ...(run && ACTIVE.has(run.status) ? run.loadedTools : [])],
       summary: store.compaction(thread)?.summary ?? null,
       history: store.history(thread),
@@ -755,7 +757,7 @@ export class BotAgent extends DurableObject<Env> {
   private async runStep(runId: string, name: string, input: StepInput): Promise<StepOutput> {
     await this.loadAccountContext();
     const run = this.getRunSync(runId);
-    const harness = this.harness(run, await this.openRouterKey());
+    const harness = this.harness(run, await this.llm());
     let out: StepOutput;
     try {
       out = await harness.step(runId, input);
@@ -773,27 +775,25 @@ export class BotAgent extends DurableObject<Env> {
     return out;
   }
 
-  private async openRouterKey(): Promise<string | null> {
-    if (this.llmKey && Date.now() - this.llmKey.at < 30_000) return this.llmKey.key;
-    const key = await resolveOpenRouterKey(this.env, this.config().accountId);
-    this.llmKey = key ? { key, at: Date.now() } : null;
-    return key;
+  /** Who serves this bot's model calls (OpenRouter unless the bot names another provider). */
+  private provider(): ProviderId {
+    return this.config().provider ?? "openrouter";
   }
 
-  private harness(run: RunRecord, apiKey: string | null): Harness {
-    if (!apiKey) {
-      // Fail loudly and honestly instead of faking a response. The harness posts this to the chat and the reply surface.
-      const err = new Error(noKeyMessage(this.env));
-      return new Harness({
-        llm: { chat: async () => Promise.reject(err) },
-        models: this.models(),
-        store: this.store(),
-        runtime: this.runtime(run),
-        limits: { maxIterations: Number(this.env.MAX_ITERATIONS) || 24 },
-      });
-    }
+  private async llm(): Promise<LLM | null> {
+    const provider = this.provider();
+    const c = this.llmCache;
+    if (c && c.provider === provider && Date.now() - c.at < 30_000) return c.llm;
+    const llm = await resolveLLM(this.env, this.config().accountId, provider);
+    this.llmCache = llm ? { provider, llm, at: Date.now() } : null;
+    return llm;
+  }
+
+  private harness(run: RunRecord, llm: LLM | null): Harness {
+    // No key: fail loudly and honestly instead of faking a response. The harness posts this to the chat and the reply surface.
+    const err = new Error(noProviderKeyMessage(this.env, this.provider()));
     return new Harness({
-      llm: new OpenRouter({ apiKey, baseUrl: this.env.OPENROUTER_BASE_URL, appUrl: this.env.PUBLIC_URL, appName: "shipwith" }),
+      llm: llm ?? { chat: async () => Promise.reject(err) },
       models: this.models(),
       store: this.store(),
       runtime: this.runtime(run),
@@ -801,13 +801,15 @@ export class BotAgent extends DurableObject<Env> {
     });
   }
 
+  /** The conversation's default model and the provider's cheap one for the gate, compaction and review. */
   private models() {
-    return { main: this.env.DEFAULT_MODEL, fast: this.env.FAST_MODEL, review: this.env.REVIEW_MODEL };
+    return providerModels(this.env, this.provider(), this.config().model);
   }
 
   /** Called when the account's connections change, so the next turn sees them immediately. */
   async refreshAccountContext(): Promise<void> {
     this.accountCache = null;
+    this.llmCache = null;
   }
 
   private async loadAccountContext(): Promise<void> {

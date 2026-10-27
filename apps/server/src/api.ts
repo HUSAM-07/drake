@@ -6,7 +6,9 @@ import {
   BOT_COLORS,
   BOT_EMOJIS,
   PERMISSION_MODES,
+  PROVIDERS,
   avatarColor,
+  isApiProvider,
   parseAvatar,
   id as newId,
   isValidCron,
@@ -19,6 +21,7 @@ import {
   type BotSummary,
   type BotVoice,
   type PermissionMode,
+  type ProviderId,
   type StepInput,
 } from "@shipwith/core";
 import {
@@ -52,6 +55,7 @@ import { completeAppleLogin, completeGoogleLogin, LOGIN_COOKIE, LoginError, logi
 import { handleSlackEvent, handleSlackInteractive, setupSlack, verifySlack, type SlackConfig } from "./connectors/slack";
 import { completeGoogleAuth, disconnectGoogle, googleAvailable, startGoogleAuth, STATE_COOKIE, verifyGoogleState } from "./connectors/google";
 import { checkOpenRouterKey, exchangeOpenRouterCode, getOpenRouterKey, saveOpenRouterKey, sharedKeyAllowed } from "./connectors/openrouter";
+import { listModels, providerCredentials, providerStatuses, proxyProblem, removeProviderKey, saveProviderKey } from "./connectors/llm";
 import { getConnector, once, putConnector } from "./connectors/store";
 import { saveSupabase, SupabaseError, type SupabaseProject } from "./connectors/supabase";
 import { boardTasks, getProject, listProjects, migrateSections, toProject, uniqueSlug, type ProjectRow } from "./board";
@@ -110,6 +114,7 @@ function rowToConfig(r: BotRow): BotConfig {
     handle: r.handle,
     role: r.role,
     model: r.model ?? undefined,
+    provider: isApiProvider(r.provider) ? r.provider : undefined,
     emoji: r.emoji,
     color: r.color,
     timezone: r.timezone,
@@ -170,7 +175,7 @@ export const PRIMARY_ROLE = `You are the user's primary assistant: a proactive g
 - Keep track of what the user cares about and follow up on open loops.
 - When a task would benefit from a specialist, suggest creating a dedicated bot for it.`;
 
-export async function createBot(env: Env, accountId: string, input: Partial<{ name: string; handle: string; role: string; emoji: string; color: string; model: string; timezone: string; heartbeatMinutes: number | null; section: string; projectId: string | null; avatar: BotAvatar; label: string }>): Promise<BotRow> {
+export async function createBot(env: Env, accountId: string, input: Partial<{ name: string; handle: string; role: string; emoji: string; color: string; model: string; provider: ProviderId; timezone: string; heartbeatMinutes: number | null; section: string; projectId: string | null; avatar: BotAvatar; label: string }>): Promise<BotRow> {
   const name = (input.name ?? "").trim() || "New Bot";
   let handle = slugify(input.handle || name);
   for (let i = 2; ; i++) {
@@ -185,6 +190,7 @@ export async function createBot(env: Env, accountId: string, input: Partial<{ na
     handle,
     role: input.role ?? "",
     model: input.model || null,
+    provider: input.provider && input.provider !== "openrouter" ? input.provider : null,
     emoji: input.emoji || pick(BOT_EMOJIS, handle + accountId),
     color: input.color || pick([...AVATAR_COLORS], accountId + handle),
     timezone: input.timezone || "UTC",
@@ -199,10 +205,10 @@ export async function createBot(env: Env, accountId: string, input: Partial<{ na
     label: (input.label ?? "").trim().slice(0, 60),
   };
   await env.DB.prepare(
-    `INSERT INTO bots (id, account_id, name, handle, role, model, emoji, color, timezone, section, project_id, pinned, hidden, heartbeat_minutes, webhook_secret, created_at, avatar, label)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?)`,
+    `INSERT INTO bots (id, account_id, name, handle, role, model, provider, emoji, color, timezone, section, project_id, pinned, hidden, heartbeat_minutes, webhook_secret, created_at, avatar, label)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?)`,
   )
-    .bind(row.id, accountId, row.name, row.handle, row.role, row.model, row.emoji, row.color, row.timezone, row.section, row.project_id, row.heartbeat_minutes, row.webhook_secret, row.created_at, row.avatar, row.label)
+    .bind(row.id, accountId, row.name, row.handle, row.role, row.model, row.provider ?? null, row.emoji, row.color, row.timezone, row.section, row.project_id, row.heartbeat_minutes, row.webhook_secret, row.created_at, row.avatar, row.label)
     .run();
   await botStub(env, row.id).init(rowToConfig(row));
   return row;
@@ -420,9 +426,9 @@ api.use("*", requireAuth);
 
 api.get("/me", async (c) => {
   const a = c.get("account");
-  const key = await getOpenRouterKey(c.env, a.id);
-  const openrouter = { connected: !!key || sharedKeyAllowed(c.env, a.email), last4: key?.public.last4 ?? null };
-  return c.json({ id: a.id, email: a.email, name: a.name, settings: JSON.parse(a.settings || "{}"), openrouter });
+  const providers = await providerStatuses(c.env, a);
+  const openrouter = { connected: providers.openrouter.connected, last4: providers.openrouter.last4 ?? null };
+  return c.json({ id: a.id, email: a.email, name: a.name, settings: JSON.parse(a.settings || "{}"), openrouter, providers });
 });
 
 api.post("/auth/logout", async (c) => {
@@ -530,6 +536,61 @@ api.post("/keys/openrouter/exchange", async (c) => {
 
 api.delete("/keys/openrouter", async (c) => {
   await c.env.DB.prepare(`DELETE FROM connectors WHERE account_id = ? AND kind = 'openrouter'`).bind(c.get("account").id).run();
+  await refreshBots(c.env, c.get("account").id);
+  return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- other model providers (bring your own key)
+
+/** Every provider's connection, for the model menu and the Marketplace. */
+api.get("/providers", async (c) => c.json(await providerStatuses(c.env, c.get("account"))));
+
+/** The models the account's key can use on a provider (OpenRouter's catalogue is public; the web reads it directly). */
+api.get("/providers/:id/models", async (c) => {
+  const p = c.req.param("id");
+  if (!isApiProvider(p) || p === "openrouter") return notFound(c);
+  const creds = await providerCredentials(c.env, c.get("account").id, p);
+  if (!creds) return c.json({ error: "not_connected" }, 409);
+  const models = await listModels(c.env, p, creds).catch((err) => {
+    console.error(`${p} models failed`, err);
+    return undefined;
+  });
+  if (models === null) return c.json({ error: "invalid_key", detail: `${PROVIDERS[p].label} no longer accepts this key.` }, 400);
+  if (!models) return c.json({ error: "provider_unavailable", detail: `Couldn't reach ${PROVIDERS[p].label}.` }, 502);
+  return c.json({ models }, 200, { "cache-control": "private, max-age=3600" });
+});
+
+api.put("/keys/:provider", async (c) => {
+  const p = c.req.param("provider");
+  if (!isApiProvider(p) || p === "openrouter") return notFound(c);
+  const b = await body<{ key: string; baseUrl: string }>(c);
+  const apiKey = b.key?.trim();
+  if (!apiKey) return c.json({ error: "missing_key" }, 400);
+  let baseUrl: string | undefined;
+  if (p === "litellm") {
+    baseUrl = b.baseUrl?.trim().replace(/\/+$/, "");
+    if (!baseUrl) return c.json({ error: "missing_base_url", detail: "Add your LiteLLM proxy's URL." }, 400);
+    const problem = proxyProblem(c.env, baseUrl);
+    if (problem) return c.json({ error: "bad_base_url", detail: problem }, 400);
+  }
+  const creds = { apiKey, ...(baseUrl ? { baseUrl } : {}) };
+  let models: string[] | null;
+  try {
+    models = await listModels(c.env, p, p === "litellm" ? creds : { apiKey });
+  } catch (err) {
+    return c.json({ error: "provider_unavailable", detail: `Couldn't check the key with ${PROVIDERS[p].label}: ${(err as Error).message}` }, 400);
+  }
+  if (!models) return c.json({ error: "invalid_key", detail: `${PROVIDERS[p].label} didn't accept that key.` }, 400);
+  const status = await saveProviderKey(c.env, c.get("account").id, p, creds);
+  await refreshBots(c.env, c.get("account").id);
+  return c.json({ ...status, models: models.length });
+});
+
+api.delete("/keys/:provider", async (c) => {
+  const p = c.req.param("provider");
+  if (!isApiProvider(p) || p === "openrouter") return notFound(c);
+  await removeProviderKey(c.env, c.get("account").id, p);
+  await refreshBots(c.env, c.get("account").id);
   return c.json({ ok: true });
 });
 
@@ -559,7 +620,8 @@ api.get("/projects", async (c) => {
 
 api.post("/projects", async (c) => {
   const a = c.get("account");
-  const b = await body<{ name: string; emoji: string; color: string; description: string; defaultModel: string | null }>(c);
+  const b = await body<{ name: string; emoji: string; color: string; description: string; defaultModel: string | null; defaultProvider: ProviderId | null }>(c);
+  if (b.defaultProvider != null && !isApiProvider(b.defaultProvider)) return c.json({ error: "bad_provider" }, 400);
   const name = b.name?.trim().slice(0, 80);
   if (!name) return c.json({ error: "name_required" }, 400);
   const last = await c.env.DB.prepare(`SELECT MAX(position) AS p FROM projects WHERE account_id = ?`).bind(a.id).first<{ p: number | null }>();
@@ -572,6 +634,7 @@ api.post("/projects", async (c) => {
     color: b.color || pick(BOT_COLORS, a.id + name),
     description: (b.description ?? "").trim().slice(0, 500),
     default_model: b.defaultModel || null,
+    default_provider: b.defaultProvider && b.defaultProvider !== "openrouter" ? b.defaultProvider : null,
     auto_assign: 0,
     supabase_ref: null,
     position: (last?.p ?? 0) + 1,
@@ -579,9 +642,9 @@ api.post("/projects", async (c) => {
     archived_at: null,
   };
   await c.env.DB.prepare(
-    `INSERT INTO projects (id, account_id, name, slug, emoji, color, description, default_model, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO projects (id, account_id, name, slug, emoji, color, description, default_model, default_provider, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(row.id, a.id, row.name, row.slug, row.emoji, row.color, row.description, row.default_model, row.position, row.created_at)
+    .bind(row.id, a.id, row.name, row.slug, row.emoji, row.color, row.description, row.default_model, row.default_provider ?? null, row.position, row.created_at)
     .run();
   return c.json(toProject(row), 201);
 });
@@ -589,13 +652,14 @@ api.post("/projects", async (c) => {
 api.patch("/projects/:id", async (c) => {
   const p = await ownProject(c);
   if (!p) return notFound(c);
-  const b = await body<{ name: string; emoji: string; color: string; description: string; defaultModel: string | null; autoAssign: boolean; position: number; supabaseRef: string | null }>(c);
+  const b = await body<{ name: string; emoji: string; color: string; description: string; defaultModel: string | null; defaultProvider: ProviderId | null; autoAssign: boolean; position: number; supabaseRef: string | null }>(c);
+  if (b.defaultProvider != null && !isApiProvider(b.defaultProvider)) return c.json({ error: "bad_provider" }, 400);
   const name = b.name?.trim().slice(0, 80) || p.name;
   if (b.supabaseRef) {
     const sb = await getConnector(c.env, p.account_id, "supabase").catch(() => null);
     if (!((sb?.public.projects as SupabaseProject[] | undefined) ?? []).some((x) => x.ref === b.supabaseRef)) return c.json({ error: "unknown_supabase_project" }, 400);
   }
-  await c.env.DB.prepare(`UPDATE projects SET name = ?, slug = ?, emoji = ?, color = ?, description = ?, default_model = ?, position = ?, supabase_ref = ? WHERE id = ?`)
+  await c.env.DB.prepare(`UPDATE projects SET name = ?, slug = ?, emoji = ?, color = ?, description = ?, default_model = ?, default_provider = ?, position = ?, supabase_ref = ? WHERE id = ?`)
     .bind(
       name,
       name === p.name ? p.slug : await uniqueSlug(c.env, p.account_id, name),
@@ -603,6 +667,7 @@ api.patch("/projects/:id", async (c) => {
       b.color || p.color,
       b.description === undefined ? p.description : b.description.trim().slice(0, 500),
       b.defaultModel === undefined ? p.default_model : b.defaultModel || null,
+      b.defaultProvider === undefined ? (p.default_provider ?? null) : b.defaultProvider && b.defaultProvider !== "openrouter" ? b.defaultProvider : null,
       b.position ?? p.position,
       b.supabaseRef === undefined ? p.supabase_ref : b.supabaseRef || null,
       p.id,
@@ -672,14 +737,17 @@ api.get("/bots", async (c) => {
 });
 
 api.post("/bots", async (c) => {
-  const b = await body<{ name: string; handle: string; role: string; emoji: string; color: string; model: string; timezone: string; heartbeatMinutes: number | null; section: string; projectId: string | null; avatar: BotAvatar; label: string }>(c);
+  const b = await body<{ name: string; handle: string; role: string; emoji: string; color: string; model: string; provider: ProviderId; timezone: string; heartbeatMinutes: number | null; section: string; projectId: string | null; avatar: BotAvatar; label: string }>(c);
   if (!b.name?.trim()) return c.json({ error: "name_required" }, 400);
+  if (b.provider !== undefined && !isApiProvider(b.provider)) return c.json({ error: "bad_provider" }, 400);
   if (b.color !== undefined && b.color !== avatarColor(b.color)) return c.json({ error: "bad_color" }, 400);
   const settings = JSON.parse(c.get("account").settings || "{}") as AccountSettings;
   const project = b.projectId ? await getProject(c.env, c.get("account").id, b.projectId) : null;
   if (b.projectId && !project) return c.json({ error: "project_not_found" }, 400);
-  // New agents in a project start on the project's default model.
-  const row = await createBot(c.env, c.get("account").id, { ...b, model: b.model || project?.default_model || undefined, timezone: b.timezone || settings.timezone });
+  // New agents in a project start on the project's default model (and its provider).
+  const useDefault = !b.model && !!project?.default_model;
+  const provider = useDefault ? (isApiProvider(project?.default_provider) ? project.default_provider : undefined) : b.provider;
+  const row = await createBot(c.env, c.get("account").id, { ...b, model: b.model || project?.default_model || undefined, provider, timezone: b.timezone || settings.timezone });
   if (project) await hubStub(c.env, row.account_id).publish({ type: "board.updated", projectId: project.id });
   const s = await summarise(c.env, row);
   await hubStub(c.env, row.account_id).publish({ type: "bot.updated", bot: s });
@@ -694,7 +762,8 @@ api.get("/bots/:id", async (c) => {
 api.patch("/bots/:id", async (c) => {
   const r = await ownBot(c);
   if (!r) return notFound(c);
-  const b = await body<{ name: string; role: string; emoji: string; color: string; model: string | null; timezone: string; heartbeatMinutes: number | null; section: string | null; projectId: string | null; pinned: boolean; hidden: boolean; avatar: BotAvatar; label: string; language: string; notify: boolean; voice: BotVoice | null; permission: PermissionMode }>(c);
+  const b = await body<{ name: string; role: string; emoji: string; color: string; model: string | null; provider: ProviderId | null; timezone: string; heartbeatMinutes: number | null; section: string | null; projectId: string | null; pinned: boolean; hidden: boolean; avatar: BotAvatar; label: string; language: string; notify: boolean; voice: BotVoice | null; permission: PermissionMode }>(c);
+  if (b.provider != null && !isApiProvider(b.provider)) return c.json({ error: "bad_provider" }, 400);
   if (b.projectId && !(await getProject(c.env, r.account_id, b.projectId))) return c.json({ error: "project_not_found" }, 400);
   if (b.permission !== undefined && !PERMISSION_MODES.includes(b.permission)) return c.json({ error: "bad_permission" }, 400);
   if (b.color !== undefined && b.color !== avatarColor(b.color) && b.color !== r.color) return c.json({ error: "bad_color" }, 400);
@@ -706,6 +775,8 @@ api.patch("/bots/:id", async (c) => {
     emoji: b.emoji || r.emoji,
     color: b.color || r.color,
     model: b.model === undefined ? r.model : b.model || null,
+    // OpenRouter is the default, stored as null.
+    provider: b.provider === undefined ? (r.provider ?? null) : b.provider && b.provider !== "openrouter" ? b.provider : null,
     timezone: b.timezone || r.timezone,
     heartbeat_minutes: b.heartbeatMinutes === undefined ? r.heartbeat_minutes : b.heartbeatMinutes,
     section: b.section === undefined ? r.section : b.section,
@@ -719,8 +790,8 @@ api.patch("/bots/:id", async (c) => {
     voice: b.voice === undefined ? r.voice : b.voice ? JSON.stringify(parseVoice(JSON.stringify(b.voice))) : null,
     permission: b.permission ?? r.permission,
   };
-  await c.env.DB.prepare(`UPDATE bots SET name=?, role=?, emoji=?, color=?, model=?, timezone=?, heartbeat_minutes=?, section=?, project_id=?, pinned=?, hidden=?, avatar=?, label=?, language=?, notify=?, voice=?, permission=? WHERE id = ?`)
-    .bind(next.name, next.role, next.emoji, next.color, next.model, next.timezone, next.heartbeat_minutes, next.section, next.project_id, next.pinned, next.hidden, next.avatar ?? null, next.label ?? "", next.language ?? "auto", next.notify ?? 1, next.voice ?? null, next.permission ?? "auto", r.id)
+  await c.env.DB.prepare(`UPDATE bots SET name=?, role=?, emoji=?, color=?, model=?, provider=?, timezone=?, heartbeat_minutes=?, section=?, project_id=?, pinned=?, hidden=?, avatar=?, label=?, language=?, notify=?, voice=?, permission=? WHERE id = ?`)
+    .bind(next.name, next.role, next.emoji, next.color, next.model, next.provider ?? null, next.timezone, next.heartbeat_minutes, next.section, next.project_id, next.pinned, next.hidden, next.avatar ?? null, next.label ?? "", next.language ?? "auto", next.notify ?? 1, next.voice ?? null, next.permission ?? "auto", r.id)
     .run();
   await botStub(c.env, r.id).configure(rowToConfig(next));
   const hub = hubStub(c.env, r.account_id);

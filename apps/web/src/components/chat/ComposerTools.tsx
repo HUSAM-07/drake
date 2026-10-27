@@ -2,14 +2,16 @@
 // Permission (how much the agent may do without asking), Model, and voice input.
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { BotSummary, ModelVendor, PermissionMode } from "@shipwith/core";
+import { modelLabel, type BotSummary, type ModelVendor, type PermissionMode, type ProviderId } from "@shipwith/core";
+import { useNavigate } from "react-router-dom";
 import { ChevronDown, Gauge, GitBranch, LayoutGrid, ListChecks, Mic, Paperclip, Plus, Route, Search, ShieldCheck, Sparkles, Target, X, type IconComponent } from "@/components/icons";
 import { IntegrationLogo } from "../IntegrationLogo";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { api, type GoogleStatus } from "../../lib/api";
-import { liveModels, RECOMMENDED, VENDORS, vendorOf, type ModelChoice } from "../../lib/models";
+import { PROVIDER_MENU, providerLabel, providerModels, recommendedFor, VENDORS, vendorOf, type ModelChoice } from "../../lib/models";
+import { ProviderMark, ProviderTile } from "../ProviderMark";
 import { actions, toast, useStore } from "../../lib/store";
 import { Modal } from "../controls";
 
@@ -211,64 +213,143 @@ function VendorMark({ vendor, size = 15 }: { vendor: ModelVendor | "all"; size?:
   return <Sparkles size={size} />;
 }
 
+/**
+ * The model menu. The rail's top section picks who serves the model (OpenRouter, or Anthropic,
+ * OpenAI, xAI or a LiteLLM proxy on the account's own key); for OpenRouter, the section below
+ * narrows its catalogue by vendor. A provider without a key offers to connect one.
+ */
 export function ModelMenu({ bot }: { bot: BotSummary }) {
+  const navigate = useNavigate();
+  const statuses = useStore((s) => s.me?.providers);
+  const currentProvider: ProviderId = bot.provider ?? "openrouter";
+  const current = bot.model ?? null;
   const [open, setOpen] = useState(false);
+  const [provider, setProvider] = useState<ProviderId>(currentProvider);
   const [vendor, setVendor] = useState<ModelVendor | "all">("all");
   const [q, setQ] = useState("");
   const [live, setLive] = useState<ModelChoice[]>([]);
-  const current = bot.model ?? null;
-  const label = RECOMMENDED.find((m) => m.id === current)?.label ?? live.find((m) => m.id === current)?.label ?? (current ? current.split("/").pop() : "Default model");
+  const [loading, setLoading] = useState(false);
+  const connected = statuses?.[provider]?.connected ?? provider === "openrouter";
+  // A direct provider's key may not reach every recommended model: once its list is in, keep those it can.
+  const recommended = useMemo(() => {
+    const r = recommendedFor(provider);
+    return provider !== "openrouter" && live.length ? r.filter((m) => live.some((l) => l.id === m.id)) : r;
+  }, [provider, live]);
+  const label = recommendedFor(currentProvider).find((m) => m.id === current)?.label ?? (current ? (currentProvider === "litellm" ? current : modelLabel(current)) : "Default model");
+
   useEffect(() => {
-    if (open) liveModels().then(setLive);
+    if (open) setProvider(currentProvider);
     else setQ("");
-  }, [open]);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setLive([]);
+    if (!open || !connected) return;
+    let alive = true;
+    setLoading(true);
+    providerModels(provider)
+      .then((m) => alive && setLive(m))
+      .finally(() => alive && setLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, [open, provider, connected]);
+
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    const pool = needle ? [...RECOMMENDED, ...live.filter((m) => !RECOMMENDED.some((r) => r.id === m.id))] : RECOMMENDED;
-    return pool.filter((m) => (vendor === "all" || vendorOf(m.id) === vendor) && (!needle || `${m.label} ${m.id}`.toLowerCase().includes(needle))).slice(0, 60);
-  }, [q, live, vendor]);
+    // OpenRouter's catalogue is huge, so it shows only on search; a direct provider's own list is short.
+    const extra = live.filter((m) => !recommended.some((r) => r.id === m.id));
+    const pool = needle || provider !== "openrouter" ? [...recommended, ...extra] : recommended;
+    return pool.filter((m) => (provider !== "openrouter" || vendor === "all" || vendorOf(m.id) === vendor) && (!needle || `${m.label} ${m.id}`.toLowerCase().includes(needle))).slice(0, 60);
+  }, [q, live, vendor, provider, recommended]);
+
   const pick = (id: string) => {
     setOpen(false);
-    if (id !== current) updateBot(bot, { model: id }, `${bot.name} now runs on ${RECOMMENDED.find((m) => m.id === id)?.label ?? id}`);
+    if (id === current && provider === currentProvider) return;
+    const name = recommended.find((m) => m.id === id)?.label ?? id;
+    updateBot(bot, { model: id, provider }, `${bot.name} now runs on ${name}${provider === "openrouter" ? "" : ` via ${providerLabel(provider)}`}`);
   };
+  const railBtn = (on: boolean) => cn("flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent", on && "bg-accent text-foreground");
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button type="button" className={toolBtn} aria-label={`Model: ${label}`}>
+        <button type="button" className={toolBtn} aria-label={`Model: ${label}${currentProvider === "openrouter" ? "" : ` via ${providerLabel(currentProvider)}`}`}>
+          {currentProvider !== "openrouter" && <ProviderMark provider={currentProvider} size={13} />}
           <span className="max-w-[130px] truncate">{label}</span>
           <ChevronDown size={13} className={cn("transition-transform", open && "rotate-180")} />
         </button>
       </PopoverTrigger>
-      <PopoverContent side="top" align="end" sideOffset={10} className="flex h-[min(400px,60dvh)] w-[min(360px,calc(100vw-1.5rem))] overflow-hidden rounded-2xl p-0">
-        <div className="flex w-11 shrink-0 flex-col items-center gap-1 border-r border-border bg-card py-2">
-          {VENDORS.map((v) => (
-            <button key={v.id} type="button" title={v.label} aria-label={v.label} aria-pressed={vendor === v.id} onClick={() => setVendor(v.id)} className={cn("flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent", vendor === v.id && "bg-accent text-foreground")}>
-              <VendorMark vendor={v.id} />
+      <PopoverContent
+        side="top"
+        align="end"
+        sideOffset={10}
+        collisionPadding={12}
+        // Focus the search, not the first rail button (its focus ring would read as the selection).
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          (e.currentTarget as HTMLElement | null)?.querySelector<HTMLInputElement>("input")?.focus();
+        }}
+        className="flex h-[min(420px,62dvh)] w-[min(380px,calc(100vw-1.5rem))] overflow-hidden rounded-2xl p-0"
+      >
+        <div className="flex w-11 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-border bg-card py-2" role="group" aria-label="Providers">
+          {PROVIDER_MENU.map((p) => (
+            <button key={p.id} type="button" title={`${p.label}: ${p.note}`} aria-label={p.label} aria-pressed={provider === p.id} onClick={() => setProvider(p.id)} className={cn(railBtn(provider === p.id), "relative")}>
+              <ProviderMark provider={p.id} />
+              {statuses?.[p.id]?.connected && p.id !== "openrouter" && <span className="absolute right-1 bottom-1 h-1.5 w-1.5 rounded-full bg-success ring-2 ring-card" aria-hidden />}
             </button>
           ))}
+          {provider === "openrouter" && connected && (
+            <>
+              <span className="my-1 h-px w-6 shrink-0 bg-border" aria-hidden />
+              {VENDORS.map((v) => (
+                <button key={v.id} type="button" title={v.label} aria-label={`OpenRouter: ${v.label}`} aria-pressed={vendor === v.id} onClick={() => setVendor(v.id)} className={railBtn(vendor === v.id)}>
+                  <VendorMark vendor={v.id} />
+                </button>
+              ))}
+            </>
+          )}
         </div>
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-            <span className="text-[12px] text-muted-foreground">Models</span>
-            <label className="ml-auto flex min-w-0 flex-1 items-center gap-1.5 text-muted-foreground">
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Quick search" className="min-w-0 flex-1 bg-transparent text-right text-[13px] text-foreground outline-none placeholder:text-muted-foreground" />
-              <Search size={13} />
-            </label>
+            <span className="shrink-0 text-[12px] text-muted-foreground">{providerLabel(provider)}</span>
+            {connected && (
+              <label className="ml-auto flex min-w-0 flex-1 items-center gap-1.5 text-muted-foreground">
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Quick search" className="min-w-0 flex-1 bg-transparent text-right text-[13px] text-foreground outline-none placeholder:text-muted-foreground" />
+                <Search size={13} />
+              </label>
+            )}
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
-            {list.map((m) => {
-              const on = m.id === current;
-              return (
-                <button key={m.id} type="button" onClick={() => pick(m.id)} className={cn("flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-accent", on && "bg-accent")}>
-                  <VendorMark vendor={vendorOf(m.id)} size={14} />
-                  <span className="min-w-0 flex-1 truncate text-[14px]">{m.label}</span>
-                  {m.tier && <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">{m.tier}</span>}
-                  <span className={cn("flex h-4 w-4 shrink-0 items-center justify-center rounded-full border", on ? "border-foreground" : "border-strong")}>{on && <span className="h-2 w-2 rounded-full bg-foreground" />}</span>
-                </button>
-              );
-            })}
-            {list.length === 0 && <p className="px-3 py-6 text-center text-[13px] text-muted-foreground">{live.length ? "No model matches." : "Loading OpenRouter's catalogue…"}</p>}
-          </div>
+          {!connected ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+              <ProviderTile provider={provider} size={40} />
+              <p className="text-[13px] text-foreground-2">{provider === "litellm" ? "Point shipwith at your LiteLLM proxy to use its models." : `Add your ${providerLabel(provider)} key to run ${bot.name} on its models. You pay ${providerLabel(provider)} directly.`}</p>
+              <button
+                type="button"
+                className="btn btn-primary h-9 text-[13px]"
+                onClick={() => {
+                  setOpen(false);
+                  navigate(`/app/settings/marketplace/${provider}`);
+                }}
+              >
+                Connect {providerLabel(provider)}
+              </button>
+            </div>
+          ) : (
+            <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+              {list.map((m) => {
+                const on = m.id === current && provider === currentProvider;
+                return (
+                  <button key={m.id} type="button" onClick={() => pick(m.id)} className={cn("flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-accent", on && "bg-accent")}>
+                    {provider === "openrouter" ? <VendorMark vendor={vendorOf(m.id)} size={14} /> : <ProviderMark provider={provider} size={14} />}
+                    <span className="min-w-0 flex-1 truncate text-[14px]">{m.label}</span>
+                    {m.tier && <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">{m.tier}</span>}
+                    <span className={cn("flex h-4 w-4 shrink-0 items-center justify-center rounded-full border", on ? "border-foreground" : "border-strong")}>{on && <span className="h-2 w-2 rounded-full bg-foreground" />}</span>
+                  </button>
+                );
+              })}
+              {list.length === 0 && <p className="px-3 py-6 text-center text-[13px] text-muted-foreground">{loading ? `Loading ${providerLabel(provider)}'s models…` : q ? "No model matches." : "No models found on this key."}</p>}
+            </div>
+          )}
         </div>
       </PopoverContent>
     </Popover>

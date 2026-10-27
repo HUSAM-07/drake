@@ -71,6 +71,79 @@ async function lastAssistant(botId) {
   return [...json].reverse().find((e) => e.kind === "assistant" && e.visible);
 }
 
+// ---------------------------------------------------------------- model providers
+// Bots on Anthropic, OpenAI, xAI or a LiteLLM proxy, each on the account's own key (the fixture
+// fakes all four; GET /provider-calls lists what each call asked for).
+async function providerChecks() {
+  console.log("model providers");
+  const calls = async () => (await fetch(`${FAKE}/provider-calls`)).json();
+  await calls(); // drain
+  const status = (await api("GET", "/api/providers")).json;
+  ok(status.openrouter && status.anthropic?.connected === false && status.litellm?.connected === false, "every provider reports its connection; direct ones start unconnected");
+  ok((await api("GET", "/api/providers/openai/models")).status === 409, "a provider's models need its key first");
+
+  const bad = await api("PUT", "/api/keys/anthropic", { key: "sk-ant-wrong" });
+  ok(bad.status === 400 && bad.json.error === "invalid_key", "a key the provider rejects isn't saved");
+  const good = await api("PUT", "/api/keys/anthropic", { key: "sk-anthropic-e2e" });
+  ok(good.status === 200 && good.json.connected && good.json.last4 === "-e2e" && good.json.models === 2, "an Anthropic key is checked against its model list, then saved");
+  ok((await api("PUT", "/api/keys/openai", { key: "sk-openai-e2e" })).status === 200 && (await api("PUT", "/api/keys/xai", { key: "sk-xai-e2e" })).status === 200, "OpenAI and xAI keys save the same way");
+  const models = (await api("GET", "/api/providers/openai/models")).json.models;
+  ok(JSON.stringify(models) === JSON.stringify(["gpt-5.6-luna", "gpt-5.6-terra"]), "OpenAI's model list keeps only chat models");
+  ok((await api("PUT", "/api/keys/litellm", { key: "sk-litellm-e2e" })).json.error === "missing_base_url", "LiteLLM needs the proxy's URL");
+  ok((await api("PUT", "/api/keys/litellm", { key: "sk-litellm-e2e", baseUrl: "http://llm.acme.dev" })).json.error === "bad_base_url", "a proxy URL must be https");
+  ok((await api("PUT", "/api/keys/litellm", { key: "sk-litellm-e2e", baseUrl: "https://10.0.0.8" })).json.error === "bad_base_url", "a proxy URL can't be a private IP");
+  ok((await api("PUT", "/api/keys/litellm", { key: "sk-litellm-e2e", baseUrl: `${FAKE}/litellm` })).status === 200, "a LiteLLM proxy connects with its URL and key");
+  const me = (await api("GET", "/api/me")).json;
+  ok(me.providers?.anthropic?.connected && me.providers?.litellm?.host === new URL(FAKE).host, "/api/me reports each provider's connection");
+  ok((await api("POST", "/api/bots", { name: "Nope", provider: "bard" })).json.error === "bad_provider", "an unknown provider is refused");
+
+  // A bot on Anthropic: a tool round trip through the Messages API, priced from OpenRouter's rates.
+  const claude = (await api("POST", "/api/bots", { name: "Direct Claude", provider: "anthropic", model: "claude-sonnet-5-5" })).json;
+  ok(claude.provider === "anthropic" && claude.model === "claude-sonnet-5-5", "a bot can run on Anthropic directly");
+  await say(claude.id, "remember that I like tea");
+  let run = await waitIdle(claude.id, "anthropic run");
+  const c1 = await calls();
+  ok(run.status === "completed" && run.steps >= 2 && c1.filter((x) => x.provider === "anthropic" && x.model === "claude-sonnet-5-5").length >= 2, "a tool call and its result round-trip through Anthropic's API");
+  ok(c1.some((x) => x.provider === "anthropic" && x.cached), "the system prompt carries Anthropic's cache_control");
+  // 2 calls × (200 fresh × $3/M + 1000 cached × $0.30/M + 40 out × $15/M).
+  ok(Math.abs(run.usage.cost - 2 * (200 * 3e-6 + 1000 * 0.3e-6 + 40 * 15e-6)) < 1e-9 && run.usage.cachedTokens === 2000, "direct calls are priced from OpenRouter's published rates");
+
+  // OpenAI, then switch the same bot to xAI.
+  const gpt = (await api("POST", "/api/bots", { name: "Direct GPT", provider: "openai", model: "gpt-5.6-terra" })).json;
+  await say(gpt.id, "hello there");
+  run = await waitIdle(gpt.id, "openai run");
+  ok(run.status === "completed" && (await lastAssistant(gpt.id))?.text === "Echo: hello there" && (await calls()).some((x) => x.provider === "openai" && x.model === "gpt-5.6-terra"), "a bot on OpenAI replies through OpenAI's API");
+  const switched = (await api("PATCH", `/api/bots/${gpt.id}`, { provider: "xai", model: "grok-4.7" })).json;
+  await say(gpt.id, "and now");
+  run = await waitIdle(gpt.id, "xai run");
+  ok(switched.provider === "xai" && run.status === "completed" && (await calls()).some((x) => x.provider === "xai" && x.model === "grok-4.7"), "switching a bot's provider takes effect on its next message");
+  ok((await api("PATCH", `/api/bots/${gpt.id}`, { provider: "bard" })).status === 400, "PATCH refuses an unknown provider");
+
+  // A LiteLLM proxy: the bot's model is the proxy's own name, and it serves every call.
+  const proxied = (await api("POST", "/api/bots", { name: "Proxied", provider: "litellm", model: "team-claude" })).json;
+  await say(proxied.id, "via the proxy");
+  run = await waitIdle(proxied.id, "litellm run");
+  ok(run.status === "completed" && (await calls()).some((x) => x.provider === "litellm" && x.model === "team-claude") && run.usage.cost === 0, "a bot on a LiteLLM proxy replies on the proxy's model (unpriced alias)");
+
+  // The cheap calls (the wake gate) use the provider's fast model.
+  const hook = new URL((await api("GET", `/api/bots/${claude.id}`)).json.webhookUrl).pathname;
+  const since = Date.now();
+  await api("POST", hook, "build #7 passed, nothing to do", { "x-shipwith-event-id": `evt-gate-${since}` });
+  const gated = await runAfter(claude.id, since, "gated anthropic webhook");
+  ok(gated.status === "skipped" && (await calls()).some((x) => x.provider === "anthropic" && x.model === "claude-haiku-5-5"), "the wake gate runs on the provider's fast model");
+
+  // Without its key, the bot says which provider to connect.
+  await api("DELETE", "/api/keys/anthropic");
+  await say(claude.id, "are you there");
+  run = await waitIdle(claude.id, "keyless anthropic run");
+  // The note is posted as a system note in the chat (as for a missing OpenRouter key).
+  const note = (await api("GET", `/api/bots/${claude.id}/messages?limit=20`)).json.find((e) => e.kind === "system_note" && /No Anthropic key connected/.test(e.text));
+  ok(run.status === "failed" && !!note && /\/app\/settings\/marketplace\/anthropic/.test(note.text) && (await api("GET", "/api/providers")).json.anthropic.connected === false, "without its key the bot names the provider to connect, and links to it");
+  for (const p of ["openai", "xai", "litellm"]) await api("DELETE", `/api/keys/${p}`);
+  // Leave the account as signup made it: later checks expect only the Primary bot.
+  for (const b of [claude, gpt, proxied]) await api("DELETE", `/api/bots/${b.id}`);
+}
+
 async function outbox() {
   return (await fetch(`${FAKE}/outbox`)).json();
 }
@@ -650,9 +723,15 @@ async function main() {
     console.log(failures ? `\n${failures} check(s) failed` : "\nall e2e checks passed");
     process.exit(failures ? 1 : 0);
   }
+  if (process.env.E2E_ONLY === "providers") {
+    await providerChecks();
+    console.log(failures ? `\n${failures} check(s) failed` : "\nall e2e checks passed");
+    process.exit(failures ? 1 : 0);
+  }
   const bad = await api("POST", "/api/auth/login", { email, password: "wrong" });
   ok(bad.status === 401, "wrong password rejected");
   await socialChecks(me.json);
+  await providerChecks();
 
   console.log("tokens + CLI sign-in");
   const made = await api("POST", "/api/tokens", { label: "e2e script" });
@@ -690,7 +769,7 @@ async function main() {
     const { json } = await api("GET", `/api/bots/${primary.id}/messages?limit=20`);
     return json.find((e) => e.kind === "system_note" && /No OpenRouter key connected/.test(e.text));
   }, "no-key note");
-  ok(/\/app\/connect/.test(note.text), "without a key the bot replies with a link to connect one");
+  ok(/\/app\/settings\/marketplace\/openrouter/.test(note.text), "without a key the bot replies with a link to connect one");
   const badKey = await api("PUT", "/api/keys/openrouter", { key: "not-a-real-key" });
   ok(badKey.status === 400 && badKey.json.error === "invalid_openrouter_key", "a key OpenRouter rejects is refused");
   const badCode = await api("POST", "/api/keys/openrouter/exchange", { code: "bad-code", verifier: "v".repeat(43) });
