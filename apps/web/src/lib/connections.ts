@@ -4,12 +4,13 @@ import { useEffect, useState } from "react";
 import { api } from "./api";
 import { useStore } from "./store";
 
-export type AppId = "openrouter" | "google" | "supabase" | "github" | "agents" | "cloudflare" | "vercel" | "telegram" | "slack" | "terminal";
+export type AppId = "openrouter" | "anthropic" | "openai" | "xai" | "litellm" | "google" | "supabase" | "github" | "agents" | "cloudflare" | "vercel" | "telegram" | "slack" | "terminal";
 export type Connection = "on" | "off" | "attention";
 
 /** Loaded once per mount; each source fills in as it answers. */
 export function useConnections(): Partial<Record<AppId, Connection>> {
   const supabase = useStore((s) => s.supabase?.configured);
+  const providers = useStore((s) => s.me?.providers);
   const [state, setState] = useState<Partial<Record<AppId, Connection>>>({});
   useEffect(() => {
     let live = true;
@@ -25,5 +26,6 @@ export function useConnections(): Partial<Record<AppId, Connection>> {
       live = false;
     };
   }, []);
-  return { ...state, supabase: supabase ? "on" : "off" };
+  const direct = (p: "anthropic" | "openai" | "xai" | "litellm"): Connection => (providers?.[p]?.connected ? "on" : "off");
+  return { ...state, supabase: supabase ? "on" : "off", anthropic: direct("anthropic"), openai: direct("openai"), xai: direct("xai"), litellm: direct("litellm") };
 }

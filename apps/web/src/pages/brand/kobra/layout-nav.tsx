@@ -363,6 +363,8 @@ function AspectRatioDemo() {
 
 const LOGOS: Integration[] = ["github", "supabase", "cloudflare", "vercel", "slack", "openai", "claude", "gemini", "gmail", "google-drive", "telegram", "openrouter", "google-docs", "google"];
 const LOGO_NAMES: Record<Integration, string> = {
+  anthropic: "Anthropic",
+  xai: "xAI",
   github: "GitHub",
   supabase: "Supabase",
   cloudflare: "Cloudflare",

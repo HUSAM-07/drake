@@ -2,7 +2,10 @@
 // surfaces, the CLI). Code and deploy cards live in coding/ConnectCards.tsx.
 import { Check, Copy, RefreshCw, Terminal, Trash2 } from "@/components/icons";
 import { useEffect, useState } from "react";
+import { PROVIDERS, type ProviderId } from "@shipwith/core";
 import { IntegrationTile } from "../IntegrationLogo";
+import { ProviderTile } from "../ProviderMark";
+import { forgetProviderModels } from "../../lib/models";
 import { Field } from "../ui";
 import { api, type ConnectorInfo, type GoogleStatus, type OpenRouterStatus } from "../../lib/api";
 import { startOpenRouterConnect } from "../../lib/openrouter";
@@ -107,6 +110,98 @@ export function OpenRouterCard() {
         <div className="flex gap-2">
           <button className="btn btn-ghost h-8 text-[12.5px]" onClick={() => setReplacing(true)}>Use a different key</button>
           <button className="btn btn-ghost h-8 text-[12.5px] text-destructive" onClick={() => run("del", () => api.removeOpenrouterKey())}>Disconnect</button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * A direct model provider's key: Anthropic, OpenAI, xAI, or a LiteLLM proxy (its URL plus a key).
+ * The server checks the key against the provider's model list before saving it, encrypted.
+ */
+export function ProviderKeyCard({ provider }: { provider: Exclude<ProviderId, "openrouter"> }) {
+  const info = PROVIDERS[provider];
+  const status = useStore((s) => s.me?.providers?.[provider]);
+  const [key, setKey] = useState("");
+  const [url, setUrl] = useState("");
+  const [replacing, setReplacing] = useState(false);
+  const [busy, setBusy] = useState("");
+  const proxy = provider === "litellm";
+  const run = async (k: string, fn: () => Promise<unknown>) => {
+    setBusy(k);
+    try {
+      await fn();
+      forgetProviderModels(provider);
+      actions.setMe(await api.me());
+    } catch (e) {
+      toast((e as Error).message, "err");
+    } finally {
+      setBusy("");
+    }
+  };
+  const on = !!status?.connected;
+  const sub = on
+    ? `Connected · key …${status.last4}${proxy && status.host ? ` · ${status.host}` : ""}`
+    : proxy
+      ? "Your own LiteLLM proxy: bots use the models it serves, on its keys and budgets."
+      : `Bots on ${info.label}'s models call it directly on your key, so you pay ${info.label} directly.`;
+  return (
+    <section className="space-y-4 rounded-xl bg-card p-5 shadow-card">
+      <div className="flex items-center gap-3">
+        <ProviderTile provider={provider} size={44} />
+        <div className="flex-1">
+          <h2 className="text-[17px] font-semibold tracking-[-0.02em]">{info.label}</h2>
+          <p className="text-[12.5px] text-muted-foreground">{sub}</p>
+        </div>
+        {on && (
+          <span className="chip text-success">
+            <Check size={12} /> connected
+          </span>
+        )}
+      </div>
+      {(!on || replacing) && (
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run("save", async () => {
+              const r = await api.setProviderKey(provider, key.trim(), proxy ? url.trim() : undefined);
+              setKey("");
+              setReplacing(false);
+              toast(`${info.label} connected · ${r.models} model${r.models === 1 ? "" : "s"} available`);
+            });
+          }}
+        >
+          {proxy && <input className="input font-mono text-[12.5px]" inputMode="url" autoComplete="off" placeholder="https://llm.your-company.com" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="Proxy URL" />}
+          <div className="flex gap-2">
+            <input className="input font-mono text-[12.5px]" type="password" autoComplete="off" placeholder={`Paste a key: ${info.keyHint}`} value={key} onChange={(e) => setKey(e.target.value)} aria-label={`${info.label} key`} />
+            <button className="btn btn-primary h-10" type="submit" disabled={!key.trim() || (proxy && !url.trim()) || busy === "save"}>
+              {busy === "save" ? "Checking…" : "Save"}
+            </button>
+          </div>
+          <p className="text-[12px] text-muted-foreground">
+            {proxy ? "The proxy must be reachable on https from the internet. " : (
+              <>
+                Get a key at{" "}
+                <a className="underline" href={info.keyUrl} target="_blank" rel="noreferrer">
+                  {new URL(info.keyUrl).host}
+                </a>
+                .{" "}
+              </>
+            )}
+            Keys are encrypted at rest and only used for your bots' model calls.
+          </p>
+        </form>
+      )}
+      {on && !replacing && (
+        <div className="flex gap-2">
+          <button className="btn btn-ghost h-8 text-[12.5px]" onClick={() => setReplacing(true)}>
+            Use a different key
+          </button>
+          <button className="btn btn-ghost h-8 text-[12.5px] text-destructive" onClick={() => run("del", () => api.removeProviderKey(provider))}>
+            Disconnect
+          </button>
         </div>
       )}
     </section>

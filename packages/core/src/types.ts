@@ -41,6 +41,12 @@ export type ReplyTarget =
   | { kind: "slack"; channel: string; threadTs?: string }
   | { kind: "group"; groupId: string };
 
+/**
+ * Where a bot's model calls go. API providers take the account's own key; OpenRouter is the
+ * default. (Subscriptions, run in the user's own agent CLI, are added later.)
+ */
+export type ProviderId = "openrouter" | "anthropic" | "openai" | "xai" | "litellm";
+
 export interface BotConfig {
   id: string;
   accountId: string;
@@ -48,6 +54,8 @@ export interface BotConfig {
   handle: string;
   role: string;
   model?: string;
+  /** Who serves `model` (default OpenRouter). The model id is that provider's own. */
+  provider?: ProviderId;
   emoji: string;
   color: string;
   heartbeatMinutes?: number | null;
@@ -377,6 +385,8 @@ export interface Project {
   color: string;
   description: string;
   defaultModel: string | null;
+  /** Who serves `defaultModel` (null: OpenRouter). */
+  defaultProvider: ProviderId | null;
   autoAssign: boolean;
   supabaseRef: string | null;
   position: number;

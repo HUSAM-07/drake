@@ -1,5 +1,6 @@
 // Thin REST client for the shipwith app server.
 import type { AgentHost, CodingEvent, CodingTask, DeployKind, DriverId, DriverStatus, ProjectCoding, Repo, RunnerInfo, SpecEditResult, SpecMessage } from "@shipwith/core";
+import type { ProviderId } from "@shipwith/core";
 import type { Approval, Attachment, BotSummary, ContextMapData, Group, MemoryItem, Notification, Project, Routine, RunRecord, Skill, Span, Task, TranscriptEntry } from "@shipwith/core";
 import type { PreparedImage } from "./images";
 
@@ -64,6 +65,16 @@ export interface Me {
   name: string;
   settings: { timezone?: string; quietHours?: { start: number; end: number } | null; proactive?: { telegram?: boolean; slack?: boolean } };
   openrouter: { connected: boolean; last4: string | null };
+  /** Every model provider's connection (OpenRouter included). */
+  providers?: Record<ProviderId, ProviderStatus>;
+}
+
+export interface ProviderStatus {
+  connected: boolean;
+  sharedKey?: boolean;
+  last4?: string | null;
+  /** LiteLLM: the proxy's host. */
+  host?: string | null;
 }
 
 export interface SignInMethods {
@@ -118,7 +129,7 @@ export interface Board {
   now: number;
 }
 
-export type ProjectInput = Partial<Pick<Project, "name" | "emoji" | "color" | "description" | "defaultModel" | "autoAssign" | "position" | "supabaseRef">>;
+export type ProjectInput = Partial<Pick<Project, "name" | "emoji" | "color" | "description" | "defaultModel" | "defaultProvider" | "autoAssign" | "position" | "supabaseRef">>;
 
 export const api = {
   signup: (b: { email: string; password: string; name?: string; timezone?: string }) => req<{ token: string }>("POST", "/api/auth/signup", b),
@@ -216,6 +227,11 @@ export const api = {
   setOpenrouterKey: (key: string) => req("PUT", "/api/keys/openrouter", { key }),
   exchangeOpenrouter: (code: string, verifier: string) => req("POST", "/api/keys/openrouter/exchange", { code, verifier }),
   removeOpenrouterKey: () => req("DELETE", "/api/keys/openrouter"),
+  modelProviders: () => req<Record<ProviderId, ProviderStatus>>("GET", "/api/providers"),
+  /** The models the account's key can use on a direct provider (not OpenRouter, whose catalogue is public). */
+  providerModels: (provider: ProviderId) => req<{ models: string[] }>("GET", `/api/providers/${provider}/models`),
+  setProviderKey: (provider: ProviderId, key: string, baseUrl?: string) => req<ProviderStatus & { models: number }>("PUT", `/api/keys/${provider}`, { key, baseUrl }),
+  removeProviderKey: (provider: ProviderId) => req("DELETE", `/api/keys/${provider}`),
 
   projects: () => req<Project[]>("GET", "/api/projects"),
   createProject: (b: ProjectInput) => req<Project>("POST", "/api/projects", b),

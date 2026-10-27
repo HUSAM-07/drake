@@ -2,6 +2,8 @@
 // brands publish them (never recoloured). Files live in assets/integrations; marks with a light
 // and a dark version swap with the theme.
 import { cn } from "@/lib/utils";
+import anthropicDark from "@/assets/integrations/anthropic_dark.svg";
+import anthropicLight from "@/assets/integrations/anthropic_light.svg";
 import claude from "@/assets/integrations/claude.svg";
 import cloudflare from "@/assets/integrations/cloudflare.svg";
 import gemini from "@/assets/integrations/gemini.svg";
@@ -20,6 +22,8 @@ import supabase from "@/assets/integrations/supabase.svg";
 import telegram from "@/assets/integrations/telegram.svg";
 import vercelDark from "@/assets/integrations/vercel_dark.svg";
 import vercelLight from "@/assets/integrations/vercel_light.svg";
+import xaiDark from "@/assets/integrations/xai_dark.svg";
+import xaiLight from "@/assets/integrations/xai_light.svg";
 
 const LOGOS = {
   openrouter: { label: "OpenRouter", light: openrouterLight, dark: openrouterDark },
@@ -36,6 +40,8 @@ const LOGOS = {
   claude: { label: "Claude", light: claude },
   openai: { label: "OpenAI", light: openaiLight, dark: openaiDark },
   gemini: { label: "Gemini", light: gemini },
+  anthropic: { label: "Anthropic", light: anthropicLight, dark: anthropicDark },
+  xai: { label: "xAI", light: xaiLight, dark: xaiDark },
 } satisfies Record<string, { label: string; light: string; dark?: string }>;
 
 export type Integration = keyof typeof LOGOS;

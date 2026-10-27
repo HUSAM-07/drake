@@ -3,12 +3,13 @@ import { Activity, CheckCircle2, ChevronDown, CircleSlash, FolderKanban, Message
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { modelLabel, type BotSummary, type Project, type Task } from "@shipwith/core";
+import { modelLabel, type BotSummary, type Project, type ProviderId, type Task } from "@shipwith/core";
 import { ModelMark, ServiceIcon } from "../components/Brand";
 import { DelegateBoard, hhmm, rateOf, usd } from "../components/DelegateBoard";
 import { Modal } from "../components/controls";
 import { Field, Segmented, timeAgo } from "../components/ui";
 import { api } from "../lib/api";
+import { PROVIDER_MENU, recommendedFor } from "../lib/models";
 import { actions, board, toast, useStore } from "../lib/store";
 import { Page } from "./AppPages";
 import { ShipTab } from "../components/coding/ShipTab";
@@ -332,7 +333,7 @@ const EMOJIS = ["📁", "🚀", "🛠️", "📣", "🧪", "💼", "🎨", "📈
 function Settings({ project }: { project: Project }) {
   const navigate = useNavigate();
   const supabase = useStore((s) => s.supabase);
-  const initial = () => ({ name: project.name, emoji: project.emoji, description: project.description, defaultModel: project.defaultModel ?? "", supabaseRef: project.supabaseRef ?? "" });
+  const initial = () => ({ name: project.name, emoji: project.emoji, description: project.description, defaultModel: project.defaultModel ?? "", defaultProvider: project.defaultProvider ?? ("openrouter" as ProviderId), supabaseRef: project.supabaseRef ?? "" });
   const [form, setForm] = useState(initial);
   useEffect(() => setForm(initial()), [project.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async () => {
@@ -341,6 +342,7 @@ function Settings({ project }: { project: Project }) {
       emoji: form.emoji,
       description: form.description,
       defaultModel: form.defaultModel.trim() || null,
+      defaultProvider: form.defaultProvider,
       ...(supabase?.configured ? { supabaseRef: form.supabaseRef || null } : {}),
     });
     toast("Saved", "ok");
@@ -367,9 +369,20 @@ function Settings({ project }: { project: Project }) {
       <Field label="Description" hint="Every agent in the project sees this in its instructions.">
         <textarea className="input min-h-24 text-[14px]" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
       </Field>
-      <Field label="Default model for new agents (OpenRouter id)" hint="Leave empty for the server default.">
-        <input className="input font-mono text-[12.5px]" placeholder="anthropic/claude-sonnet-4.5" value={form.defaultModel} onChange={(e) => setForm({ ...form, defaultModel: e.target.value })} />
-      </Field>
+      <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
+        <Field label="New agents' provider">
+          <select className="input" value={form.defaultProvider} onChange={(e) => setForm({ ...form, defaultProvider: e.target.value as ProviderId, defaultModel: "" })}>
+            {PROVIDER_MENU.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Default model" hint="Empty: the provider's default.">
+          <input className="input font-mono text-[12.5px]" placeholder={form.defaultProvider === "litellm" ? "your proxy's model name" : (recommendedFor(form.defaultProvider)[2]?.id ?? recommendedFor(form.defaultProvider)[0]?.id ?? "")} value={form.defaultModel} onChange={(e) => setForm({ ...form, defaultModel: e.target.value })} />
+        </Field>
+      </div>
       <Field
         label="Database"
         hint={

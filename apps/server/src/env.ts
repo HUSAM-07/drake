@@ -14,6 +14,12 @@ export interface Env {
   /** Server key: only a fallback for accounts whose email is in SHARED_KEY_EMAILS. Everyone else brings their own. */
   OPENROUTER_API_KEY?: string;
   OPENROUTER_BASE_URL: string;
+  /** Test overrides for the direct model providers' APIs (local e2e points them at the fixture). */
+  ANTHROPIC_API_BASE?: string;
+  OPENAI_API_BASE?: string;
+  XAI_API_BASE?: string;
+  /** Local tests only: LiteLLM URL prefixes exempt from the public-https check. */
+  PROXY_URL_ALLOW?: string;
   /** Where the web app sends users to authorize an OpenRouter key (PKCE). */
   OPENROUTER_AUTH_URL?: string;
   /** Comma-separated account emails allowed to use OPENROUTER_API_KEY. */
@@ -94,6 +100,7 @@ export interface BotRow {
   handle: string;
   role: string;
   model: string | null;
+  provider?: string | null;
   emoji: string;
   color: string;
   timezone: string;
