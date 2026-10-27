@@ -61,6 +61,10 @@ export interface ProviderStatus {
   last4?: string | null;
   /** LiteLLM: the proxy's host. */
   host?: string | null;
+  /** Claude plan: the runner that would answer, the Claude account signed in there, and whether its CLI needs updating. */
+  runner?: string | null;
+  account?: string | null;
+  update?: boolean;
 }
 
 export async function providerStatuses(env: Env, account: { id: string; email: string }): Promise<Record<ApiProviderId, ProviderStatus>> {
@@ -90,6 +94,22 @@ export async function removeProviderKey(env: Env, accountId: string, provider: E
 export function noProviderKeyMessage(env: Env, provider: ApiProviderId): string {
   const where = `${env.PUBLIC_URL.replace(/\/$/, "")}/app/settings/marketplace/${provider}`;
   return provider === "openrouter" ? `No OpenRouter key connected. Connect yours in one click: ${where}` : `No ${PROVIDERS[provider].label} key connected. Add yours here: ${where}`;
+}
+
+/** What a bot on a plan says when its background work has no API provider to run on. */
+export function noBackgroundKeyMessage(env: Env): string {
+  const where = `${env.PUBLIC_URL.replace(/\/$/, "")}/app/settings/marketplace/openrouter`;
+  return `This bot answers your messages on your Claude plan, but routines, heartbeats and webhooks run on an API provider. Connect one (OpenRouter, Anthropic, OpenAI…): ${where}`;
+}
+
+/**
+ * The API provider a bot on a plan uses for everything but chat: the one it names, else the
+ * account's first connected one (OpenRouter first). Null when the account has none.
+ */
+export async function backgroundProvider(env: Env, accountId: string, chosen: ApiProviderId | null | undefined): Promise<ApiProviderId | null> {
+  if (chosen) return chosen;
+  for (const p of ["openrouter", "anthropic", "openai", "xai", "litellm"] as const) if (await providerCredentials(env, accountId, p)) return p;
+  return null;
 }
 
 // ---------------------------------------------------------------- pricing

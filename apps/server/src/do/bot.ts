@@ -6,6 +6,10 @@ import {
   Harness,
   WAKE_PRIORITY,
   approvalEventName,
+  agentToolSchemas,
+  AGENT_TOOL_NAMES,
+  isSubscriptionProvider,
+  turnEventName,
   fallbackCostPerMin,
   isUnattended,
   id as newId,
@@ -18,8 +22,17 @@ import {
   runPlan,
   safeJsonParse,
   selectBatch,
+  type AgentEvent,
+  type ApiProviderId,
   type Approval,
   type Attachment,
+  type ChatJob,
+  type DelegateRequest,
+  type DelegateResult,
+  type JobResult,
+  type PlanEvent,
+  type ToolDecision,
+  type TurnDelegate,
   type BotConfig,
   type BotStatus,
   type BotSummary,
@@ -49,7 +62,8 @@ import {
 } from "@shipwith/core";
 import { deliverProactive, deliverReply, notifyApproval } from "../connectors/delivery";
 import { googleAvailable, googleTool } from "../connectors/google";
-import { noProviderKeyMessage, providerModels, resolveLLM } from "../connectors/llm";
+import { backgroundProvider, noBackgroundKeyMessage, noProviderKeyMessage, providerModels, resolveLLM } from "../connectors/llm";
+import { issueRunToken, type RunClaims } from "../mcp";
 import { makeEngine } from "../engine";
 import { DONE_KINDS, markNotificationsRead, notifyOrThrow, type NotifyInput, type ReadWhere } from "../notifications";
 
@@ -133,10 +147,26 @@ function describeConnections(env: Env, rows: { kind: string; public: string }[])
   return lines;
 }
 
+/** A chat turn out with the user's agent: where it came from and, once it's over, how it went. */
+interface ChatState {
+  runId: string;
+  thread: string;
+  runnerId: string;
+  usage: { tokensIn: number; tokensOut: number; cachedTokens: number } | null;
+  result: { ok: boolean; text: string; error?: string } | null;
+  /** Message ids already in the transcript (an event can arrive twice). */
+  seen: string[];
+}
+
+/** How long a chat turn in the user's agent may take, approvals included. */
+const CHAT_TURN_MS = 60 * 60_000;
+const NO_RUNNER = "This bot answers on your Claude plan, in your own Claude Code, and no runner is connected. On the machine where you're signed in to Claude Code, run: npx shipwith@latest runner (or pick an API provider for this bot in the model menu).";
+const RUNNER_TOO_OLD = "Your runner's shipwith CLI is too old to answer chat. Restart it with: npx shipwith@latest runner";
+
 export class BotAgent extends DurableObject<Env> {
   private sql: SqlStorage;
   private pending: Promise<unknown>[] = [];
-  private waiters = new Map<string, (v: { decision: "approved" | "rejected" }) => void>();
+  private waiters = new Map<string, (v: PlanEvent) => void>();
   /** Steps running right now, by run and step name, shared by the engine and the head start. */
   private inflight = new Map<string, Promise<StepOutput>>();
   private accountCache: {
@@ -148,7 +178,7 @@ export class BotAgent extends DurableObject<Env> {
   } | null = null;
   /** A client for the bot's provider on the account's key, cached briefly. A missing key is never
    * cached, so connecting one takes effect on the next step. */
-  private llmCache: { provider: ProviderId; llm: LLM; at: number } | null = null;
+  private llmCache: { provider: ApiProviderId; llm: LLM; at: number } | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -537,6 +567,7 @@ export class BotAgent extends DurableObject<Env> {
   private async kick(): Promise<string | null> {
     // Resolve the key before the check-and-claim below, which must stay free of awaits.
     const llm = await this.llm();
+    const noKey = llm ? null : this.noKeyMessage(await this.apiProvider());
     if (this.activeRun()) return null;
     const pending = this.sql.exec<InboxRow>(`SELECT * FROM inbox WHERE status = 'pending' ORDER BY received_at`).toArray().map((r) => this.rowToEvent(r));
     const batch = selectBatch(pending);
@@ -564,10 +595,11 @@ export class BotAgent extends DurableObject<Env> {
     for (const e of batch) this.sql.exec(`UPDATE inbox SET status = 'running', run_id = ? WHERE id = ?`, run.id, e.id);
     this.emitNow({ type: "run.status", botId: run.botId, run });
     this.emitNow({ type: "bot.updated", bot: { id: run.botId, status: "working" } });
-    if (!llm) {
+    // A chat message on a plan runs in the user's own agent: it needs a runner, not a key.
+    if (noKey && !this.delegate()?.handles(run)) {
       // No model access: a durable run could only fail (after the engine's retries), so finish
       // straight away through the harness, which posts the note and delivers it to the reply surface.
-      this.ctx.waitUntil(this.step(run.id, "finish-error", { kind: "finish", status: "failed", error: noProviderKeyMessage(this.env, this.provider()) }).catch((err) => console.error("no-key finish failed", err)));
+      this.ctx.waitUntil(this.step(run.id, "finish-error", { kind: "finish", status: "failed", error: noKey }).catch((err) => console.error("no-key finish failed", err)));
       return run.id;
     }
     try {
@@ -618,6 +650,8 @@ export class BotAgent extends DurableObject<Env> {
       step: (name, input) => this.step(runId, name, input) as any,
       waitForEvent: (name, timeoutMs) =>
         new Promise((resolve) => {
+          // The agent may have finished before the plan got here.
+          if (name.startsWith("turn-") && this.chatState(name.slice(5))?.result) return resolve({ done: true });
           const t = setTimeout(() => {
             this.waiters.delete(name);
             resolve(null);
@@ -724,6 +758,8 @@ export class BotAgent extends DurableObject<Env> {
       const ap = JSON.parse(a.data) as Approval;
       await this.resolveApproval(ap.id, "reject").catch(() => {});
     }
+    const chatJob = this.kvGet<string | null>(`chat-run:${runId}`, null);
+    if (chatJob) await this.hub().chatCancel(this.config().accountId, chatJob).catch(() => {});
     const engine = makeEngine(this.env);
     await engine.cancel(runId).catch(() => {});
     // The engine may never reach "finish" after a terminate — close out here.
@@ -757,7 +793,7 @@ export class BotAgent extends DurableObject<Env> {
   private async runStep(runId: string, name: string, input: StepInput): Promise<StepOutput> {
     await this.loadAccountContext();
     const run = this.getRunSync(runId);
-    const harness = this.harness(run, await this.llm());
+    const harness = await this.harnessFor(run);
     let out: StepOutput;
     try {
       out = await harness.step(runId, input);
@@ -780,8 +816,24 @@ export class BotAgent extends DurableObject<Env> {
     return this.config().provider ?? "openrouter";
   }
 
+  /** On a plan: chat messages run in the user's own agent, everything else on an API provider. */
+  private onPlan(): boolean {
+    return isSubscriptionProvider(this.provider());
+  }
+
+  /** The API provider for model calls: the bot's own, or a plan bot's background one (null: none connected). */
+  private async apiProvider(): Promise<ApiProviderId | null> {
+    const p = this.provider();
+    if (!isSubscriptionProvider(p)) return p;
+    const chosen = this.config().background?.provider;
+    const c = this.llmCache;
+    if (!chosen && c && Date.now() - c.at < 30_000) return c.provider;
+    return backgroundProvider(this.env, this.config().accountId, chosen);
+  }
+
   private async llm(): Promise<LLM | null> {
-    const provider = this.provider();
+    const provider = await this.apiProvider();
+    if (!provider) return null;
     const c = this.llmCache;
     if (c && c.provider === provider && Date.now() - c.at < 30_000) return c.llm;
     const llm = await resolveLLM(this.env, this.config().accountId, provider);
@@ -789,21 +841,195 @@ export class BotAgent extends DurableObject<Env> {
     return llm;
   }
 
-  private harness(run: RunRecord, llm: LLM | null): Harness {
+  private noKeyMessage(provider: ApiProviderId | null): string {
+    return this.onPlan() ? noBackgroundKeyMessage(this.env) : noProviderKeyMessage(this.env, provider ?? "openrouter");
+  }
+
+  /** The harness for a step of this run, on the run's provider and models. */
+  private async harnessFor(run: RunRecord): Promise<Harness> {
+    const provider = await this.apiProvider();
+    const llm = provider ? await this.llm() : null;
+    const delegate = this.delegate();
+    const models = this.models(provider ?? undefined);
+    // A plan bot's background runs use its background model, never its Claude Code one.
+    const override = this.onPlan() && !delegate?.handles(run) ? models.main : undefined;
     // No key: fail loudly and honestly instead of faking a response. The harness posts this to the chat and the reply surface.
-    const err = new Error(noProviderKeyMessage(this.env, this.provider()));
+    // (In a delegated turn only Auto Review calls a model, and without one it asks you instead.)
+    const err = new Error(delegate?.handles(run) ? "no API key for Auto Review" : this.noKeyMessage(provider));
     return new Harness({
       llm: llm ?? { chat: async () => Promise.reject(err) },
-      models: this.models(),
+      models: { ...models, ...(override ? { override } : {}) },
       store: this.store(),
       runtime: this.runtime(run),
       limits: { maxIterations: Number(this.env.MAX_ITERATIONS) || 24 },
+      delegate,
     });
   }
 
   /** The conversation's default model and the provider's cheap one for the gate, compaction and review. */
-  private models() {
-    return providerModels(this.env, this.provider(), this.config().model);
+  private models(provider?: ApiProviderId) {
+    const cfg = this.config();
+    if (!this.onPlan()) return providerModels(this.env, provider ?? (this.provider() as ApiProviderId), cfg.model);
+    const bg = cfg.background;
+    const p = provider ?? bg?.provider ?? "openrouter";
+    const m = providerModels(this.env, p, bg?.model);
+    return bg?.model && p === bg.provider ? { ...m, main: bg.model } : m;
+  }
+
+  // ================================================================ turns in the user's own agent
+
+  /** A plan bot's chat messages go to the user's own Claude Code (heartbeats and routines don't). */
+  private delegate(): TurnDelegate | undefined {
+    if (!this.onPlan()) return undefined;
+    return {
+      handles: (run) => run.primaryKind === "user_message",
+      start: (req) => this.startChat(req),
+      end: (runId, jobId, timedOut) => this.finishChat(runId, jobId, timedOut),
+    };
+  }
+
+  private chatState(jobId: string): ChatState | null {
+    return this.kvGet<ChatState | null>(`chat:${jobId}`, null);
+  }
+
+  private async startChat(req: DelegateRequest): Promise<{ jobId: string; timeoutMs: number } | { error: string }> {
+    const cfg = this.config();
+    const jobId = newId("job");
+    const token = await issueRunToken(this.env, { accountId: cfg.accountId, botId: cfg.id, runId: req.runId, jobId }, CHAT_TURN_MS + 5 * 60_000);
+    const session = this.kvGet<{ runnerId: string; sessionId: string } | null>(`agent-session:${req.thread}`, null);
+    const job: ChatJob = {
+      op: "chat",
+      jobId,
+      botId: cfg.id,
+      driver: "claude-code",
+      prompt: req.prompt,
+      primer: req.primer,
+      system: req.system,
+      model: req.model,
+      resume: session?.sessionId ?? null,
+      permission: req.permission,
+      mcp: { url: `${this.env.PUBLIC_URL.replace(/\/$/, "")}/api/mcp`, token },
+    };
+    const r = await this.hub().chatSend(cfg.accountId, job, session?.runnerId ?? null);
+    if ("error" in r) return { error: r.error === "update_runner" ? RUNNER_TOO_OLD : NO_RUNNER };
+    this.kvSet(`chat:${jobId}`, { runId: req.runId, thread: req.thread, runnerId: r.runnerId, usage: null, result: null, seen: [] } satisfies ChatState);
+    this.kvSet(`chat-run:${req.runId}`, jobId);
+    return { jobId, timeoutMs: CHAT_TURN_MS };
+  }
+
+  private async finishChat(runId: string, jobId: string, timedOut: boolean): Promise<DelegateResult> {
+    const st = this.chatState(jobId);
+    const usage = st?.usage ?? null;
+    if (!st?.result) {
+      await this.hub().chatCancel(this.config().accountId, jobId).catch(() => {});
+      return { status: "failed", text: "", usage, error: timedOut ? "Your Claude Code didn't finish within an hour, so the turn was stopped." : "Your Claude Code stopped without answering." };
+    }
+    const r = st.result;
+    if (!r.ok) return { status: r.error === "cancelled" ? "cancelled" : "failed", text: "", usage, error: r.error ?? "Your Claude Code's turn failed" };
+    return { status: "completed", text: r.text ?? "", usage };
+  }
+
+  /** What the agent is doing, from the runner (through the hub), in order. */
+  async chatEvent(jobId: string, event: AgentEvent): Promise<void> {
+    const st = this.chatState(jobId);
+    if (!st || st.result) return;
+    if (event.type === "session.updated") {
+      if (event.sessionId) this.kvSet(`agent-session:${st.thread}`, { runnerId: st.runnerId, sessionId: event.sessionId });
+      return;
+    }
+    if (event.type === "usage.updated") {
+      this.kvSet(`chat:${jobId}`, { ...st, usage: { tokensIn: event.tokensIn, tokensOut: event.tokensOut, cachedTokens: event.cachedTokens } });
+      return;
+    }
+    if (event.type === "message.updated") {
+      if (!event.done || st.seen.includes(event.id)) return;
+      this.kvSet(`chat:${jobId}`, { ...st, seen: [...st.seen, event.id].slice(-200) });
+    }
+    if (event.type !== "message.updated" && event.type !== "item.updated") return;
+    const run = this.getRunSync(st.runId);
+    if (run.endedAt) return;
+    await this.loadAccountContext();
+    try {
+      (await this.harnessFor(run)).agentEvent(st.runId, event);
+    } finally {
+      await this.flush();
+    }
+  }
+
+  /** The agent's turn is over: keep its result for the plan's end step and wake the plan. */
+  async chatResult(jobId: string, result: JobResult): Promise<void> {
+    const st = this.chatState(jobId);
+    if (!st || st.result) return;
+    const usage = result.usage ? { tokensIn: result.usage.tokensIn, tokensOut: result.usage.tokensOut, cachedTokens: result.usage.cachedTokens } : st.usage;
+    this.kvSet(`chat:${jobId}`, { ...st, usage, result: { ok: result.ok, text: result.text ?? "", error: result.error } });
+    if (result.sessionId) this.kvSet(`agent-session:${st.thread}`, { runnerId: st.runnerId, sessionId: result.sessionId });
+    const name = turnEventName(jobId);
+    const ev: PlanEvent = { done: true };
+    const waiter = this.waiters.get(name);
+    if (waiter) waiter(ev);
+    else await makeEngine(this.env).signal(st.runId, name, ev).catch((err) => console.error("turn signal failed", err));
+  }
+
+  /** The run a token names, if it's this bot's live delegated run and the job is still its own. */
+  private chatRun(c: RunClaims): RunRecord | null {
+    const cfg = this.config();
+    if (c.botId !== cfg.id || c.accountId !== cfg.accountId) return null;
+    if (this.kvGet<string | null>(`chat-run:${c.runId}`, null) !== c.jobId || this.chatState(c.jobId)?.result) return null;
+    try {
+      const run = this.getRunSync(c.runId);
+      return run.endedAt ? null : run;
+    } catch {
+      return null;
+    }
+  }
+
+  /** shipwith's tools, for the agent's MCP client. Null once the turn is over. */
+  async mcpTools(c: RunClaims) {
+    return this.chatRun(c) ? agentToolSchemas() : null;
+  }
+
+  /** One of shipwith's tools, called by the agent: reviewed under the bot's mode, then run. */
+  async mcpCall(c: RunClaims, name: string, args: Record<string, unknown>): Promise<{ ok: boolean; output: string }> {
+    const run = this.chatRun(c);
+    if (!run) return { ok: false, output: "This turn is already over." };
+    if (!AGENT_TOOL_NAMES.includes(name)) return { ok: false, output: `Unknown tool "${name}".` };
+    await this.loadAccountContext();
+    try {
+      const r = await (await this.harnessFor(run)).agentToolCall(run.id, { id: newId("call"), name, args }, false, (aid, ms) => this.waitApproval(aid, ms));
+      return { ok: r.ok, output: r.output };
+    } finally {
+      await this.flush();
+    }
+  }
+
+  /** The agent's permission prompt for its own tool (Claude Code's --permission-prompt-tool). */
+  async mcpApprove(c: RunClaims, req: { tool: string; input: Record<string, unknown>; toolUseId: string | null }): Promise<{ behavior: "allow"; updatedInput: Record<string, unknown> } | { behavior: "deny"; message: string }> {
+    const run = this.chatRun(c);
+    if (!run || !req.tool) return { behavior: "deny", message: "This turn is already over." };
+    await this.loadAccountContext();
+    try {
+      const id = req.toolUseId && /^[\w-]{1,128}$/.test(req.toolUseId) ? req.toolUseId : newId("call");
+      const r = await (await this.harnessFor(run)).agentToolCall(run.id, { id, name: req.tool, args: req.input }, true, (aid, ms) => this.waitApproval(aid, ms));
+      return r.ok ? { behavior: "allow", updatedInput: req.input } : { behavior: "deny", message: r.output };
+    } finally {
+      await this.flush();
+    }
+  }
+
+  /** Waits (live, not durably: the agent's call is held open) for a decision on an approval. */
+  private waitApproval(approvalId: string, timeoutMs: number): Promise<ToolDecision> {
+    const name = approvalEventName(approvalId);
+    return new Promise((resolve) => {
+      const t = setTimeout(() => {
+        this.waiters.delete(name);
+        resolve("expired");
+      }, timeoutMs);
+      this.waiters.set(name, (v) => {
+        clearTimeout(t);
+        this.waiters.delete(name);
+        resolve("decision" in v ? v.decision : "expired");
+      });
+    });
   }
 
   /** Called when the account's connections change, so the next turn sees them immediately. */

@@ -1,14 +1,14 @@
 // Where a bot's model calls go. OpenRouter is the default (any model, one key); the others are the
 // providers people already pay: Anthropic, OpenAI and xAI directly, or their own LiteLLM proxy.
 // Each account brings its own key, stored encrypted on the server.
-import type { ProviderId, Usage } from "../types";
+import { isSubscriptionProvider, type ProviderId, type SubscriptionProviderId, type Usage } from "../types";
 import { Anthropic } from "./anthropic";
 import type { LLM } from "./base";
 import { OpenAICompatible } from "./openai-compatible";
 import { OpenRouter } from "./openrouter";
 
-/** API providers: an account's own key. (Today every provider is one.) */
-export type ApiProviderId = ProviderId;
+/** API providers: an account's own key (everything but the subscriptions). */
+export type ApiProviderId = Exclude<ProviderId, SubscriptionProviderId>;
 
 export interface ProviderInfo {
   id: ApiProviderId;
@@ -32,6 +32,8 @@ export const PROVIDERS: Record<ApiProviderId, ProviderInfo> = {
 
 export const API_PROVIDERS = Object.keys(PROVIDERS) as ApiProviderId[];
 export const isApiProvider = (p: unknown): p is ApiProviderId => typeof p === "string" && p in PROVIDERS;
+/** Any provider a bot can be on: an API key, or a plan run in the user's own agent. */
+export const isModelProvider = (p: unknown): p is ProviderId => isApiProvider(p) || isSubscriptionProvider(p);
 
 export interface ProviderCredentials {
   apiKey: string;

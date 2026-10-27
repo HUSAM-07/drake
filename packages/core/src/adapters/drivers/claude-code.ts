@@ -5,7 +5,7 @@
 // One process per turn: `claude -p <prompt> --output-format stream-json --verbose`, continuing the
 // conversation with `--resume <session_id>`. plan turns use `--permission-mode plan` (read-only);
 // build turns accept edits and may run the listed tools inside the worktree.
-import type { AgentDriver, AgentEvent, AgentSession, DriverStatus, ItemKind, SessionOptions, TurnInput } from "../agent";
+import { AGENT_MCP_SERVER, AGENT_READ_TOOLS, type AgentDriver, type AgentEvent, type AgentSession, type DriverStatus, type ItemKind, type SessionOptions, type TurnInput } from "../agent";
 import { Channel, type ProcessHandle, type ProcessHost } from "../process";
 
 const BUILD_TOOLS = ["Bash", "Read", "Edit", "MultiEdit", "Write", "Glob", "Grep", "LS", "TodoWrite", "WebFetch", "WebSearch"];
@@ -28,9 +28,18 @@ function resultText(content: unknown): string {
   return "";
 }
 
-export function claudeArgs(input: TurnInput, opts: Pick<SessionOptions, "model" | "denyPaths">, resume: string | null): string[] {
+/** The bot's persona can be long; argv has limits. */
+const MAX_SYSTEM = 100_000;
+
+export function claudeArgs(input: TurnInput, opts: Pick<SessionOptions, "model" | "denyPaths" | "chat">, resume: string | null): string[] {
   const args = ["-p", input.prompt, "--output-format", "stream-json", "--verbose"];
-  if (input.mode === "plan") args.push("--permission-mode", "plan");
+  if (opts.chat) {
+    // shipwith's tools are reviewed by shipwith when they're called, so they never prompt here.
+    // Anything else that would prompt (a shell command, an edit) asks shipwith's approval tool.
+    args.push("--mcp-config", opts.chat.mcpConfigPath, "--append-system-prompt", opts.chat.system.slice(0, MAX_SYSTEM));
+    args.push("--allowedTools", [`mcp__${AGENT_MCP_SERVER}`, ...AGENT_READ_TOOLS].join(","), "--permission-prompt-tool", `mcp__${AGENT_MCP_SERVER}__approve`);
+    if (opts.chat.permission === "plan") args.push("--permission-mode", "plan");
+  } else if (input.mode === "plan") args.push("--permission-mode", "plan");
   else args.push("--permission-mode", "acceptEdits", "--allowedTools", BUILD_TOOLS.join(","));
   // Claude's own file tools can't open these (the runner's credentials). Bash still runs as you:
   // see "Runner security" in docs/coding-agents.md.

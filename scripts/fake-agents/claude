@@ -15,6 +15,53 @@ if (args[0] === "auth" && args[1] === "status") {
 }
 const prompt = args[args.indexOf("-p") + 1] ?? "";
 const plan = args.includes("plan");
+const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : null);
+
+// Chat for a bot on a plan: shipwith's tools come over MCP (the config file), and every local
+// tool asks shipwith's approval tool, like the real binary with --permission-prompt-tool.
+if (flag("--mcp-config")) {
+  const { readFileSync } = await import("node:fs");
+  const server = JSON.parse(readFileSync(flag("--mcp-config"), "utf8")).mcpServers.shipwith;
+  let rpcId = 0;
+  const rpc = async (method, params) => {
+    const res = await fetch(server.url, { method: "POST", headers: { ...server.headers, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method, params }) });
+    const j = await res.json();
+    if (j.error) throw new Error(`${method}: ${j.error.message}`);
+    return j.result;
+  };
+  const resume = flag("--resume");
+  if (resume === "sess_gone") {
+    process.stderr.write(`No conversation found with session ID: ${resume}\n`);
+    process.exit(1);
+  }
+  const session = resume ?? `sess_chat_${Math.random().toString(36).slice(2, 8)}`;
+  out({ type: "system", subtype: "init", session_id: session, model: flag("--model") ?? "claude-sonnet-5-5", cwd: process.cwd(), tools: ["Bash", "Read", "mcp__shipwith__memory_write"] });
+  await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake-claude", version: "1" } });
+  const tools = (await rpc("tools/list", {})).tools.map((t) => t.name);
+  const said = [];
+  const persona = flag("--append-system-prompt") ?? "";
+  const ask = flag("--permission-prompt-tool");
+  if (/remember/i.test(prompt)) {
+    out({ type: "assistant", message: { id: "c1", content: [{ type: "tool_use", id: "tu_mem", name: "mcp__shipwith__memory_write", input: { content: "Likes tea" } }] } });
+    const r = await rpc("tools/call", { name: "memory_write", arguments: { content: "Likes tea", scope: "core" } });
+    out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tu_mem", content: r.content?.[0]?.text ?? "" }] } });
+    said.push("Noted, you like tea.");
+  }
+  if (/run ls/i.test(prompt)) {
+    out({ type: "assistant", message: { id: "c2", content: [{ type: "tool_use", id: "tu_bash", name: "Bash", input: { command: "ls -la" } }] } });
+    const r = await rpc("tools/call", { name: ask?.split("__").pop() ?? "approve", arguments: { tool_name: "Bash", input: { command: "ls -la" }, tool_use_id: "tu_bash" } });
+    const d = JSON.parse(r.content[0].text);
+    const allowed = d.behavior === "allow";
+    out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tu_bash", content: allowed ? "README.md\nnotes.txt" : d.message, is_error: !allowed }] } });
+    said.push(allowed ? "Your folder has README.md and notes.txt." : `I couldn't run ls: ${d.message}`);
+  }
+  const how = resume ? `resumed ${resume}` : /Earlier in this conversation/.test(prompt) ? "fresh, primed" : "fresh";
+  said.push(`Claude Code here (${how}; ${tools.length} shipwith tools; persona ${persona.length > 0 ? "on" : "off"}; approvals via ${ask ?? "none"}).`);
+  const text = said.join(" ");
+  out({ type: "assistant", message: { id: "c3", content: [{ type: "text", text }] } });
+  out({ type: "result", subtype: "success", is_error: false, result: text, session_id: session, total_cost_usd: 0.02, usage: { input_tokens: 1200, output_tokens: 80, cache_read_input_tokens: 600, cache_creation_input_tokens: 0 } });
+  process.exit(0);
+}
 const session = args.includes("--resume") ? args[args.indexOf("--resume") + 1] : "sess_fake_1";
 out({ type: "system", subtype: "init", session_id: session, model: "claude-opus-5-5", cwd: process.cwd(), tools: ["Bash", "Read", "Write"] });
 if (plan) {

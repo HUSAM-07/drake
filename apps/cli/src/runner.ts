@@ -13,7 +13,7 @@ import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from 
 import { readFile } from "node:fs/promises";
 import { hostname, homedir, platform } from "node:os";
 import { join } from "node:path";
-import { defaultDrivers, RUNNER_PROTOCOL, runCodingJob, splitLines, type CodingJob, type ProcessHandle, type ProcessHost, type RunnerMessage, type ServerToRunner } from "@shipwith/core";
+import { defaultDrivers, RUNNER_PROTOCOL, runChatJob, runCodingJob, splitLines, type ChatJob, type CodingJob, type ProcessHandle, type ProcessHost, type RunnerMessage, type ServerToRunner } from "@shipwith/core";
 import { configDir, forgetRunnerCredential, loadRunnerCredential, saveRunnerCredential, type Config, type RunnerCredential } from "./client";
 import { VERSION } from "./version";
 
@@ -157,12 +157,15 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
   const denyPaths = [configDir];
   /** Jobs this machine holds: running, or waiting for a free slot. */
   const held = new Map<string, { job: CodingJob; ctrl: AbortController; running: boolean }>();
+  /** Chat turns: a lane of their own (a chat reply never waits behind a build), one per bot. */
+  const chats = new Map<string, { job: ChatJob; ctrl: AbortController }>();
+  const activeIds = () => [...held.keys(), ...chats.keys()];
   let cred = await credential(cfg, name);
   let backoff = 1000;
   let sendNow: (m: RunnerMessage) => void = () => {};
 
   const probe = async () => Promise.all(drivers.forHost("node").map(async (d) => ({ id: d.id, status: await d.probe(host) })));
-  const hello = async (): Promise<RunnerMessage> => ({ type: "hello", protocol: RUNNER_PROTOCOL, name, platform: platform(), version: VERSION, drivers: await probe(), active: [...held.keys()] });
+  const hello = async (): Promise<RunnerMessage> => ({ type: "hello", protocol: RUNNER_PROTOCOL, name, platform: platform(), version: VERSION, drivers: await probe(), active: activeIds() });
 
   for (;;) {
     // A ticket per connection: the secret stays in a header, the URL carries a single-use ticket.
@@ -195,7 +198,7 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
           }
           log("Waiting for work. Leave this running; Ctrl+C to stop.");
           // Heartbeats keep the leases on held jobs; without them shipwith hands the work to another runner.
-          beat = setInterval(() => send({ type: "heartbeat", active: [...held.keys()] }), 20_000);
+          beat = setInterval(() => send({ type: "heartbeat", active: activeIds() }), 20_000);
         });
         ws.addEventListener("message", async (ev) => {
           let m: ServerToRunner;
@@ -212,9 +215,21 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
           }
           if (m.type === "probe") send(await hello());
           if (m.type === "cancel") {
+            chats.get(m.jobId)?.ctrl.abort();
             const h = held.get(m.jobId);
             h?.ctrl.abort();
             if (h && !h.running) held.delete(m.jobId);
+          }
+          if (m.type === "chat" && !chats.has(m.job.jobId)) {
+            // A bot answers one message at a time; a newer turn for the same bot replaces an older one.
+            for (const [id, c] of chats) {
+              if (c.job.botId !== m.job.botId) continue;
+              c.ctrl.abort();
+              chats.delete(id);
+            }
+            const c = { job: m.job, ctrl: new AbortController() };
+            chats.set(m.job.jobId, c);
+            void runChat(c.job, c.ctrl);
           }
           if (m.type === "job" && !held.has(m.job.jobId)) {
             held.set(m.job.jobId, { job: m.job, ctrl: new AbortController(), running: false });
@@ -250,6 +265,17 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
       h.running = true;
       free--;
       void runJob(h.job, h.ctrl, unlock);
+    }
+  }
+
+  async function runChat(job: ChatJob, ctrl: AbortController) {
+    log(`→ chat for a bot (${drivers.get(job.driver).label})`);
+    try {
+      const result = await runChatJob(job, { host, root, drivers, denyPaths, signal: ctrl.signal, emit: (event) => sendNow({ type: "event", jobId: job.jobId, event }) });
+      log(result.ok ? "✓ chat reply sent" : `✗ chat failed: ${result.error?.split("\n")[0]}`);
+      sendNow({ type: "result", jobId: job.jobId, result });
+    } finally {
+      chats.delete(job.jobId);
     }
   }
 

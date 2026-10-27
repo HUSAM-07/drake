@@ -42,6 +42,12 @@ const DIRECT: Partial<Record<ProviderId, ModelChoice[]>> = {
     { id: "gpt-5.6-luna", label: "GPT-5.6 Luna", tier: "Fast" },
   ],
   xai: [{ id: "grok-4.7", label: "Grok 4.7" }],
+  // Claude Code's own aliases: whichever version the user's plan and Claude Code offer.
+  "claude-code": [
+    { id: "opus", label: "Opus", tier: "Deep work" },
+    { id: "sonnet", label: "Sonnet", tier: "Balanced" },
+    { id: "haiku", label: "Haiku", tier: "Fast" },
+  ],
 };
 
 /** The recommended models for a provider (a LiteLLM proxy's names are its own: none). */
@@ -54,6 +60,7 @@ export const PROVIDER_MENU: { id: ProviderId; label: string; note: string }[] = 
   { id: "openai", label: "OpenAI", note: "GPT, on your OpenAI key" },
   { id: "xai", label: "xAI", note: "Grok, on your xAI key" },
   { id: "litellm", label: "LiteLLM", note: "Your own proxy's models" },
+  { id: "claude-code", label: "Claude plan", note: "Chat runs in your own Claude Code" },
 ];
 export const providerLabel = (p: ProviderId | null | undefined) => PROVIDER_MENU.find((x) => x.id === (p ?? "openrouter"))?.label ?? "OpenRouter";
 
@@ -88,6 +95,8 @@ const direct = new Map<ProviderId, Promise<ModelChoice[]>>();
 /** A direct provider's models for this account's key, cached for the session (cleared when keys change). */
 export function providerModels(p: ProviderId): Promise<ModelChoice[]> {
   if (p === "openrouter") return liveModels();
+  // The plan's models are Claude Code's aliases; there's no key to ask with.
+  if (p === "claude-code") return Promise.resolve([]);
   let list = direct.get(p);
   if (!list) {
     list = api

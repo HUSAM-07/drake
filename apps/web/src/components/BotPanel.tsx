@@ -1,7 +1,7 @@
 import { Activity, Bell, Brain, ChevronDown, Copy, Languages, LayoutGrid, Pin, Play, Plus, Repeat, Settings2, Trash2, User, Volume2, X } from "@/components/icons";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { avatarColor, describeCron, isValidCron, parseAvatar, type BotSummary, type MemoryItem, type ProviderId, type Routine, type RunRecord } from "@shipwith/core";
+import { avatarColor, describeCron, isValidCron, parseAvatar, type ApiProviderId, type BotSummary, type MemoryItem, type ProviderId, type Routine, type RunRecord } from "@shipwith/core";
 import { AvatarEditor, type AvatarValue } from "./avatar/AvatarEditor";
 import { BotOverview } from "./BotOverview";
 import { speak } from "./chat/MessageActions";
@@ -194,19 +194,19 @@ function EditRow({ label, top, children }: { label: string; top?: boolean; child
 function Advanced({ bot }: { bot: BotSummary }) {
   const projects = useStore((s) => s.projects);
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ provider: bot.provider ?? ("openrouter" as ProviderId), model: bot.model ?? "", timezone: bot.timezone, projectId: bot.projectId ?? "", heartbeat: bot.heartbeatMinutes ? String(bot.heartbeatMinutes) : "" });
+  const [form, setForm] = useState({ provider: bot.provider ?? ("openrouter" as ProviderId), model: bot.model ?? "", timezone: bot.timezone, projectId: bot.projectId ?? "", heartbeat: bot.heartbeatMinutes ? String(bot.heartbeatMinutes) : "", bgProvider: bot.background?.provider ?? "", bgModel: bot.background?.model ?? "" });
   const [webhook, setWebhook] = useState("");
   const [saving, setSaving] = useState(false);
   const navigate = useNavigate();
   useEffect(() => {
-    setForm({ provider: bot.provider ?? "openrouter", model: bot.model ?? "", timezone: bot.timezone, projectId: bot.projectId ?? "", heartbeat: bot.heartbeatMinutes ? String(bot.heartbeatMinutes) : "" });
+    setForm({ provider: bot.provider ?? "openrouter", model: bot.model ?? "", timezone: bot.timezone, projectId: bot.projectId ?? "", heartbeat: bot.heartbeatMinutes ? String(bot.heartbeatMinutes) : "", bgProvider: bot.background?.provider ?? "", bgModel: bot.background?.model ?? "" });
     if (open) api.bot(bot.id).then((b) => setWebhook(b.webhookUrl)).catch(() => {});
   }, [bot.id, open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async () => {
     setSaving(true);
     try {
-      const b = await api.updateBot(bot.id, { model: form.model || null, provider: form.provider, timezone: form.timezone, projectId: form.projectId || null, heartbeatMinutes: form.heartbeat ? Number(form.heartbeat) : null } as Partial<BotSummary>);
+      const b = await api.updateBot(bot.id, { model: form.model || null, provider: form.provider, timezone: form.timezone, projectId: form.projectId || null, heartbeatMinutes: form.heartbeat ? Number(form.heartbeat) : null, ...(form.provider === "claude-code" ? { background: form.bgProvider ? { provider: form.bgProvider as ApiProviderId, model: form.bgModel || null } : null } : {}) } as Partial<BotSummary>);
       actions.upsertBot(b);
       toast("Saved", "ok");
     } catch (err) {
@@ -260,6 +260,26 @@ function Advanced({ bot }: { bot: BotSummary }) {
             </Field>
           </div>
           <p className="-mt-2 text-[12px] text-muted-foreground">Or pick one from the model menu in the composer. An empty model uses the provider's default.</p>
+          {form.provider === "claude-code" && (
+            <>
+              <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
+                <Field label="Background work on">
+                  <select className="input" value={form.bgProvider} onChange={(e) => setForm({ ...form, bgProvider: e.target.value, bgModel: "" })}>
+                    <option value="">First connected</option>
+                    {PROVIDER_MENU.filter((p) => p.id !== "claude-code").map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Background model id">
+                  <input className="input font-mono text-[12.5px]" placeholder="provider's default" disabled={!form.bgProvider} value={form.bgModel} onChange={(e) => setForm({ ...form, bgModel: e.target.value })} />
+                </Field>
+              </div>
+              <p className="-mt-2 text-[12px] text-muted-foreground">Chat runs in your own Claude Code on your plan. Routines, heartbeats and webhooks run on this API provider instead.</p>
+            </>
+          )}
           <Field label="Heartbeat (minutes)" hint="Off by default. Each heartbeat goes through a cheap gate model first, so a quiet agent costs almost nothing.">
             <input className="input" type="number" min={5} placeholder="off" value={form.heartbeat} onChange={(e) => setForm({ ...form, heartbeat: e.target.value })} />
           </Field>

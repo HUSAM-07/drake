@@ -15,6 +15,9 @@ export type StepInput =
   | { kind: "review"; iteration: number; callId: string }
   | { kind: "approval"; approvalId: string; mode: "check" | "expire" }
   | { kind: "tool"; iteration: number; callId: string; decision: ToolDecision; reason?: string }
+  /** Subscription chat turns: hand the turn to the user's own agent (start), then record how it went (end). */
+  | { kind: "delegate"; phase: "start" }
+  | { kind: "delegate"; phase: "end"; jobId: string; timedOut: boolean }
   | { kind: "finish"; status: "completed" | "skipped" | "failed" | "cancelled"; error?: string; limitHit?: boolean };
 
 export interface GateOutput {
@@ -23,6 +26,16 @@ export interface GateOutput {
 }
 export interface ContextOutput {
   compacted: boolean;
+  /** The turn runs in the user's own agent (their plan) instead of the model loop. */
+  delegate?: boolean;
+}
+export interface DelegateOutput {
+  /** start: the job sent to the agent, or null with the reason it couldn't be. */
+  jobId?: string | null;
+  error?: string;
+  timeoutMs?: number;
+  /** end: how the agent's turn finished. */
+  status?: "completed" | "failed" | "cancelled";
 }
 export interface ModelOutput {
   toolCalls: { id: string; name: string }[];
@@ -44,13 +57,16 @@ export interface FinishOutput {
   status: string;
 }
 
-export type StepOutput = GateOutput | ContextOutput | ModelOutput | ReviewOutput | ApprovalOutput | ToolOutput | FinishOutput;
+export type StepOutput = GateOutput | ContextOutput | DelegateOutput | ModelOutput | ReviewOutput | ApprovalOutput | ToolOutput | FinishOutput;
+
+/** What a durable wait resolves with: an approval decision, or a delegated turn being done. */
+export type PlanEvent = { decision: "approved" | "rejected" } | { done: true };
 
 export interface PlanIO {
   /** Durable, memoised step. Must be idempotent by name. */
   step<T extends StepOutput>(name: string, input: StepInput): Promise<T>;
   /** Durable wait for an external event; resolves null on timeout. */
-  waitForEvent(name: string, timeoutMs: number): Promise<{ decision: "approved" | "rejected" } | null>;
+  waitForEvent(name: string, timeoutMs: number): Promise<PlanEvent | null>;
 }
 
 export interface PlanOptions {
@@ -72,6 +88,11 @@ export function approvalEventName(approvalId: string): string {
   return `approval-${approvalId}`;
 }
 
+/** The event a delegated turn's job sends when it's done. */
+export function turnEventName(jobId: string): string {
+  return `turn-${jobId}`;
+}
+
 export async function runPlan(io: PlanIO, opts: PlanOptions): Promise<{ status: string }> {
   try {
     const gate = await io.step<GateOutput>("gate", { kind: "gate" });
@@ -79,7 +100,8 @@ export async function runPlan(io: PlanIO, opts: PlanOptions): Promise<{ status: 
       await io.step<FinishOutput>("finish", { kind: "finish", status: "skipped", error: gate.reason });
       return { status: "skipped" };
     }
-    await io.step<ContextOutput>("context", { kind: "context" });
+    const context = await io.step<ContextOutput>("context", { kind: "context" });
+    if (context.delegate) return await delegated(io);
 
     let limitHit = true;
     for (let i = 0; i < opts.maxIterations; i++) {
@@ -125,13 +147,27 @@ export async function runPlan(io: PlanIO, opts: PlanOptions): Promise<{ status: 
   }
 }
 
+/** A chat turn in the user's own agent: send it, wait (durably) for it to finish, record it. */
+async function delegated(io: PlanIO): Promise<{ status: string }> {
+  const start = await io.step<DelegateOutput>("delegate", { kind: "delegate", phase: "start" });
+  if (!start.jobId) {
+    await io.step<FinishOutput>("finish", { kind: "finish", status: "failed", error: start.error ?? "The agent couldn't be reached" });
+    return { status: "failed" };
+  }
+  const ev = await io.waitForEvent(turnEventName(start.jobId), start.timeoutMs ?? 3_600_000);
+  const end = await io.step<DelegateOutput>(`delegate-end-${start.jobId}`, { kind: "delegate", phase: "end", jobId: start.jobId, timedOut: !ev });
+  const status = end.status ?? "failed";
+  await io.step<FinishOutput>("finish", { kind: "finish", status, ...(status === "failed" ? { error: end.error ?? "The agent's turn failed" } : {}) });
+  return { status };
+}
+
 async function awaitApproval(io: PlanIO, approvalId: string, timeoutMs: number): Promise<ToolDecision> {
   const current = await io.step<ApprovalOutput>(`approval-check-${approvalId}`, { kind: "approval", approvalId, mode: "check" });
   if (current.status === "approved") return "approved";
   if (current.status === "rejected") return "rejected";
   if (current.status === "expired") return "expired";
   const ev = await io.waitForEvent(approvalEventName(approvalId), timeoutMs);
-  if (ev) return ev.decision;
+  if (ev && "decision" in ev) return ev.decision;
   const final = await io.step<ApprovalOutput>(`approval-expire-${approvalId}`, { kind: "approval", approvalId, mode: "expire" });
   return final.status === "approved" ? "approved" : final.status === "rejected" ? "rejected" : "expired";
 }

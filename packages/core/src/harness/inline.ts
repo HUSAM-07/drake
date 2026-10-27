@@ -1,12 +1,12 @@
 // In-process engine: runs the same plan without a durable backend. Used by tests and
 // as a fallback. Steps are still memoised so a re-run of the same runId is idempotent.
-import { runPlan, type PlanIO, type StepInput, type StepOutput } from "./plan";
+import { runPlan, type PlanEvent, type PlanIO, type StepInput, type StepOutput } from "./plan";
 
 export interface InlineEngineOptions {
   maxIterations: number;
   execute: (name: string, input: StepInput) => Promise<StepOutput>;
   memo?: Map<string, StepOutput>;
-  waiters?: Map<string, (v: { decision: "approved" | "rejected" }) => void>;
+  waiters?: Map<string, (v: PlanEvent) => void>;
 }
 
 export function inlineIO(opts: InlineEngineOptions): PlanIO {
@@ -25,7 +25,7 @@ export function inlineIO(opts: InlineEngineOptions): PlanIO {
           waiters.delete(name);
           resolve(null);
         }, timeoutMs);
-        waiters.set(name, (v: { decision: "approved" | "rejected" }) => {
+        waiters.set(name, (v: PlanEvent) => {
           clearTimeout(timer);
           waiters.delete(name);
           resolve(v);

@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { modelLabel, type BotSummary, type ModelVendor, type PermissionMode, type ProviderId } from "@shipwith/core";
 import { useNavigate } from "react-router-dom";
-import { ChevronDown, Gauge, GitBranch, LayoutGrid, ListChecks, Mic, Paperclip, Plus, Route, Search, ShieldCheck, Sparkles, Target, X, type IconComponent } from "@/components/icons";
+import { ChevronDown, Copy, Gauge, GitBranch, LayoutGrid, ListChecks, Mic, Paperclip, Plus, Route, Search, ShieldCheck, Sparkles, Target, X, type IconComponent } from "@/components/icons";
 import { IntegrationLogo } from "../IntegrationLogo";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -220,7 +220,8 @@ function VendorMark({ vendor, size = 15 }: { vendor: ModelVendor | "all"; size?:
  */
 export function ModelMenu({ bot }: { bot: BotSummary }) {
   const navigate = useNavigate();
-  const statuses = useStore((s) => s.me?.providers);
+  const me = useStore((s) => s.me);
+  const statuses = me?.providers;
   const currentProvider: ProviderId = bot.provider ?? "openrouter";
   const current = bot.model ?? null;
   const [open, setOpen] = useState(false);
@@ -240,6 +241,12 @@ export function ModelMenu({ bot }: { bot: BotSummary }) {
   useEffect(() => {
     if (open) setProvider(currentProvider);
     else setQ("");
+    // The Claude plan follows your runner, which comes and goes: check again on every open.
+    if (open && me)
+      api
+        .modelProviders()
+        .then((providers) => actions.setMe({ ...me, providers }))
+        .catch(() => {});
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     setLive([]);
@@ -319,7 +326,9 @@ export function ModelMenu({ bot }: { bot: BotSummary }) {
               </label>
             )}
           </div>
-          {!connected ? (
+          {!connected && provider === "claude-code" ? (
+            <PlanSetup botName={bot.name} update={!!statuses?.["claude-code"]?.update} />
+          ) : !connected ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
               <ProviderTile provider={provider} size={40} />
               <p className="text-[13px] text-foreground-2">{provider === "litellm" ? "Point shipwith at your LiteLLM proxy to use its models." : `Add your ${providerLabel(provider)} key to run ${bot.name} on its models. You pay ${providerLabel(provider)} directly.`}</p>
@@ -348,11 +357,40 @@ export function ModelMenu({ bot }: { bot: BotSummary }) {
                 );
               })}
               {list.length === 0 && <p className="px-3 py-6 text-center text-[13px] text-muted-foreground">{loading ? `Loading ${providerLabel(provider)}'s models…` : q ? "No model matches." : "No models found on this key."}</p>}
+              {provider === "claude-code" && (
+                <p className="px-2.5 pt-2 pb-1 text-[12px] leading-snug text-muted-foreground">
+                  Runs in your own Claude Code on {statuses?.["claude-code"]?.runner ?? "your runner"}
+                  {statuses?.["claude-code"]?.account ? ` (${statuses["claude-code"].account})` : ""}. Routines, heartbeats and webhooks run on your API provider.
+                </p>
+              )}
             </div>
           )}
         </div>
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** The Claude plan before a runner is there: how to start one. We never hold the plan's sign-in. */
+function PlanSetup({ botName, update }: { botName: string; update: boolean }) {
+  const cmd = "npx shipwith@latest runner";
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+      <ProviderTile provider="claude-code" size={40} />
+      <p className="text-[13px] text-foreground-2">
+        {update ? "Your runner's shipwith CLI is too old to answer chat. Restart it to update:" : `${botName} can answer in your own Claude Code, on your Claude plan. On the machine where you're signed in to Claude Code, run:`}
+      </p>
+      <button
+        type="button"
+        className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 font-mono text-[12px] text-foreground transition-colors hover:bg-accent"
+        onClick={() => void navigator.clipboard?.writeText(cmd).then(() => toast("Copied"), () => {})}
+        aria-label={`Copy ${cmd}`}
+      >
+        {cmd}
+        <Copy size={13} className="text-muted-foreground" />
+      </button>
+      <p className="text-[12px] text-muted-foreground">Your commands and file edits there ask you first, here in chat.</p>
+    </div>
   );
 }
 

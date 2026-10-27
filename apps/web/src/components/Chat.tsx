@@ -768,14 +768,21 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
         })}
         hint={working ? "Working — new messages join the current run" : undefined}
         notice={
-          needsKey && (
+          needsKey &&
+          (provider === "claude-code" ? (
+            <div className="flex items-center justify-between gap-3 rounded-2xl bg-card px-4 py-2.5 text-[13px] ring-1 ring-border">
+              <span className="text-foreground-2">
+                {bot.name} replies in your own Claude Code. Start your runner where you're signed in: <code className="font-mono text-[12px] text-foreground">npx shipwith@latest runner</code>
+              </span>
+            </div>
+          ) : (
             <Link to={`/app/settings/marketplace/${provider}`} className="flex items-center justify-between gap-3 rounded-2xl bg-card px-4 py-2.5 text-[13px] ring-1 ring-border hover:text-foreground">
               <span className="text-foreground-2">
                 Connect your {providerLabel(provider)} {provider === "litellm" ? "proxy" : "key"} so {bot.name} can reply.
               </span>
               <span className="shrink-0 font-medium">Connect →</span>
             </Link>
-          )
+          ))
         }
       />
     </div>

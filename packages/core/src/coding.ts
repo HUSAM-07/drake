@@ -2,7 +2,7 @@
 // runs (the user's own machine through the shipwith CLI runner, or their cloud Computer), and the
 // one function both hosts run for a job. The server keeps the state machine (AccountHub) and does
 // what needs our credentials (opening the PR, managed deploys); hosts do what needs the code.
-import { collectTurn, type AgentEvent, type DriverId, type DriverRegistry, type DriverStatus } from "./adapters/agent";
+import { AGENT_MCP_SERVER, collectTurn, type AgentEvent, type DriverId, type DriverRegistry, type DriverStatus } from "./adapters/agent";
 import { buildArtifact } from "./adapters/build";
 import type { BuildArtifact, DeployApp, DeployKind, DeployResult } from "./adapters/deploy";
 import { cloudflareAccount } from "./adapters/deploy/cloudflare";
@@ -85,6 +85,27 @@ export interface DeployJob extends JobBase {
   cloudflare: { apiToken: string | null; accountId: string | null };
 }
 export type CodingJob = AgentJob | ArtifactJob | DeployJob;
+
+/**
+ * A chat message for a bot on the user's Claude plan: their own Claude Code answers it on their
+ * runner, in a folder of its own, with the bot's tools from shipwith's MCP server (a token for
+ * this one run) and every permission prompt answered by shipwith.
+ */
+export interface ChatJob {
+  op: "chat";
+  jobId: string;
+  botId: string;
+  driver: "claude-code";
+  /** The messages this turn answers. */
+  prompt: string;
+  /** The conversation so far, sent along when the agent's own session can't be resumed. */
+  primer: string;
+  system: string;
+  model: string | null;
+  resume: string | null;
+  permission: "auto" | "manual" | "plan" | "bypass";
+  mcp: { url: string; token: string };
+}
 
 export interface JobResult {
   ok: boolean;
@@ -181,6 +202,8 @@ export interface RunnerInfo {
   drivers: RunnerDriver[];
   connected: boolean;
   lastSeen: number;
+  /** Connected with a CLI new enough to answer chat for bots on a plan. */
+  chat?: boolean;
 }
 
 // ------------------------------------------------------------------ runner protocol
@@ -190,8 +213,10 @@ export interface RunnerDriver {
   status: DriverStatus;
 }
 
-/** Bumped when the runner protocol changes; the server turns older runners away with "update". */
-export const RUNNER_PROTOCOL = 2;
+/** Bumped when the runner protocol changes. 3 added chat jobs. */
+export const RUNNER_PROTOCOL = 3;
+/** Older runners than this are turned away with "update"; older than RUNNER_PROTOCOL just get no chat jobs. */
+export const MIN_RUNNER_PROTOCOL = 2;
 
 /**
  * Runner → server. The runner's id comes from its credential, never from a message. `hello` and
@@ -207,6 +232,7 @@ export type RunnerMessage =
 /** Server → runner. */
 export type ServerToRunner =
   | { type: "job"; job: CodingJob }
+  | { type: "chat"; job: ChatJob }
   | { type: "cancel"; jobId: string }
   | { type: "probe" }
   /** Sent before the server closes the socket for good: the credential was revoked, or the CLI is too old. */
@@ -333,5 +359,62 @@ export async function runCodingJob(job: CodingJob, ctx: HostCtx): Promise<JobRes
     return await agentTurn(job, worktree, ctx);
   } catch (err) {
     return { ok: false, error: (err as Error).message };
+  }
+}
+
+/** Where a host keeps a bot's chat folder (the agent's working directory and session). */
+export const chatPath = (root: string, botId: string) => `${root}/chat/${botId}`;
+
+/** How long a delegated agent may wait on a shipwith tool (an approval holds the call open). */
+export const AGENT_MCP_TOOL_TIMEOUT_MS = 16 * 60_000;
+
+/**
+ * Runs a chat turn in the user's own agent. A session that can't be resumed (another machine,
+ * cleared history) is retried once as a fresh one, primed with the conversation so far.
+ */
+export async function runChatJob(job: ChatJob, ctx: HostCtx): Promise<JobResult> {
+  if (job.driver !== "claude-code") return { ok: false, error: "Only Claude Code answers chat on a plan so far" };
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(job.botId)) return { ok: false, error: "Refusing an unexpected bot id" };
+  if (job.resume && !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(job.resume)) return { ok: false, error: "Refusing an unexpected session id" };
+  const driver = ctx.drivers.get(job.driver);
+  if (!driver.capabilities.hosts.includes(ctx.host.kind) && ctx.host.kind !== "fake") return { ok: false, error: `${driver.label} can't run on this host` };
+  const cwd = chatPath(ctx.root, job.botId);
+  const mcpConfigPath = `${cwd}/.shipwith-mcp-${job.jobId}.json`;
+  try {
+    await sh(ctx.host, `mkdir -p ${shq(cwd)}`);
+    // The run's token goes in a file only this user can read, never on a command line.
+    const config = JSON.stringify({ mcpServers: { [AGENT_MCP_SERVER]: { type: "http", url: job.mcp.url, headers: { Authorization: `Bearer ${job.mcp.token}` } } } });
+    const w = await ctx.host.spawn("sh", ["-c", `umask 077 && cat > ${shq(mcpConfigPath)}`], { cwd });
+    await w.write(config);
+    await w.closeStdin();
+    if ((await w.exited) !== 0) throw new Error("Couldn't write the agent's MCP config");
+    const turn = async (resume: string | null, prompt: string) => {
+      let started = false;
+      const session = driver.openSession({
+        host: ctx.host,
+        cwd,
+        resume,
+        model: job.model,
+        denyPaths: ctx.denyPaths,
+        env: { MCP_TOOL_TIMEOUT: String(AGENT_MCP_TOOL_TIMEOUT_MS) },
+        chat: { system: job.system, mcpConfigPath, permission: job.permission },
+      });
+      ctx.signal?.addEventListener("abort", () => void session.interrupt());
+      const r = await collectTurn(session.runTurn({ prompt, mode: job.permission === "plan" ? "plan" : "build" }), (e) => {
+        if (e.type === "session.updated") started = true;
+        return ctx.emit(e);
+      });
+      await session.close();
+      return { ...r, started, sessionId: session.sessionId };
+    };
+    const fresh = job.primer ? `Earlier in this conversation:\n\n${job.primer}\n\n---\n\n${job.prompt}` : job.prompt;
+    let r = await turn(job.resume, job.resume ? job.prompt : fresh);
+    if (r.status === "failed" && job.resume && !r.started && !ctx.signal?.aborted) r = await turn(null, fresh);
+    if (r.status !== "completed") return { ok: false, error: r.status === "interrupted" ? "cancelled" : (r.error ?? "The agent's turn failed"), sessionId: r.sessionId, usage: r.usage };
+    return { ok: true, text: r.result.trim(), sessionId: r.sessionId, usage: r.usage };
+  } catch (err) {
+    return { ok: false, error: (err as Error).message };
+  } finally {
+    await ctx.host.exec(`rm -f ${shq(mcpConfigPath)}`).catch(() => {});
   }
 }

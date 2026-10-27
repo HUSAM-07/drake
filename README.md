@@ -75,6 +75,12 @@ A bot can also run directly on Anthropic, OpenAI or xAI, or on the account's own
 proxy (its URL plus a key). The provider is picked in the composer's model menu, and each
 key is checked against the provider's model list before it's saved, encrypted.
 
+A bot can also answer chat on the user's **Claude plan**: each message runs in their own
+signed-in Claude Code on their `shipwith runner`, never through credentials shipwith holds. The
+bot's tools reach Claude Code over shipwith's MCP server (`/api/mcp`), with a token for that one
+run. Every local command or file edit asks shipwith's approval tool, under the bot's permission
+mode. Heartbeats, routines and webhooks still run on an API provider.
+
 Calls to direct providers are priced from OpenRouter's published per-token rates. Bots
 whose provider has no key reply with a link to connect one. The server's
 `OPENROUTER_API_KEY` is only a fallback for accounts whose email is listed in

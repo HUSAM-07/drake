@@ -43,9 +43,14 @@ export type ReplyTarget =
 
 /**
  * Where a bot's model calls go. API providers take the account's own key; OpenRouter is the
- * default. (Subscriptions, run in the user's own agent CLI, are added later.)
+ * default. "claude-code" is the user's Claude plan: chat turns run inside their own signed-in
+ * Claude Code on their runner, never through credentials we hold.
  */
-export type ProviderId = "openrouter" | "anthropic" | "openai" | "xai" | "litellm";
+export type ProviderId = "openrouter" | "anthropic" | "openai" | "xai" | "litellm" | "claude-code";
+/** Providers whose turns run in the user's own agent CLI, on their own plan. */
+export type SubscriptionProviderId = "claude-code";
+export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderId[] = ["claude-code"];
+export const isSubscriptionProvider = (p: unknown): p is SubscriptionProviderId => SUBSCRIPTION_PROVIDERS.includes(p as SubscriptionProviderId);
 
 export interface BotConfig {
   id: string;
@@ -56,6 +61,11 @@ export interface BotConfig {
   model?: string;
   /** Who serves `model` (default OpenRouter). The model id is that provider's own. */
   provider?: ProviderId;
+  /**
+   * Subscription bots: the API provider and model for everything that isn't a chat message
+   * (heartbeats, routines, webhooks, and the cheap calls). Unset: the account's first connected one.
+   */
+  background?: { provider: Exclude<ProviderId, SubscriptionProviderId>; model: string | null } | null;
   emoji: string;
   color: string;
   heartbeatMinutes?: number | null;

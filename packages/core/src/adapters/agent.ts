@@ -60,6 +60,12 @@ export interface SessionOptions {
   llm?: { apiKey: string; baseUrl: string; model: string } | null;
   /** Paths the agent's own file tools must not touch (the runner's credentials), where the driver supports it. */
   denyPaths?: string[];
+  /**
+   * A chat turn for a shipwith bot, instead of coding: the bot's persona appended to the agent's
+   * own system prompt, shipwith's tools from its MCP server, and every permission prompt answered
+   * by shipwith's approval tool. Drivers without chat support fail the turn.
+   */
+  chat?: { system: string; mcpConfigPath: string; permission: "auto" | "manual" | "plan" | "bypass" };
 }
 
 export interface AgentSession {
@@ -77,6 +83,11 @@ export interface AgentDriver {
   probe(host: ProcessHost): Promise<DriverStatus>;
   openSession(opts: SessionOptions): AgentSession;
 }
+
+/** The agent's read-only tools, which never ask (it runs them without a permission prompt). */
+export const AGENT_READ_TOOLS = ["Read", "Glob", "Grep", "LS", "TodoWrite", "WebSearch", "WebFetch", "NotebookRead"];
+/** The MCP server name the agent sees shipwith's tools under (`mcp__shipwith__<tool>`). */
+export const AGENT_MCP_SERVER = "shipwith";
 
 export const DRIVER_LABELS: Record<DriverId, string> = {
   "claude-code": "Claude Code",

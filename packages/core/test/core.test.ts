@@ -3,6 +3,7 @@ import { buildContext, buildSystemPrompt, planCompaction, transcriptToMessages }
 import { describeCron, nextCronRun, parseCron } from "../src/cron";
 import { Harness } from "../src/harness/harness";
 import { inlineIO, runInline } from "../src/harness/inline";
+import type { PlanEvent } from "../src/harness/plan";
 import { approvalEventName, runPlan } from "../src/harness/plan";
 import { searchTools } from "../src/harness/tools";
 import { rankMemories } from "../src/memory";
@@ -157,7 +158,7 @@ describe("harness + plan", () => {
     });
     const h = new Harness({ llm, models, store, runtime: rt });
     const run = store.startRun({ text: "write notes" });
-    const waiters = new Map<string, (v: { decision: "approved" | "rejected" }) => void>();
+    const waiters = new Map<string, (v: PlanEvent) => void>();
     const p = runInline({ maxIterations: 6, execute: (_n, i) => h.step(run.id, i), waiters });
     // wait until approval requested
     for (let i = 0; i < 50 && store.approvals.size === 0; i++) await new Promise((r) => setTimeout(r, 5));
