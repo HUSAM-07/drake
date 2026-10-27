@@ -575,6 +575,124 @@ async function codingChecks(email) {
 const notes = async () => (await api("GET", "/api/notifications?limit=100")).json;
 
 /** The newest run that started at or after `since` and has finished. */
+// ---------------------------------------------------------------- Claude plan (subscription) chat
+// A bot on the user's Claude plan: its chat messages run in their own Claude Code (here the fake
+// in scripts/fake-agents) on a local `shipwith runner`, with shipwith's tools over MCP and every
+// local command asking shipwith. Background wakes run on an API provider.
+async function subscriptionChecks() {
+  console.log("claude plan chat");
+  const fakeAgents = new URL("./fake-agents", import.meta.url).pathname;
+  const cli = new URL("../apps/cli/dist/index.js", import.meta.url).pathname;
+  const { mkdirSync, mkdtempSync, symlinkSync, readdirSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { spawn } = await import("node:child_process");
+  const notes = async (botId) => (await api("GET", `/api/bots/${botId}/messages?limit=50`)).json;
+  const reply = async (botId, since) => [...(await notes(botId))].reverse().find((e) => e.kind === "assistant" && e.visible && e.createdAt >= since)?.text ?? "";
+
+  const bot = (await api("POST", "/api/bots", { name: "Plan Claude", provider: "claude-code", model: "sonnet" })).json;
+  ok(bot.provider === "claude-code" && bot.model === "sonnet", "a bot can run on the Claude plan");
+  ok((await api("GET", "/api/providers")).json["claude-code"]?.connected === false, "the Claude plan shows unconnected without a runner");
+  let since = Date.now();
+  await say(bot.id, "hello");
+  let run = await runAfter(bot.id, since, "plan run without runner");
+  const offline = (await notes(bot.id)).find((e) => e.kind === "system_note" && e.createdAt >= since);
+  ok(run.status === "failed" && /npx shipwith@latest runner/.test(offline?.text ?? ""), "with no runner the bot says how to start one");
+  ok((await api("PATCH", `/api/bots/${bot.id}`, { background: { provider: "claude-code" } })).json.error === "bad_background", "background work must be on an API provider");
+
+  const home = mkdtempSync(join(tmpdir(), "shipwith-plan-"));
+  mkdirSync(join(home, "bin"));
+  symlinkSync(process.execPath, join(home, "bin", "node"));
+  const runner = spawn(process.execPath, [cli, "runner", "--name", "e2e-plan"], {
+    env: { ...process.env, PATH: `${fakeAgents}:${join(home, "bin")}:/usr/bin:/bin:/usr/sbin:/sbin`, SHIPWITH_URL: BASE, SHIPWITH_TOKEN: token, SHIPWITH_CONFIG: join(home, "config.json"), SHIPWITH_RUNNER_ROOT: join(home, "work") },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let runnerLog = "";
+  runner.stdout.on("data", (d) => (runnerLog += d));
+  runner.stderr.on("data", (d) => (runnerLog += d));
+  try {
+    const plan = await until(async () => {
+      const p = (await api("GET", "/api/providers")).json["claude-code"];
+      return p?.connected ? p : null;
+    }, "runner with claude connects", 20000);
+    ok(plan.runner === "e2e-plan" && plan.account === "dev@example.com", "the Claude plan connects through the runner's own signed-in Claude Code");
+
+    since = Date.now();
+    await say(bot.id, "hello");
+    run = await runAfter(bot.id, since, "first plan turn");
+    let text = await reply(bot.id, since);
+    if (process.env.E2E_DEBUG) console.log(text, run.steps);
+    // The "hello" sent while no runner was up is earlier conversation, so the fresh session is primed with it.
+    ok(run.status === "completed" && /Claude Code here \(fresh, primed;/.test(text) && run.steps === 1, "a chat message is answered by the user's own Claude Code (a fresh session, primed with what came before)");
+    ok(/approvals via mcp__shipwith__approve/.test(text) && /persona on/.test(text) && /\d{2,} shipwith tools/.test(text), "it gets the bot's persona, shipwith's tools over MCP, and shipwith's approval tool");
+    ok(run.usage.cost === 0 && run.usage.promptTokens === 1800 && run.usage.completionTokens === 80, "the turn's tokens are recorded, at no cost (it's on the plan)");
+    ok(readdirSync(join(home, "work", "chat", bot.id)).every((f) => !f.includes("mcp")), "the run's MCP token file is gone after the turn");
+
+    since = Date.now();
+    await say(bot.id, "please remember that I like tea");
+    run = await runAfter(bot.id, since, "memory plan turn");
+    text = await reply(bot.id, since);
+    ok(run.status === "completed" && /Noted, you like tea/.test(text) && /resumed sess_chat_/.test(text), "the next message resumes the same Claude Code session");
+    ok((await api("GET", `/api/bots/${bot.id}/memory`)).json.some((m) => m.content === "Likes tea"), "a shipwith tool called over MCP ran for real (memory saved)");
+    ok((await notes(bot.id)).some((e) => e.kind === "tool_call" && e.toolCalls?.some((c) => c.function.name === "memory_write")), "the MCP tool call shows in the chat");
+
+    // Manual mode: the agent's local command waits for you.
+    await api("PATCH", `/api/bots/${bot.id}`, { permission: "manual" });
+    since = Date.now();
+    await say(bot.id, "run ls in your folder");
+    const ask = await until(async () => (await api("GET", "/api/approvals?status=pending")).json.find((a) => a.botId === bot.id), "local command approval", 20000);
+    ok(ask.tool === "Bash" && ask.args.command === "ls -la", "a local shell command asks for approval in chat (manual mode)");
+    await api("POST", `/api/approvals/${bot.id}/${ask.id}`, { decision: "approve" });
+    run = await runAfter(bot.id, since, "approved plan turn");
+    text = await reply(bot.id, since);
+    ok(run.status === "completed" && /README.md and notes.txt/.test(text), "approved, the command runs on the user's machine");
+    ok((await notes(bot.id)).some((e) => e.kind === "tool_result" && e.toolCallId === "tu_bash"), "the local command and its output show as a tool call");
+
+    since = Date.now();
+    await say(bot.id, "run ls again");
+    const ask2 = await until(async () => (await api("GET", "/api/approvals?status=pending")).json.find((a) => a.botId === bot.id), "second approval", 20000);
+    await api("POST", `/api/approvals/${bot.id}/${ask2.id}`, { decision: "reject" });
+    run = await runAfter(bot.id, since, "rejected plan turn");
+    ok(/couldn't run ls: Not executed — your human rejected/.test(await reply(bot.id, since)), "rejected, the agent is told not to retry");
+
+    await api("PATCH", `/api/bots/${bot.id}`, { permission: "plan" });
+    since = Date.now();
+    await say(bot.id, "run ls please");
+    run = await runAfter(bot.id, since, "plan-mode turn");
+    ok(/couldn't run ls: .*plan mode/.test(await reply(bot.id, since)), "plan mode refuses local changes without asking");
+    await api("PATCH", `/api/bots/${bot.id}`, { permission: "auto" });
+
+    // Background wakes run on an API provider, never the plan.
+    const hook = new URL((await api("GET", `/api/bots/${bot.id}`)).json.webhookUrl).pathname;
+    const hadKey = (await api("GET", "/api/providers")).json.openrouter?.connected;
+    if (hadKey) await api("DELETE", "/api/keys/openrouter");
+    since = Date.now();
+    await api("POST", hook, "deploy finished: please tell me", { "x-shipwith-event-id": `evt-plan-${since}` });
+    run = await runAfter(bot.id, since, "plan bot webhook without a key");
+    ok(run.status === "failed" && /routines, heartbeats and webhooks run on an API provider/.test(run.error ?? ""), "without an API key, a plan bot's webhook says background work needs one");
+    await api("PUT", "/api/keys/openrouter", { key: "sk-or-v1-e2e-plan-4321" });
+    since = Date.now();
+    await api("POST", hook, "deploy finished: please tell me", { "x-shipwith-event-id": `evt-plan-${since}` });
+    run = await runAfter(bot.id, since, "plan bot webhook");
+    const trace = (await api("GET", `/api/bots/${bot.id}/runs/${run.id}/trace`)).json;
+    const llms = (trace?.spans ?? []).filter((sp) => sp.kind === "llm");
+    ok(["completed", "skipped"].includes(run.status) && llms.length > 0 && llms.every((sp) => sp.detail !== "Sonnet"), "with a key, the webhook runs on the API provider, not Claude Code");
+    if (!hadKey) await api("DELETE", "/api/keys/openrouter");
+
+    const forged = await fetch(`${BASE}/api/mcp`, { method: "POST", headers: { authorization: "Bearer mcp1.e30.deadbeef", "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
+    ok(forged.status === 401 && (await fetch(`${BASE}/api/mcp`, { method: "POST", body: "{}" })).status === 401, "the MCP endpoint refuses forged or missing run tokens");
+  } catch (err) {
+    console.log(`runner log:\n${runnerLog.split("\n").slice(-30).join("\n")}`);
+    throw err;
+  } finally {
+    runner.kill();
+  }
+  await until(async () => !(await api("GET", "/api/providers")).json["claude-code"]?.connected, "runner disconnects", 10000);
+  await api("DELETE", `/api/bots/${bot.id}`);
+  // Leave the account as it was: the coding checks start with no runners.
+  for (const r of (await api("GET", "/api/runners")).json.filter((r) => r.name === "e2e-plan")) await api("DELETE", `/api/runners/${r.id}`);
+}
+
 async function runAfter(botId, since, label) {
   return until(async () => {
     const r = await lastRun(botId);
@@ -723,6 +841,11 @@ async function main() {
     console.log(failures ? `\n${failures} check(s) failed` : "\nall e2e checks passed");
     process.exit(failures ? 1 : 0);
   }
+  if (process.env.E2E_ONLY === "subscription") {
+    await subscriptionChecks();
+    console.log(failures ? `\n${failures} check(s) failed` : "\nall e2e checks passed");
+    process.exit(failures ? 1 : 0);
+  }
   if (process.env.E2E_ONLY === "providers") {
     await providerChecks();
     console.log(failures ? `\n${failures} check(s) failed` : "\nall e2e checks passed");
@@ -732,6 +855,7 @@ async function main() {
   ok(bad.status === 401, "wrong password rejected");
   await socialChecks(me.json);
   await providerChecks();
+  await subscriptionChecks();
 
   console.log("tokens + CLI sign-in");
   const made = await api("POST", "/api/tokens", { label: "e2e script" });

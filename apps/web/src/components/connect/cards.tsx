@@ -2,7 +2,7 @@
 // surfaces, the CLI). Code and deploy cards live in coding/ConnectCards.tsx.
 import { Check, Copy, RefreshCw, Terminal, Trash2 } from "@/components/icons";
 import { useEffect, useState } from "react";
-import { PROVIDERS, type ProviderId } from "@shipwith/core";
+import { PROVIDERS, type ApiProviderId } from "@shipwith/core";
 import { IntegrationTile } from "../IntegrationLogo";
 import { ProviderTile } from "../ProviderMark";
 import { forgetProviderModels } from "../../lib/models";
@@ -120,7 +120,7 @@ export function OpenRouterCard() {
  * A direct model provider's key: Anthropic, OpenAI, xAI, or a LiteLLM proxy (its URL plus a key).
  * The server checks the key against the provider's model list before saving it, encrypted.
  */
-export function ProviderKeyCard({ provider }: { provider: Exclude<ProviderId, "openrouter"> }) {
+export function ProviderKeyCard({ provider }: { provider: Exclude<ApiProviderId, "openrouter"> }) {
   const info = PROVIDERS[provider];
   const status = useStore((s) => s.me?.providers?.[provider]);
   const [key, setKey] = useState("");

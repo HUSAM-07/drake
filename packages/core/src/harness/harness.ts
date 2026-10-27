@@ -1,6 +1,7 @@
 // The thick-server harness: executes one durable step of a run against a host store.
 // The host (BotAgent Durable Object, or an in-memory store in tests) persists everything;
 // the harness holds no state between steps, so any step can be retried or replayed.
+import { AGENT_MCP_SERVER, AGENT_READ_TOOLS, type AgentEvent } from "../adapters/agent";
 import { buildContext, buildSystemPrompt, entryTokens, planCompaction, summarise } from "../context";
 import type { LLM } from "../llm/openrouter";
 import type { ServerEvent } from "../protocol";
@@ -11,6 +12,7 @@ import type {
   BotConfig,
   ChatMessage,
   MemoryItem,
+  PermissionMode,
   ReplyTarget,
   RunRecord,
   Span,
@@ -27,15 +29,17 @@ import { argSummary, clip, llmName, modelFamily, modelLabel, toolService, usageF
 import type {
   ApprovalOutput,
   ContextOutput,
+  DelegateOutput,
   FinishOutput,
   GateOutput,
   ModelOutput,
   ReviewOutput,
   StepInput,
   StepOutput,
+  ToolDecision,
   ToolOutput,
 } from "./plan";
-import { CORE_TOOL_NAMES, isSensitive, NO_SIDE_EFFECTS, TOOL_MAP, toSchemas, type ToolRuntime } from "./tools";
+import { CORE_TOOL_NAMES, isSensitive, NO_SIDE_EFFECTS, TOOL_MAP, TOOLS, toSchemas, type ToolRuntime } from "./tools";
 
 export type NewEntry = Omit<TranscriptEntry, "id" | "botId" | "createdAt"> & { createdAt?: number };
 
@@ -77,7 +81,58 @@ export interface HarnessModels {
   main: string;
   fast: string;
   review: string;
+  /** Use this model for the conversation instead of the bot's own (a subscription bot's background runs). */
+  override?: string;
 }
+
+/** A chat turn handed to the user's own agent (Claude Code on their runner, on their plan). */
+export interface DelegateRequest {
+  runId: string;
+  thread: string;
+  /** The messages this turn answers. */
+  prompt: string;
+  /** The conversation so far, for when the agent's own session can't be resumed. */
+  primer: string;
+  /** The bot's persona, memory and team, appended to the agent's own system prompt. */
+  system: string;
+  model: string | null;
+  permission: PermissionMode;
+}
+
+export interface DelegateResult {
+  status: "completed" | "failed" | "cancelled";
+  /** The agent's final reply. */
+  text: string;
+  error?: string;
+  usage?: { tokensIn: number; tokensOut: number; cachedTokens: number } | null;
+}
+
+export interface TurnDelegate {
+  /** Whether this run's turn goes to the agent (chat messages on a subscription bot). */
+  handles(run: RunRecord): boolean;
+  start(req: DelegateRequest): Promise<{ jobId: string; timeoutMs: number } | { error: string }>;
+  /** How the job went; cancels it first when the wait timed out. */
+  end(runId: string, jobId: string, timedOut: boolean): Promise<DelegateResult>;
+}
+
+/** An agent's own tool (its shell, its file edits): decided here, run on the agent's machine. */
+export interface LocalToolCall {
+  id: string;
+  /** The agent's tool name (Bash, Edit…). */
+  name: string;
+  args: Record<string, unknown>;
+}
+
+/** shipwith's tools a delegated agent gets over MCP: all of them, but for the ones it has its own of. */
+export const AGENT_TOOL_NAMES = TOOLS.map((t) => t.name).filter((n) => n !== "spawn_subagent" && n !== "tool_search");
+
+/** Those tools as MCP tool definitions. */
+export function agentToolSchemas(): { name: string; description: string; inputSchema: Record<string, unknown> }[] {
+  return toSchemas(AGENT_TOOL_NAMES).map((s) => ({ name: s.function.name, description: s.function.description, inputSchema: s.function.parameters }));
+}
+
+/** How long a delegated agent waits on an approval: its tool call is held open meanwhile. */
+export const DELEGATED_APPROVAL_MS = 15 * 60_000;
 
 export interface HarnessLimits {
   maxIterations: number;
@@ -100,6 +155,8 @@ export interface HarnessDeps {
   runtime: ToolRuntime;
   limits?: Partial<HarnessLimits>;
   now?: () => number;
+  /** Subscription bots: where chat turns go instead of the model loop. */
+  delegate?: TurnDelegate;
 }
 
 export class Harness {
@@ -121,6 +178,8 @@ export class Harness {
         return this.gate(runId);
       case "context":
         return this.context(runId);
+      case "delegate":
+        return input.phase === "start" ? this.delegateStart(runId) : this.delegateEnd(runId, input.jobId, input.timedOut);
       case "model":
         return this.model(runId, input.iteration, input.last);
       case "review":
@@ -163,6 +222,8 @@ export class Harness {
   private async context(runId: string): Promise<ContextOutput> {
     const { store } = this.deps;
     const run = store.getRun(runId);
+    // The agent keeps its own context (its resumed session), so there's nothing to compact for it.
+    if (this.deps.delegate?.handles(run)) return { compacted: false, delegate: true };
     const bot = store.bot();
     const entries = store.history(run.thread);
     const cut = planCompaction(entries, this.limits.compactAtTokens, this.limits.keepRecentTokens);
@@ -219,7 +280,7 @@ export class Harness {
     const messages = this.buildMessages(run, bot);
     const tools = toSchemas([...CORE_TOOL_NAMES, ...run.loadedTools]);
     store.emit({ type: "run.step", botId: run.botId, runId, step: "thinking" });
-    const model = bot.model || this.deps.models.main;
+    const model = this.chatModel();
     const ms = this.span(run, {
       id: `${runId}:model:${iteration}`,
       parentId: `${runId}:root`,
@@ -315,7 +376,8 @@ export class Harness {
   private ask(run: RunRecord, callId: string, name: string, args: Record<string, unknown>, reason: string, unattended: boolean): ReviewOutput {
     const { store } = this.deps;
     const runId = run.id;
-    const ttl = approvalTtlMs(unattended);
+    // A delegated agent holds its tool call open while it waits, so its approvals can't wait a day.
+    const ttl = this.deps.delegate?.handles(run) ? DELEGATED_APPROVAL_MS : approvalTtlMs(unattended);
     const approval: Approval = {
       id: id("apr"),
       botId: run.botId,
@@ -359,10 +421,15 @@ export class Harness {
   }
 
   private async tool(runId: string, callId: string, decision: string, reason?: string): Promise<ToolOutput> {
+    const { ok } = await this.runTool(runId, callId, decision, reason);
+    return { ok };
+  }
+
+  private async runTool(runId: string, callId: string, decision: string, reason?: string): Promise<{ ok: boolean; output: string }> {
     const { store, runtime } = this.deps;
     const run = store.getRun(runId);
     const found = store.findToolCall(runId, callId);
-    if (!found) return { ok: false };
+    if (!found) return { ok: false, output: "Tool call not found." };
     const name = found.call.function.name;
     let output: string;
     let ok = false;
@@ -370,9 +437,7 @@ export class Harness {
     let ran = false;
 
     const args = safeJsonParse<Record<string, unknown> | null>(found.call.function.arguments, null);
-    if (decision === "deny") output = `Not executed — Auto Review denied this action (${reason ?? "policy"}).`;
-    else if (decision === "rejected") output = "Not executed — your human rejected this action. Do not retry it; adapt or ask them what they want instead.";
-    else if (decision === "expired") output = "Not executed — the approval request expired without an answer. Continue without it, and mention it to the human if it matters.";
+    if (decision === "deny" || decision === "rejected" || decision === "expired") output = notExecuted(decision, reason);
     else if (!args) output = `Invalid JSON arguments for ${name}.`;
     else if (!TOOL_MAP.has(name)) output = `Unknown tool "${name}".`;
     else if (!CORE_TOOL_NAMES.includes(name) && !run.loadedTools.includes(name))
@@ -382,7 +447,7 @@ export class Harness {
       ran = true;
       const spanId = `${runId}:tool:${callId}`;
       store.clearSpans?.(runId, `${spanId}:`); // a retried step re-runs its sub-agent from scratch
-      const model = store.bot().model || this.deps.models.main;
+      const model = this.chatModel();
       const ts =
         name === "spawn_subagent"
           ? this.span(run, { id: spanId, parentId: `${runId}:root`, kind: "agent", name: "Sub-agent", detail: modelLabel(model), service: modelFamily(model), startedAt: this.now(), input: clip(args.task) })
@@ -426,7 +491,7 @@ export class Harness {
     store.emit({ type: "message", botId: run.botId, entry });
     if (run.status === "waiting_approval") run.status = "running";
     store.saveRun(run);
-    return { ok };
+    return { ok, output };
   }
 
   private async finish(runId: string, status: "completed" | "skipped" | "failed" | "cancelled", error?: string, limitHit?: boolean): Promise<FinishOutput> {
@@ -465,7 +530,171 @@ export class Harness {
     return { status };
   }
 
+  // ---------------------------------------------------------------- delegated turns
+
+  /** Hands the turn to the user's own agent, with the bot's persona and the conversation so far. */
+  private async delegateStart(runId: string): Promise<DelegateOutput> {
+    const { store, delegate } = this.deps;
+    const run = store.getRun(runId);
+    if (!delegate) return { jobId: null, error: "This bot has no agent to hand its turn to" };
+    const bot = store.bot();
+    // Every tool is loaded up front: the agent sees the whole list over MCP (it has its own tool search).
+    run.loadedTools = AGENT_TOOL_NAMES.filter((n) => !CORE_TOOL_NAMES.includes(n));
+    store.saveRun(run);
+    const system = [
+      buildSystemPrompt({ bot, coreMemory: store.coreMemory(), skills: store.skillsIndex(), team: store.team(), connections: store.connections?.() ?? [], project: store.project?.() ?? null }),
+      `You're running inside the user's own Claude Code, on their machine. Your shipwith tools (memory, routines, connected apps, messages to the user) are the MCP tools named mcp__${AGENT_MCP_SERVER}__<tool>. Your own shell and file tools work on this machine and ask the user before changing anything.`,
+    ].join("\n\n");
+    const prompt = store
+      .runEvents(runId)
+      .map((e) => e.text.trim())
+      .filter(Boolean)
+      .join("\n\n");
+    store.emit({ type: "run.step", botId: run.botId, runId, step: "thinking" });
+    const r = await delegate.start({ runId, thread: run.thread, prompt, primer: this.primer(run), system, model: bot.model || null, permission: bot.permission ?? "auto" });
+    if ("error" in r) return { jobId: null, error: r.error };
+    return { jobId: r.jobId, timeoutMs: r.timeoutMs };
+  }
+
+  /** Records how the agent's turn went: its usage (on the user's plan, so no cost) and its reply. */
+  private async delegateEnd(runId: string, jobId: string, timedOut: boolean): Promise<DelegateOutput> {
+    const { store, delegate } = this.deps;
+    const run = store.getRun(runId);
+    const r: DelegateResult = delegate ? await delegate.end(runId, jobId, timedOut) : { status: "failed", text: "", error: "This bot has no agent" };
+    // Steps as for a model turn: one per tool call (counted as they came), plus the reply.
+    if (r.status === "completed") run.steps += 1;
+    if (r.usage) this.addUsage(run, { promptTokens: r.usage.tokensIn, completionTokens: r.usage.tokensOut, cachedTokens: r.usage.cachedTokens, cost: 0 });
+    else store.saveRun(run);
+    const replied = store.history(run.thread).some((e) => e.runId === runId && e.kind === "assistant" && e.text.trim());
+    if (r.status === "completed" && !replied && r.text.trim()) {
+      const entry = store.append({ runId, thread: run.thread, kind: "assistant", role: "assistant", text: r.text.trim(), visible: true, author: store.bot().handle, surface: "system" });
+      store.emit({ type: "message", botId: run.botId, entry });
+    }
+    return { status: r.status, ...(r.error ? { error: r.error } : {}) };
+  }
+
+  /** The conversation before this run, for an agent whose own session can't be resumed. */
+  private primer(run: RunRecord): string {
+    const { store } = this.deps;
+    const summary = store.compaction(run.thread)?.summary;
+    // The messages this turn answers are its prompt, not its history.
+    const own = new Set(store.runEvents(run.id).map((e) => e.meta?.entryId));
+    const lines = store
+      .history(run.thread)
+      .filter((e) => e.runId !== run.id && !own.has(e.id) && e.visible && (e.kind === "user" || e.kind === "assistant") && e.text.trim())
+      .slice(-30)
+      .map((e) => `${e.kind === "user" ? "User" : "You"}: ${e.text.trim()}`);
+    const text = [summary ? `Summary of earlier messages: ${summary}` : "", ...lines].filter(Boolean).join("\n\n");
+    return text.length > 12_000 ? `…${text.slice(-12_000)}` : text;
+  }
+
+  /**
+   * What the delegated agent did, as it happens: its replies become chat messages and its own
+   * tools (shell, file edits) show as tool calls. shipwith's tools are recorded by agentToolCall.
+   */
+  agentEvent(runId: string, e: AgentEvent): void {
+    const { store } = this.deps;
+    const run = store.getRun(runId);
+    if (run.endedAt) return;
+    if (e.type === "message.updated" && e.done && e.text.trim()) {
+      const entry = store.append({ runId, thread: run.thread, kind: "assistant", role: "assistant", text: e.text.trim(), visible: true, author: store.bot().handle, surface: "system" });
+      store.emit({ type: "message", botId: run.botId, entry });
+    } else if (e.type === "item.updated" && !e.name.startsWith(`mcp__${AGENT_MCP_SERVER}__`)) {
+      const key = e.kind === "command" ? "command" : e.kind === "file_change" ? "file_path" : "detail";
+      const call: LocalToolCall = { id: e.id, name: e.name, args: e.detail ? { [key]: e.detail } : {} };
+      if (e.status === "running") {
+        this.recordAgentCall(run, call);
+        store.emit({ type: "run.step", botId: run.botId, runId, step: "tool", detail: e.name });
+      } else this.recordAgentResult(run, call, e.output ?? "", e.status === "done");
+    }
+  }
+
+  /**
+   * A tool call from the delegated agent, over MCP. shipwith's own tools are reviewed and run here,
+   * exactly like the model's; the agent's local tools (`local`: its shell, its file edits) are only
+   * decided here, under the bot's permission mode, and run on the agent's machine.
+   */
+  async agentToolCall(
+    runId: string,
+    call: LocalToolCall,
+    local: boolean,
+    wait: (approvalId: string, timeoutMs: number) => Promise<ToolDecision>,
+  ): Promise<{ decision: ToolDecision; ok: boolean; output: string }> {
+    const { store } = this.deps;
+    const run = store.getRun(runId);
+    if (run.endedAt) return { decision: "deny", ok: false, output: "This turn is already over." };
+    this.recordAgentCall(run, call);
+    const review = local ? await this.reviewLocal(run, call) : await this.review(runId, call.id);
+    let decision: ToolDecision = review.verdict === "allow" ? "allow" : "deny";
+    if (review.verdict === "ask" && review.approvalId) {
+      decision = await wait(review.approvalId, review.timeoutMs ?? DELEGATED_APPROVAL_MS);
+      await this.approval(review.approvalId, decision === "expired" ? "expire" : "check");
+    }
+    if (!local) return { decision, ...(await this.runTool(runId, call.id, decision, review.reason)) };
+    const allowed = decision === "allow" || decision === "approved";
+    const output = allowed ? "" : notExecuted(decision as "deny" | "rejected" | "expired", review.reason);
+    if (!allowed) this.recordAgentResult(store.getRun(runId), call, output, false);
+    return { decision, ok: allowed, output };
+  }
+
+  /** The bot's permission mode applied to the agent's own tools. Auto: Auto Review decides. */
+  private async reviewLocal(run: RunRecord, call: LocalToolCall): Promise<ReviewOutput> {
+    const { store } = this.deps;
+    const mode = store.bot().permission ?? "auto";
+    if (AGENT_READ_TOOLS.includes(call.name)) return { verdict: "allow", reason: "read-only" };
+    if (mode === "bypass") return { verdict: "allow", reason: "bypass mode" };
+    if (mode === "plan") return { verdict: "deny", reason: "plan mode: nothing on your machine changes" };
+    if (mode === "manual") return this.ask(run, call.id, call.name, call.args, "Manual mode: asks before every change on your machine.", false);
+    store.emit({ type: "run.step", botId: run.botId, runId: run.id, step: "reviewing", detail: call.name });
+    const started = this.now();
+    // A local Bash command reviews as the shell tool, so the shell rules (hard denies, safe reads) apply.
+    const result = await autoReview(this.deps.llm, this.deps.models.review, {
+      tool: call.name === "Bash" ? "shell" : `${call.name} (on the user's machine)`,
+      args: call.args,
+      sensitive: true,
+      botRole: store.bot().role,
+      request: this.latestRequest(run.thread),
+      unattended: false,
+    });
+    if (result.usage) {
+      this.addUsage(run, result.usage);
+      const m = this.deps.models.review;
+      this.span(run, { id: `${run.id}:review:${call.id}`, parentId: `${run.id}:root`, kind: "llm", name: "Auto review", detail: modelLabel(m), service: modelFamily(m), startedAt: started, endedAt: this.now(), status: "done", ...usageFields(result.usage), input: clip(`${call.name} ${JSON.stringify(call.args)}`, 300), output: clip(`${result.verdict}: ${result.reason}`) });
+    }
+    if (result.verdict === "ask") return this.ask(run, call.id, call.name, call.args, result.reason, false);
+    return { verdict: result.verdict, reason: `${result.by}: ${result.reason}` };
+  }
+
+  /** A tool call entry (and trace span) for the agent's call, once per call id. */
+  private recordAgentCall(run: RunRecord, call: LocalToolCall): void {
+    const { store } = this.deps;
+    if (store.findToolCall(run.id, call.id)) return;
+    run.steps += 1;
+    store.saveRun(run);
+    const toolCall: ToolCall = { id: call.id, type: "function", function: { name: call.name, arguments: JSON.stringify(call.args) } };
+    const entry = store.append({ runId: run.id, thread: run.thread, kind: "tool_call", role: "assistant", text: "", toolCalls: [toolCall], visible: false, author: store.bot().handle, surface: "system" });
+    store.emit({ type: "message", botId: run.botId, entry });
+    this.span(run, { id: `${run.id}:tool:${call.id}`, parentId: `${run.id}:root`, kind: "tool", name: call.name, detail: argSummary(call.args), service: toolService(call.name === "Bash" ? "shell" : call.name), startedAt: entry.createdAt, input: clip(call.args) });
+  }
+
+  /** The result of the agent's own tool, once per call id. */
+  private recordAgentResult(run: RunRecord, call: LocalToolCall, output: string, ok: boolean): void {
+    const { store } = this.deps;
+    this.recordAgentCall(run, call);
+    if (store.history(run.thread).some((e) => e.kind === "tool_result" && e.toolCallId === call.id)) return;
+    const found = store.findToolCall(run.id, call.id);
+    const entry = store.append({ runId: run.id, thread: run.thread, kind: "tool_result", role: "tool", text: output, toolCallId: call.id, toolName: call.name, visible: false, surface: "system" });
+    store.emit({ type: "message", botId: run.botId, entry });
+    const startedAt = found?.entry.createdAt ?? this.now();
+    this.span(run, { id: `${run.id}:tool:${call.id}`, parentId: `${run.id}:root`, kind: "tool", name: call.name, detail: argSummary(found ? safeJsonParse(found.call.function.arguments, null) : call.args), service: toolService(call.name === "Bash" ? "shell" : call.name), startedAt, endedAt: this.now(), status: ok ? "done" : "failed", output: clip(output), ...(ok ? {} : { error: clip(output.split("\n")[0], 240) }) });
+  }
+
   // ---------------------------------------------------------------- helpers
+
+  /** The conversation's model: the bot's own, unless the host overrides it (background runs). */
+  private chatModel(): string {
+    return this.deps.models.override ?? (this.deps.store.bot().model || this.deps.models.main);
+  }
 
   private appendWake(e: WakeEvent): void {
     const { store } = this.deps;
@@ -526,7 +755,7 @@ export class Harness {
   /** The run itself: the top of its trace. Agent spans add up their children's cost. */
   private rootSpan(run: RunRecord): Omit<Span, "runId" | "tokensIn" | "tokensOut" | "cost" | "endedAt" | "status"> {
     const bot = this.deps.store.bot();
-    const model = bot.model || this.deps.models.main;
+    const model = this.chatModel();
     const input = clip(this.deps.store.runEvents(run.id).map((e) => e.text).join("\n"));
     return { id: `${run.id}:root`, parentId: null, kind: "agent", name: bot.name, detail: modelLabel(model), service: modelFamily(model), startedAt: run.startedAt, ...(input ? { input } : {}) };
   }
@@ -560,7 +789,7 @@ export class Harness {
       { role: "system", content: buildSystemPrompt({ bot, coreMemory: store.coreMemory(), skills: store.skillsIndex(), team: [], subagent: true }) },
       { role: "user", content: task },
     ];
-    const model = bot.model || this.deps.models.main;
+    const model = this.chatModel();
     for (let i = 0; i < this.limits.subagentMaxIterations; i++) {
       const last = i === this.limits.subagentMaxIterations - 1;
       const ms = this.span(run, { id: `${spanId}:sub:${i}`, parentId: spanId, kind: "llm", name: "Model call", detail: modelLabel(model), service: modelFamily(model), startedAt: this.now(), input: i === 0 ? clip(task) : undefined });
@@ -628,4 +857,11 @@ export class Harness {
     }
     return "Sub-agent stopped at its step limit without a final report.";
   }
+}
+
+/** What a tool call that didn't run returns, so the model (or agent) knows why. */
+function notExecuted(decision: "deny" | "rejected" | "expired", reason?: string): string {
+  if (decision === "deny") return `Not executed — Auto Review denied this action (${reason ?? "policy"}).`;
+  if (decision === "rejected") return "Not executed — your human rejected this action. Do not retry it; adapt or ask them what they want instead.";
+  return "Not executed — the approval request expired without an answer. Continue without it, and mention it to the human if it matters.";
 }

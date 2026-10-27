@@ -13,6 +13,7 @@ import {
   canMove,
   DRIVER_LABELS,
   id as newId,
+  MIN_RUNNER_PROTOCOL,
   RUNNER_LIMITS,
   RUNNER_PROTOCOL,
   specPrompt,
@@ -22,6 +23,7 @@ import {
   STAGE_LABELS,
   type AgentEvent,
   type BuildArtifact,
+  type ChatJob,
   type CodingEvent,
   type CodingJob,
   type CodingStage,
@@ -92,7 +94,11 @@ export interface RunnerAttachment {
   runnerId: string;
   drivers: string[];
   ready: boolean;
+  /** The protocol it said hello with (chat jobs need 3). */
+  protocol?: number;
 }
+
+type ChatJobRow = { id: string; bot_id: string; runner_id: string; status: "sent" | "done"; created_at: number; lease_until: number | null };
 
 /** Who a job event or result came from: a runner (by credential) or the account's cloud Computer. */
 type JobSender = { runner: string } | "cloud";
@@ -141,6 +147,7 @@ export class CodingPipeline {
       CREATE TABLE IF NOT EXISTS coding_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS spec_messages (seq INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS spec_messages_task ON spec_messages(task_id, seq);
+      CREATE TABLE IF NOT EXISTS chat_jobs (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, runner_id TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, lease_until INTEGER);
     `);
     // Leases (added later): a sent job must keep showing signs of life or it goes back in the queue.
     const cols = new Set(sql.exec<{ name: string }>(`PRAGMA table_info(coding_jobs)`).toArray().map((c) => c.name));
@@ -590,7 +597,7 @@ export class CodingPipeline {
   /** The alarm wakes for the next deploy poll or the next job lease to expire, whichever is first. */
   private async armAlarm(): Promise<void> {
     const next = this.sql
-      .exec<{ n: number | null }>(`SELECT MIN(n) AS n FROM (SELECT MIN(next_at) AS n FROM deploy_checks UNION ALL SELECT MIN(lease_until) FROM coding_jobs WHERE status = 'sent')`)
+      .exec<{ n: number | null }>(`SELECT MIN(n) AS n FROM (SELECT MIN(next_at) AS n FROM deploy_checks UNION ALL SELECT MIN(lease_until) FROM coding_jobs WHERE status = 'sent' UNION ALL SELECT MIN(lease_until) FROM chat_jobs WHERE status = 'sent')`)
       .toArray()[0]?.n;
     if (!next) return;
     const cur = await this.ctx.storage.getAlarm();
@@ -614,6 +621,11 @@ export class CodingPipeline {
    * and are sent again; after MAX_ATTEMPTS tries or JOB_DEADLINE_MS the task fails with a notice.
    */
   async reclaimExpired(now = Date.now()): Promise<number> {
+    this.sql.exec(`DELETE FROM chat_jobs WHERE status = 'done' AND created_at < ?`, now - 86_400_000);
+    for (const j of this.sql.exec<ChatJobRow>(`SELECT * FROM chat_jobs WHERE status = 'sent' AND lease_until <= ?`, now).toArray()) {
+      this.runnerSocket(j.runner_id)?.send(JSON.stringify({ type: "cancel", jobId: j.id }));
+      await this.endChat(j, { ok: false, error: "Your runner stopped responding. Check that `npx shipwith@latest runner` is still running, then send your message again." });
+    }
     const expired = this.sql.exec<JobRow>(`SELECT * FROM coding_jobs WHERE status = 'sent' AND lease_until IS NOT NULL AND lease_until <= ?`, now).toArray();
     for (const j of expired) {
       if (j.sent_to && j.sent_to !== "cloud") this.runnerSocket(j.sent_to)?.send(JSON.stringify({ type: "cancel", jobId: j.id }));
@@ -677,7 +689,7 @@ export class CodingPipeline {
       .getWebSockets("runner")
       .map((ws) => ({ ws, a: ws.deserializeAttachment() as RunnerAttachment | null }))
       .filter((x) => x.a?.runner && x.a.ready)
-      .map((x) => ({ ws: x.ws, runnerId: x.a!.runnerId, drivers: x.a!.drivers }));
+      .map((x) => ({ ws: x.ws, runnerId: x.a!.runnerId, drivers: x.a!.drivers, protocol: x.a!.protocol ?? MIN_RUNNER_PROTOCOL }));
   }
 
   private runnerSocket(runnerId: string): WebSocket | null {
@@ -702,6 +714,10 @@ export class CodingPipeline {
     if (!a.ready) return;
     const from = { runner: a.runnerId };
     if (m.type === "heartbeat") return this.extendLeases(a.runnerId, m.active);
+    if (m.type === "event" || m.type === "result") {
+      const chat = this.chatJob(m.jobId, a.runnerId);
+      if (chat) return m.type === "event" ? this.chatEvent(chat, m.event) : this.endChat(chat, m.result);
+    }
     if (m.type === "event") return this.jobEvent(m.jobId, m.event, from);
     if (m.type === "result") return this.jobResult(m.jobId, m.result, from);
   }
@@ -709,17 +725,18 @@ export class CodingPipeline {
   private extendLeases(runnerId: string, active: string[]): void {
     if (!active.length) return;
     this.sql.exec(`UPDATE coding_jobs SET lease_until = ? WHERE status = 'sent' AND sent_to = ? AND id IN (${active.map(() => "?").join(",")})`, Date.now() + LEASE_MS, runnerId, ...active);
+    this.sql.exec(`UPDATE chat_jobs SET lease_until = ? WHERE status = 'sent' AND runner_id = ? AND id IN (${active.map(() => "?").join(",")})`, Date.now() + LEASE_MS, runnerId, ...active);
   }
 
   private async runnerHello(ws: WebSocket, a: RunnerAttachment, m: Extract<RunnerMessage, { type: "hello" }>): Promise<void> {
-    if (m.protocol !== RUNNER_PROTOCOL) {
+    if (m.protocol < MIN_RUNNER_PROTOCOL || m.protocol > RUNNER_PROTOCOL) {
       const message = "This shipwith CLI is out of date. Run: npx shipwith@latest runner";
       ws.send(JSON.stringify({ type: "update", message }));
       ws.close(4426, message);
       return;
     }
     const drivers = m.drivers.filter((d) => d.status.installed && d.status.signedIn !== false).map((d) => d.id);
-    ws.serializeAttachment({ runner: true, runnerId: a.runnerId, drivers, ready: true } satisfies RunnerAttachment);
+    ws.serializeAttachment({ runner: true, runnerId: a.runnerId, drivers, ready: true, protocol: m.protocol } satisfies RunnerAttachment);
     this.sql.exec(
       `INSERT INTO runners (id, name, platform, drivers, connected, last_seen) VALUES (?, ?, ?, ?, 1, ?)
        ON CONFLICT(id) DO UPDATE SET name = excluded.name, platform = excluded.platform, drivers = excluded.drivers, connected = 1, last_seen = excluded.last_seen`,
@@ -735,6 +752,10 @@ export class CodingPipeline {
     this.extendLeases(a.runnerId, m.active);
     for (const j of this.sql.exec<JobRow>(`SELECT * FROM coding_jobs WHERE status = 'sent' AND sent_to = ?`, a.runnerId).toArray()) {
       if (!held.has(j.id)) this.sql.exec(`UPDATE coding_jobs SET status = 'queued', sent_to = NULL, lease_until = NULL WHERE id = ?`, j.id);
+    }
+    // A chat reply isn't resent (the person may have moved on): it ends with what happened.
+    for (const j of this.sql.exec<ChatJobRow>(`SELECT * FROM chat_jobs WHERE status = 'sent' AND runner_id = ?`, a.runnerId).toArray()) {
+      if (!held.has(j.id)) await this.endChat(j, { ok: false, error: "Your runner restarted before it finished replying. Send your message again." });
     }
     // Hand over the jobs that were waiting for a runner.
     const waiting = this.sql.exec<JobRow>(`SELECT * FROM coding_jobs WHERE status = 'queued' AND target IN (?, 'runner:*') ORDER BY created_at`, `runner:${a.runnerId}`).toArray();
@@ -754,10 +775,11 @@ export class CodingPipeline {
 
   runners(): RunnerInfo[] {
     const live = new Set(this.runnerSockets().map((r) => r.runnerId));
+    const chat = new Set(this.runnerSockets().filter((r) => r.protocol >= 3).map((r) => r.runnerId));
     return this.sql
       .exec<{ id: string; name: string; platform: string; drivers: string; last_seen: number }>(`SELECT * FROM runners ORDER BY last_seen DESC`)
       .toArray()
-      .map((r) => ({ id: r.id, name: r.name, platform: r.platform, drivers: JSON.parse(r.drivers), connected: live.has(r.id), lastSeen: r.last_seen }));
+      .map((r) => ({ id: r.id, name: r.name, platform: r.platform, drivers: JSON.parse(r.drivers), connected: live.has(r.id), lastSeen: r.last_seen, chat: chat.has(r.id) }));
   }
 
   /** Revoked: close its connection now and put its jobs back in the queue for another runner. */
@@ -770,6 +792,65 @@ export class CodingPipeline {
     }
     this.sql.exec(`DELETE FROM runners WHERE id = ?`, runnerId);
     this.sql.exec(`UPDATE coding_jobs SET status = 'queued', sent_to = NULL, lease_until = NULL WHERE status = 'sent' AND sent_to = ?`, runnerId);
+    for (const j of this.sql.exec<ChatJobRow>(`SELECT * FROM chat_jobs WHERE status = 'sent' AND runner_id = ?`, runnerId).toArray()) {
+      await this.endChat(j, { ok: false, error: "This runner was removed from shipwith." });
+    }
     await this.publish({ type: "runners.updated" });
+  }
+
+  // ------------------------------------------------------------ chat turns (bots on a plan)
+
+  /** Forwards to a bot, one at a time per job, so its events arrive in order. */
+  private chatChains = new Map<string, Promise<unknown>>();
+
+  /**
+   * Sends a chat turn to a connected runner whose agent is signed in (the one that answered last
+   * time, if it's still there, so the agent's session resumes). Says why when there's none.
+   */
+  async sendChat(job: ChatJob, preferRunner: string | null): Promise<{ runnerId: string } | { error: "no_runner" | "update_runner" }> {
+    const able = this.runnerSockets().filter((r) => r.drivers.includes(job.driver));
+    const fit = able.filter((r) => r.protocol >= 3);
+    const pick = fit.find((r) => r.runnerId === preferRunner) ?? fit[0];
+    if (!pick) return { error: able.length ? "update_runner" : "no_runner" };
+    // The agent's session lives on the machine that answered last; elsewhere it starts afresh.
+    pick.ws.send(JSON.stringify({ type: "chat", job: pick.runnerId === preferRunner ? job : { ...job, resume: null } }));
+    const now = Date.now();
+    this.sql.exec(`INSERT INTO chat_jobs (id, bot_id, runner_id, status, created_at, lease_until) VALUES (?, ?, ?, 'sent', ?, ?)`, job.jobId, job.botId, pick.runnerId, now, now + LEASE_MS);
+    await this.armAlarm();
+    return { runnerId: pick.runnerId };
+  }
+
+  /** Stops a chat turn (the run was cancelled or timed out). The bot already knows. */
+  cancelChat(jobId: string): void {
+    const j = this.sql.exec<ChatJobRow>(`SELECT * FROM chat_jobs WHERE id = ? AND status = 'sent'`, jobId).toArray()[0];
+    if (!j) return;
+    this.runnerSocket(j.runner_id)?.send(JSON.stringify({ type: "cancel", jobId }));
+    this.sql.exec(`UPDATE chat_jobs SET status = 'done', lease_until = NULL WHERE id = ?`, jobId);
+  }
+
+  /** The chat job, if it's out with this runner now. */
+  private chatJob(jobId: string, runnerId: string): ChatJobRow | null {
+    const j = this.sql.exec<ChatJobRow>(`SELECT * FROM chat_jobs WHERE id = ?`, jobId).toArray()[0];
+    return j && j.status === "sent" && j.runner_id === runnerId ? j : null;
+  }
+
+  private forwardChat(j: ChatJobRow, call: (bot: ReturnType<Env["BOT"]["get"]>) => Promise<unknown>): Promise<void> {
+    const bot = this.env.BOT.get(this.env.BOT.idFromName(j.bot_id));
+    const next = (this.chatChains.get(j.id) ?? Promise.resolve()).then(() => call(bot)).catch((err) => console.error("chat forward", err));
+    this.chatChains.set(j.id, next);
+    return next.then(() => {
+      if (this.chatChains.get(j.id) === next) this.chatChains.delete(j.id);
+    });
+  }
+
+  private async chatEvent(j: ChatJobRow, event: AgentEvent): Promise<void> {
+    this.sql.exec(`UPDATE chat_jobs SET lease_until = ? WHERE id = ?`, Date.now() + LEASE_MS, j.id);
+    if (event.type === "output.delta") return; // the transcript keeps a tool's final output, not its stream
+    await this.forwardChat(j, (bot) => bot.chatEvent(j.id, event));
+  }
+
+  private async endChat(j: ChatJobRow, result: JobResult): Promise<void> {
+    this.sql.exec(`UPDATE chat_jobs SET status = 'done', lease_until = NULL WHERE id = ?`, j.id);
+    await this.forwardChat(j, (bot) => bot.chatResult(j.id, result));
   }
 }

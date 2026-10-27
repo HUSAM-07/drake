@@ -472,9 +472,17 @@ function handle(e: ServerEvent) {
       break;
     case "coding.updated":
     case "coding.event":
-    case "runners.updated":
+    case "runners.updated": {
       for (const fn of codingListeners) fn(e);
+      // A runner coming or going connects or disconnects the Claude plan.
+      const me = state.me;
+      if (me)
+        api
+          .modelProviders()
+          .then((providers) => actions.setMe({ ...me, providers }))
+          .catch(() => {});
       break;
+    }
     case "notification.created": {
       const fresh = !state.notifications.items.some((n) => n.id === e.notification.id);
       set((s) => (fresh ? { notifications: { ...s.notifications, items: [e.notification, ...s.notifications.items], unread: s.notifications.unread + (e.notification.readAt ? 0 : 1) } } : {}));

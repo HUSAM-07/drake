@@ -75,6 +75,10 @@ export interface ProviderStatus {
   last4?: string | null;
   /** LiteLLM: the proxy's host. */
   host?: string | null;
+  /** Claude plan: the runner that answers, the Claude account signed in there, whether its CLI needs updating. */
+  runner?: string | null;
+  account?: string | null;
+  update?: boolean;
 }
 
 export interface SignInMethods {

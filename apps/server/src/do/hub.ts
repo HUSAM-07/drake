@@ -1,7 +1,7 @@
 // AccountHub: one Durable Object per account. Fans realtime events out to every
 // connected web/CLI client (hibernatable WebSockets) and owns group-chat threads.
 import { DurableObject } from "cloudflare:workers";
-import { estimateTask, id as newId, parseRunnerMessage, type AgentEvent, type ClientEvent, type CodingEvent, type CodingTask, type JobResult, type RunnerInfo, type ScmEvent, type ServerEvent, type SpecEditResult, type SpecMessage, type Task, type TranscriptEntry } from "@shipwith/core";
+import { estimateTask, id as newId, parseRunnerMessage, type AgentEvent, type ChatJob, type ClientEvent, type CodingEvent, type CodingTask, type JobResult, type RunnerInfo, type ScmEvent, type ServerEvent, type SpecEditResult, type SpecMessage, type Task, type TranscriptEntry } from "@shipwith/core";
 import { boardTasks, getProject, toTask, type TaskRow } from "../board";
 import { resolveLLM } from "../connectors/llm";
 import type { Env } from "../env";
@@ -163,6 +163,13 @@ export class AccountHub extends DurableObject<Env> {
   }
   forgetRunner(accountId: string, runnerId: string): Promise<void> {
     return this.forAccount(accountId).forgetRunner(runnerId);
+  }
+  /** A chat turn for a bot on a plan, to one of this account's runners. */
+  chatSend(accountId: string, job: ChatJob, preferRunner: string | null) {
+    return this.forAccount(accountId).sendChat(job, preferRunner);
+  }
+  chatCancel(accountId: string, jobId: string): void {
+    this.forAccount(accountId).cancelChat(jobId);
   }
   jobSentTo(jobId: string, runnerId: string): boolean {
     return this.coding.jobSentTo(jobId, runnerId);

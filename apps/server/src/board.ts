@@ -1,7 +1,7 @@
 // Projects and Delegate-board tasks: D1 row mapping and queries. The state machine that moves
 // tasks between agents lives in the AccountHub Durable Object (do/hub.ts), so changes for one
 // account are serialised and two clicks can never start two tasks on the same agent.
-import { isApiProvider } from "@shipwith/core";
+import { isModelProvider } from "@shipwith/core";
 import { slugify, type Project, type Task } from "@shipwith/core";
 import type { Env } from "./env";
 
@@ -51,7 +51,7 @@ export const toProject = (r: ProjectRow): Project => ({
   color: r.color,
   description: r.description,
   defaultModel: r.default_model,
-  defaultProvider: isApiProvider(r.default_provider) ? r.default_provider : null,
+  defaultProvider: isModelProvider(r.default_provider) ? r.default_provider : null,
   autoAssign: !!r.auto_assign,
   supabaseRef: r.supabase_ref,
   position: r.position,

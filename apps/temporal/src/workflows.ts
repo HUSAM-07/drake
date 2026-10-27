@@ -1,7 +1,7 @@
 // Temporal workflow for one shipwith run. Runs the same core plan as the Cloudflare
 // Workflows engine; every step is an activity that calls the app server's BotAgent.
 import { condition, defineQuery, defineSignal, proxyActivities, setHandler } from "@temporalio/workflow";
-import { runPlan, type PlanIO, type StepInput, type StepOutput } from "@shipwith/core";
+import { runPlan, type PlanEvent, type PlanIO, type StepInput, type StepOutput } from "@shipwith/core";
 import type * as activities from "./activities";
 
 export interface AgentRunInput {
@@ -11,7 +11,7 @@ export interface AgentRunInput {
   maxIterations?: number;
 }
 
-export const approvalSignal = defineSignal<[{ type: string; payload: { decision: "approved" | "rejected" } }]>("approval");
+export const approvalSignal = defineSignal<[{ type: string; payload: PlanEvent }]>("approval");
 export const progressQuery = defineQuery<{ steps: string[] }>("progress");
 
 const { step } = proxyActivities<typeof activities>({
@@ -20,7 +20,7 @@ const { step } = proxyActivities<typeof activities>({
 });
 
 export async function agentRun(input: AgentRunInput): Promise<{ status: string }> {
-  const events = new Map<string, { decision: "approved" | "rejected" }>();
+  const events = new Map<string, PlanEvent>();
   const steps: string[] = [];
   setHandler(approvalSignal, ({ type, payload }) => {
     events.set(type, payload);

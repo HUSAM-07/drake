@@ -101,6 +101,8 @@ export interface BotRow {
   role: string;
   model: string | null;
   provider?: string | null;
+  /** 0010: a plan bot's background provider and model, JSON. */
+  background?: string | null;
   emoji: string;
   color: string;
   timezone: string;

@@ -2,7 +2,7 @@
 // `step.do` that calls BotAgent.step() over DO RPC (memoised there too); approvals are
 // `step.waitForEvent`. Instances survive deploys and isolate restarts.
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
-import { runPlan, type PlanIO, type StepInput, type StepOutput } from "@shipwith/core";
+import { runPlan, type PlanEvent, type PlanIO, type StepInput, type StepOutput } from "@shipwith/core";
 import type { Env } from "../env";
 import type { RunEngine } from "./index";
 
@@ -27,7 +27,7 @@ export class AgentRunWorkflow extends WorkflowEntrypoint<Env, AgentRunParams> {
       },
       waitForEvent: async (name: string, timeoutMs: number) => {
         try {
-          const ev = await step.waitForEvent<{ decision: "approved" | "rejected" }>(name, { type: name, timeout: Math.max(1000, timeoutMs) });
+          const ev = await step.waitForEvent<PlanEvent>(name, { type: name, timeout: Math.max(1000, timeoutMs) });
           return ev.payload;
         } catch {
           return null; // timed out

@@ -72,6 +72,20 @@ for a runner.
   - The binary keeps its credentials in `/root`, outside the `/workspace` backup.
 - **Codex in the cloud is off.** OpenAI doesn't permit app-server authentication in hosted services. Hosted use would need its "Sign in with ChatGPT" partner programme.
 
+### Chat on the user's Claude plan
+
+A bot on the "Claude plan" provider (`claude-code`) answers chat messages in the user's own Claude Code, on their runner. shipwith never sees or routes the plan's credentials: the runner starts the unmodified `claude` binary, signed in by the user.
+
+- **The job.** For each chat message the bot's run plan sends a `chat` job (runner protocol 3), then waits durably for `turn-<jobId>`, as it waits for approvals. The job carries the new messages, the bot's persona (`--append-system-prompt`) and the Claude Code session to resume. If that session can't be resumed, it also carries the conversation so far.
+- **shipwith's tools over MCP.** The job carries an MCP server entry for `/api/mcp`, with a token signed for that one run (HMAC, about an hour). The runner writes it to a 0600 file passed with `--mcp-config` and deletes the file after the turn. The token is refused once the run ends or the job changes.
+- **Approvals.** shipwith's tools are pre-approved in Claude Code (`--allowedTools mcp__shipwith`) because shipwith reviews them when they're called. Its read-only tools never ask. Anything else, such as a shell command or a file edit, goes to `--permission-prompt-tool mcp__shipwith__approve`, which applies the bot's permission mode:
+  - Auto: Auto Review decides. A command reviews as the `shell` tool, so its rules apply.
+  - Manual: always asks.
+  - Plan: refuses.
+  - Bypass: allows.
+  Approvals show in chat. The agent's call is held open meanwhile, for up to 15 minutes.
+- **Background work.** Heartbeats, routines and webhooks run on the bot's background API provider, or the account's first connected one, never on the plan.
+
 ## Your own Cloudflare
 
 - **Two ways to connect.**
@@ -179,6 +193,7 @@ The migration is `0004_coding.sql`; run it from `apps/server`.
 - **Least-privilege GitHub tokens.** A job's token covers one repository (contents and pull requests write), lasts about an hour, and reaches git through a credential helper reading an environment variable, never a URL, the repo's config or the command line.
 - **Leases.** A sent job has a 90-second lease the runner renews with heartbeats (cloud jobs: 20 minutes, renewed by their events). An expired lease puts the job back in the queue; after three attempts or two hours the task fails with a notice. `hello` lists the jobs the runner still holds, so reconnecting never runs one twice, and a per-worktree lock file stops two jobs sharing a worktree.
 - **The agent's environment.** Built from an allowlist (system basics, the agents' own `ANTHROPIC_*`/`OPENAI_*` variables, common toolchains; `--pass-env` adds more), never `SHIPWITH_*`. Claude Code's file tools are denied `~/.config/shipwith`. **An agent with a shell still runs as the user**: for untrusted repositories, run the runner on a separate machine, in a container or as a separate user.
+- **Chat jobs.** They run in their own lane, one per bot, in `~/.shipwith/chat/<botId>`. They aren't resent after a lost lease or a restart; the bot says what happened instead.
 - **Reviews.** Only reviews from the repository's owners, members and collaborators (`author_association`) can send the agent back to work; others are ignored and the PR says so.
 
 ## Releasing the CLI
