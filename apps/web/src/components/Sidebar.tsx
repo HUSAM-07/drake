@@ -2,7 +2,7 @@
 // rail at its edge, or ⌘/Ctrl+B, remembered across visits) and is a sheet on phones. Collapsed, it
 // keeps what you jump to most: the quick actions, every agent's avatar, project emojis, group chats
 // and your account, each named in a tooltip.
-import { Bell, ChevronDown, ChevronRight, ChevronsUpDown, Cpu, EyeOff, Hash, Keyboard, LifeBuoy, LogOut, Monitor, Moon, Palette, Plus, Search, Settings, Sparkles, Storefront, Sun, User, Users, X } from "@/components/icons";
+import { Activity, Bell, ChevronDown, ChevronRight, ChevronsUpDown, Cpu, EyeOff, Hash, Keyboard, LifeBuoy, LogOut, Monitor, Moon, Palette, Plus, Search, Settings, Sparkles, Storefront, Sun, User, Users, X } from "@/components/icons";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -482,6 +482,7 @@ export function Sidebar({ onNewGroup, onNewProject, onLogout }: { onNewGroup: ()
                 <MenuItem icon={Bell} onSelect={() => go("/app/inbox")}>Notifications</MenuItem>
                 <MenuItem icon={Storefront} onSelect={() => settings("marketplace")}>Connect apps</MenuItem>
                 <DropdownMenuSeparator />
+                <MenuItem icon={Activity} onSelect={() => go("/app/queue")}>Queue</MenuItem>
                 <MenuItem icon={Cpu} onSelect={() => go("/app/computer")}>Computer</MenuItem>
                 <MenuItem icon={Sparkles} onSelect={() => go("/app/skills")}>Skills & Memory</MenuItem>
                 <MenuItem icon={Settings} onSelect={() => settings("general")}>Settings</MenuItem>

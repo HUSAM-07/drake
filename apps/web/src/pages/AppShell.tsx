@@ -20,6 +20,7 @@ import { SECTIONS, SettingsModal, type SectionId } from "../components/settings/
 import { APPS, type AppId } from "../components/settings/Marketplace";
 import { ContextPage } from "./ContextPage";
 import { TracePage } from "./TracePage";
+import { QueuePage } from "./QueuePage";
 
 function BotRoute({ panelOpen, setPanelOpen, onStartGroup }: { panelOpen: boolean; setPanelOpen: (v: boolean) => void; onStartGroup: (botIds: string[]) => void }) {
   const { id = "" } = useParams();
@@ -188,6 +189,7 @@ export function AppShell() {
           <Route path="project/:id" element={<ProjectPage onNewAgent={(pid) => setNewBot(pid)} />} />
           <Route path="inbox" element={<InboxPage />} />
           <Route path="computer" element={<ComputerPage />} />
+          <Route path="queue" element={<QueuePage />} />
           <Route path="skills" element={<SkillsPage />} />
           <Route path="connect" element={<Navigate to={`/app/settings/marketplace${location.search}`} replace state={{ fromApp: location.key !== "default" }} />} />
           <Route path="connect/openrouter" element={<OpenRouterCallbackPage />} />
