@@ -1,17 +1,18 @@
 import { Menu, WifiOff } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams, type Location } from "react-router-dom";
 import { BotPanel } from "../components/BotPanel";
 import { ChatView } from "../components/Chat";
 import { CommandPalette, NewBotDialog, NewGroupDialog } from "../components/Dialogs";
 import { Sidebar } from "../components/Sidebar";
+import { SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { NewProjectDialog, ProjectPage } from "./ProjectPage";
 import { Thinking } from "../components/ui";
 import { morphSpring } from "../lib/motion";
 import { api, ApiError, getToken, setToken } from "../lib/api";
 import { actions, disconnect, useStore } from "../lib/store";
-import { MD, useMediaQuery } from "../lib/useMediaQuery";
 import { CliApprovePage, ComputerPage, GroupPage, InboxPage, OpenRouterCallbackPage, SkillsPage } from "./AppPages";
 import { SECTIONS, SettingsModal, type SectionId } from "../components/settings/SettingsModal";
 import { APPS, type AppId } from "../components/settings/Marketplace";
@@ -59,7 +60,6 @@ function Home() {
 export function AppShell() {
   const [ready, setReady] = useState(false);
   const [unreachable, setUnreachable] = useState(false);
-  const [drawer, setDrawer] = useState(false);
   // false = closed; true = no project; a string = create the bot in that project.
   const [newBot, setNewBot] = useState<boolean | string>(false);
   const [newProject, setNewProject] = useState(false);
@@ -67,7 +67,6 @@ export function AppShell() {
   const [newGroup, setNewGroup] = useState<string[] | null>(null);
   const [palette, setPalette] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
-  const desktop = useMediaQuery(MD);
   const navigate = useNavigate();
   const location = useLocation();
   const firstBot = useStore((s) => Object.values(s.bots).filter((b) => !b.hidden).sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.createdAt - b.createdAt)[0]?.id);
@@ -138,15 +137,6 @@ export function AppShell() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  useEffect(() => setDrawer(false), [location.pathname]);
-
-  useEffect(() => {
-    if (!drawer) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setDrawer(false);
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [drawer]);
-
   if (!ready) {
     return (
       <div className="wallpaper flex h-full items-center justify-center px-6">
@@ -169,22 +159,13 @@ export function AppShell() {
   }
 
   return (
-    <div className="wallpaper safe-area flex h-full overflow-hidden">
-      {/* A drawer below md: off-screen and inert until opened, so focus and screen readers skip it. */}
-      <div
-        className={`fixed inset-y-0 left-0 z-40 w-[min(312px,calc(100vw-3rem))] pt-[calc(env(safe-area-inset-top)+0.625rem)] pr-2.5 pb-[calc(env(safe-area-inset-bottom)+0.625rem)] pl-[calc(env(safe-area-inset-left)+0.625rem)] transition-transform duration-500 ease-out md:static md:w-[272px] md:translate-x-0 lg:w-[288px] md:p-0 ${drawer ? "translate-x-0" : "-translate-x-[105%]"}`}
-        inert={!desktop && !drawer}
-      >
-        <Sidebar onNewGroup={() => setNewGroup([])} onNewProject={() => setNewProject(true)} onLogout={logout} onNavigate={() => setDrawer(false)} />
-      </div>
-      <AnimatePresence>
-        {drawer && <motion.div key="scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-30 bg-overlay md:hidden" onClick={() => setDrawer(false)} />}
-      </AnimatePresence>
-      <button className="btn btn-glass btn-icon fixed top-[calc(env(safe-area-inset-top)+0.75rem)] left-[calc(env(safe-area-inset-left)+0.75rem)] z-30 h-11 w-11 md:hidden" onClick={() => setDrawer(true)} aria-label="Open sidebar" aria-expanded={drawer}>
-        <Menu size={19} />
-      </button>
+    <TooltipProvider delayDuration={300}>
+    {/* The sidebar collapses to icons on desktop (remembered in its cookie) and is a sheet on phones. */}
+    <SidebarProvider defaultOpen={sidebarOpenByDefault()} className="wallpaper safe-area h-full min-h-0 overflow-hidden" style={{ "--sidebar-width": "18rem" } as CSSProperties}>
+      <Sidebar onNewGroup={() => setNewGroup([])} onNewProject={() => setNewProject(true)} onLogout={logout} />
+      <PhoneSidebarButton />
       {/* `*:min-w-0` lets every page shrink below its content's width instead of overflowing on phones. */}
-      <main className="relative flex min-w-0 flex-1 bg-background *:min-w-0">
+      <SidebarInset className="relative min-h-0 min-w-0 flex-row *:min-w-0">
         <Routes location={background}>
           <Route index element={<Home />} />
           <Route path="bot/:id" element={<BotRoute panelOpen={panelOpen} setPanelOpen={setPanelOpen} onStartGroup={setNewGroup} />} />
@@ -200,12 +181,29 @@ export function AppShell() {
           <Route path="cli" element={<CliApprovePage />} />
           <Route path="*" element={<Navigate to="/app" replace />} />
         </Routes>
-      </main>
+      </SidebarInset>
       <NewBotDialog open={newBot !== false} projectId={typeof newBot === "string" ? newBot : null} onClose={() => setNewBot(false)} />
       <NewProjectDialog open={newProject} onClose={() => setNewProject(false)} />
       <NewGroupDialog open={newGroup !== null} preselect={newGroup ?? []} onClose={() => setNewGroup(null)} />
       <CommandPalette open={palette} onClose={() => setPalette(false)} onNewBot={() => setNewBot(true)} />
       {inSettings && <SettingsModal section={section} app={app} onClose={closeSettings} />}
-    </div>
+    </SidebarProvider>
+    </TooltipProvider>
+  );
+}
+
+/** The sidebar's last state on desktop, from the cookie its provider writes (default: open). */
+function sidebarOpenByDefault(): boolean {
+  return !/(?:^|;\s*)sidebar_state=false/.test(document.cookie);
+}
+
+/** Phones: the sidebar is a sheet, opened from this floating button (pages leave room for it). */
+function PhoneSidebarButton() {
+  const { isMobile, setOpenMobile } = useSidebar();
+  if (!isMobile) return null;
+  return (
+    <button className="btn btn-glass btn-icon fixed top-[calc(env(safe-area-inset-top)+0.75rem)] left-[calc(env(safe-area-inset-left)+0.75rem)] z-30 h-11 w-11" onClick={() => setOpenMobile(true)} aria-label="Open sidebar">
+      <Menu size={19} />
+    </button>
   );
 }

@@ -1,33 +1,42 @@
+// The app's sidebar, on shadcn's Sidebar: it collapses to an icon rail on desktop (the trigger, the
+// rail at its edge, or ⌘/Ctrl+B, remembered across visits) and is a sheet on phones. Collapsed, it
+// keeps what you jump to most: the quick actions, every agent's avatar, project emojis, group chats
+// and your account, each named in a tooltip.
 import { Bell, ChevronDown, ChevronRight, ChevronsUpDown, Cpu, EyeOff, Hash, Keyboard, LifeBuoy, LogOut, Monitor, Moon, Palette, Plus, Search, Settings, Sparkles, Storefront, Sun, User, Users, X } from "@/components/icons";
-import { motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import {
+  Sidebar as SidebarRoot,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupAction,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuAction,
+  SidebarMenuBadge,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
+  SidebarRail,
+  SidebarTrigger,
+  useSidebar,
+} from "@/components/ui/sidebar";
 import { CharacterAvatar } from "./avatar/CharacterAvatar";
 import { Modal } from "./controls";
 import { NotificationBell } from "./NotificationCenter";
 import type { BotSummary, Project } from "@shipwith/core";
 import { api } from "../lib/api";
 import { actions, toast, useStore } from "../lib/store";
-import { morphSpring } from "../lib/motion";
 import { useTheme, type ThemePref } from "../lib/theme";
 import { Avatar, Logo, timeAgo, Wordmark } from "./ui";
 
-
-const rowClass = (active: boolean) => `group relative isolate flex items-center gap-2.5 rounded-lg px-2 py-[7px] transition-colors duration-200 ${active ? "" : "hover:bg-muted"}`;
-
-/** The selection is one drop of glass that flows from row to row (shared layout). */
-function Selection({ active }: { active: boolean }) {
-  return active ? (
-    <motion.span
-      layoutId="sidebar-selection"
-      transition={morphSpring}
-      className="absolute inset-0 -z-[1] rounded-lg bg-accent"
-    />
-  ) : null;
-}
-
-/** Agents drag onto a project row (or the Bots label) to move there. */
+/** Agents drag onto a project row (or the Agents label) to move there. */
 const BOT_MIME = "application/x-shipwith-bot";
 
 async function moveBot(e: DragEvent, projectId: string | null) {
@@ -68,12 +77,65 @@ function readCollapsed(): string[] {
   }
 }
 
-function ProjectGroup({ project, bots, onNavigate }: { project: Project; bots: BotSummary[]; onNavigate?: () => void }) {
+/** Closes the phone sheet after a tap that navigates. */
+function useDone() {
+  const { isMobile, setOpenMobile } = useSidebar();
+  return () => isMobile && setOpenMobile(false);
+}
+
+const isAt = (pathname: string, path: string) => pathname === path || pathname.startsWith(`${path}/`);
+
+function botSub(bot: BotSummary, detail?: string): string {
+  if (bot.status === "working") return detail ? `Using ${detail}…` : "Working…";
+  if (bot.status === "waiting") return "Waiting for you";
+  return bot.lastMessage?.text?.replace(/\s+/g, " ") || `@${bot.handle}`;
+}
+
+function BotCount({ bot }: { bot: BotSummary }) {
+  if (bot.attention > 0) return <SidebarMenuBadge className="orb-pulse rounded-full bg-primary text-primary-foreground">{bot.attention}</SidebarMenuBadge>;
+  if (bot.unread > 0) return <SidebarMenuBadge className="rounded-full bg-secondary" aria-label={`${bot.unread} unread`}>{bot.unread}</SidebarMenuBadge>;
+  return null;
+}
+
+function BotRow({ bot }: { bot: BotSummary }) {
+  const activity = useStore((s) => s.activity[bot.id]);
+  const { pathname } = useLocation();
+  const done = useDone();
+  const sub = botSub(bot, activity?.detail);
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton asChild size="lg" isActive={isAt(pathname, `/app/bot/${bot.id}`)} tooltip={`${bot.name} · ${sub}`}>
+        <NavLink
+          to={`/app/bot/${bot.id}`}
+          onClick={done}
+          draggable
+          onDragStart={(e) => {
+            e.dataTransfer.setData(BOT_MIME, bot.id);
+            e.dataTransfer.effectAllowed = "move";
+          }}
+        >
+          <Avatar bot={bot} size={32} status={bot.status} />
+          <span className="min-w-0 flex-1 pr-6">
+            <span className="flex items-baseline gap-1.5">
+              <span className={`truncate text-[14px] ${bot.unread ? "font-semibold" : "font-medium"}`}>{bot.name}</span>
+              {bot.lastMessage && !bot.unread && !bot.attention && <span className="ml-auto shrink-0 text-[11.5px] text-muted-foreground">{timeAgo(bot.lastMessage.at)}</span>}
+            </span>
+            <span className={`block truncate text-[12.5px] ${bot.status === "working" || bot.status === "waiting" ? "text-foreground-2" : "text-muted-foreground"}`}>{sub}</span>
+          </span>
+        </NavLink>
+      </SidebarMenuButton>
+      <BotCount bot={bot} />
+    </SidebarMenuItem>
+  );
+}
+
+function ProjectGroup({ project, bots }: { project: Project; bots: BotSummary[] }) {
   const [open, setOpen] = useState(() => !readCollapsed().includes(project.id));
   const drop = useDropZone(project.id);
+  const { pathname } = useLocation();
+  const done = useDone();
   const working = bots.filter((b) => b.status === "working").length;
-  const toggle = () => {
-    const next = !open;
+  const toggle = (next: boolean) => {
     setOpen(next);
     try {
       const rest = readCollapsed().filter((id) => id !== project.id);
@@ -82,100 +144,54 @@ function ProjectGroup({ project, bots, onNavigate }: { project: Project; bots: B
       // storage unavailable
     }
   };
+  const summary = bots.length === 0 ? "No agents yet" : working ? `${working} working · ${bots.length} agent${bots.length > 1 ? "s" : ""}` : `${bots.length} agent${bots.length > 1 ? "s" : ""}`;
   return (
-    <div {...drop.props} className={`rounded-2xl transition-shadow ${drop.over ? "ring-[1.5px] ring-foreground" : ""}`}>
-      <NavLink to={`/app/project/${project.id}`} onClick={onNavigate} className={({ isActive }) => rowClass(isActive)}>
-        {({ isActive }) => (
-          <>
-            <Selection active={isActive} />
-            <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg bg-muted text-[17px] inset-ring inset-ring-border">{project.emoji}</span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[15px] font-medium tracking-[-0.02em]">{project.name}</span>
-              <span className="block truncate text-[13px] text-muted-foreground">
-                {bots.length === 0 ? "No agents yet" : working ? `${working} working · ${bots.length} agent${bots.length > 1 ? "s" : ""}` : `${bots.length} agent${bots.length > 1 ? "s" : ""}`}
-              </span>
+    <Collapsible open={open} onOpenChange={toggle} asChild>
+      <SidebarMenuItem {...drop.props} className={drop.over ? "rounded-lg ring-[1.5px] ring-foreground" : undefined}>
+        <SidebarMenuButton asChild size="lg" isActive={isAt(pathname, `/app/project/${project.id}`)} tooltip={`${project.name} · ${summary}`}>
+          <NavLink to={`/app/project/${project.id}`} onClick={done}>
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-[16px] inset-ring inset-ring-border">{project.emoji}</span>
+            <span className="min-w-0 flex-1 pr-6">
+              <span className="block truncate text-[14px] font-medium">{project.name}</span>
+              <span className="block truncate text-[12.5px] text-muted-foreground">{summary}</span>
             </span>
-            {bots.length > 0 && (
-              <button
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground"
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  toggle();
-                }}
-                aria-label={open ? `Collapse ${project.name}` : `Expand ${project.name}`}
-                aria-expanded={open}
-              >
-                <ChevronRight size={15} className={`transition-transform duration-200 ${open ? "rotate-90" : ""}`} />
-              </button>
-            )}
+          </NavLink>
+        </SidebarMenuButton>
+        {bots.length > 0 && (
+          <>
+            <CollapsibleTrigger asChild>
+              <SidebarMenuAction className="top-3.5" aria-label={open ? `Collapse ${project.name}` : `Expand ${project.name}`}>
+                <ChevronRight className={`transition-transform duration-200 ${open ? "rotate-90" : ""}`} />
+              </SidebarMenuAction>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <SidebarMenuSub>
+                {bots.map((b) => (
+                  <SidebarMenuSubItem key={b.id}>
+                    <SidebarMenuSubButton asChild isActive={isAt(pathname, `/app/bot/${b.id}`)}>
+                      <NavLink
+                        to={`/app/bot/${b.id}`}
+                        onClick={done}
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData(BOT_MIME, b.id);
+                          e.dataTransfer.effectAllowed = "move";
+                        }}
+                        className="h-9"
+                      >
+                        <Avatar bot={b} size={22} status={b.status} />
+                        <span className={`truncate ${b.unread ? "font-semibold" : ""}`}>{b.name}</span>
+                        {(b.attention > 0 || b.unread > 0) && <span className={`ml-auto size-2 shrink-0 rounded-full ${b.attention ? "bg-primary" : "bg-strong"}`} aria-label={b.attention ? "Needs you" : `${b.unread} unread`} />}
+                      </NavLink>
+                    </SidebarMenuSubButton>
+                  </SidebarMenuSubItem>
+                ))}
+              </SidebarMenuSub>
+            </CollapsibleContent>
           </>
         )}
-      </NavLink>
-      {open && bots.length > 0 && (
-        <div className="ml-[18px] border-l border-border pl-1.5">
-          {bots.map((b) => (
-            <BotRow key={b.id} bot={b} onNavigate={onNavigate} />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function BotRow({ bot, onNavigate }: { bot: BotSummary; onNavigate?: () => void }) {
-  const activity = useStore((s) => s.activity[bot.id]);
-  const sub =
-    bot.status === "working"
-      ? activity?.detail
-        ? `Using ${activity.detail}…`
-        : "Working…"
-      : bot.status === "waiting"
-        ? "Waiting for you"
-        : bot.lastMessage?.text?.replace(/\s+/g, " ") || `@${bot.handle}`;
-  return (
-    <NavLink
-      to={`/app/bot/${bot.id}`}
-      onClick={onNavigate}
-      draggable
-      onDragStart={(e) => {
-        e.dataTransfer.setData(BOT_MIME, bot.id);
-        e.dataTransfer.effectAllowed = "move";
-      }}
-      className={({ isActive }) => rowClass(isActive)}
-    >
-      {({ isActive }) => (
-        <>
-      <Selection active={isActive} />
-      <Avatar bot={bot} size={34} status={bot.status} />
-      <span className="min-w-0 flex-1">
-        <span className="flex items-baseline gap-1.5">
-          <span className={`truncate text-[15px] tracking-[-0.02em] ${bot.unread ? "font-semibold" : "font-medium"}`}>{bot.name}</span>
-          {bot.lastMessage && <span className="ml-auto shrink-0 text-[12px] text-muted-foreground">{timeAgo(bot.lastMessage.at)}</span>}
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className={`truncate text-[13px] ${bot.status === "working" || bot.status === "waiting" ? "text-foreground-2" : "text-muted-foreground"}`}>{sub}</span>
-          {bot.attention > 0 ? (
-            <span className="orb-pulse ml-auto flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold text-primary-foreground">{bot.attention}</span>
-          ) : bot.unread > 0 ? (
-            <span className="ml-auto flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-secondary px-1 text-[11px] font-semibold text-foreground inset-ring inset-ring-strong" aria-label={`${bot.unread} unread`}>
-              {bot.unread}
-            </span>
-          ) : null}
-        </span>
-      </span>
-        </>
-      )}
-    </NavLink>
-  );
-}
-
-function SectionLabel({ children, action }: { children: ReactNode; action?: ReactNode }) {
-  return (
-    <div className="mt-4 mb-1 flex items-center justify-between px-2.5 text-[12px] font-semibold tracking-[-0.005em] text-muted-foreground first:mt-1">
-      <span>{children}</span>
-      {action}
-    </div>
+      </SidebarMenuItem>
+    </Collapsible>
   );
 }
 
@@ -184,7 +200,19 @@ function botMatches(b: BotSummary, q: string): boolean {
   return !q || `${b.name} ${b.handle} ${b.label ?? ""} ${b.lastMessage?.text ?? ""}`.toLowerCase().includes(q);
 }
 
-export function Sidebar({ onNewGroup, onNewProject, onLogout, onNavigate }: { onNewGroup: () => void; onNewProject: () => void; onLogout: () => void; onNavigate?: () => void }) {
+/** A dashed row inviting the first project or group chat (hidden when collapsed). */
+function EmptyRow({ icon, children, onClick }: { icon: ReactNode; children: ReactNode; onClick: () => void }) {
+  return (
+    <SidebarMenuItem className="group-data-[collapsible=icon]:hidden">
+      <SidebarMenuButton size="lg" onClick={onClick} className="text-muted-foreground">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-dashed border-strong">{icon}</span>
+        <span className="truncate text-[13.5px]">{children}</span>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+}
+
+export function Sidebar({ onNewGroup, onNewProject, onLogout }: { onNewGroup: () => void; onNewProject: () => void; onLogout: () => void }) {
   const bots = useStore((s) => s.bots);
   const projects = useStore((s) => s.projects);
   const looseDrop = useDropZone(null);
@@ -199,14 +227,23 @@ export function Sidebar({ onNewGroup, onNewProject, onLogout, onNavigate }: { on
   const searchRef = useRef<HTMLInputElement>(null);
   const { pref, setPref } = useTheme();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const { setOpen, setOpenMobile, isMobile, state } = useSidebar();
+  const done = () => isMobile && setOpenMobile(false);
   const q = query.trim().toLowerCase();
 
   useEffect(() => {
     if (searching) searchRef.current?.focus();
   }, [searching]);
+  // A route change (from anywhere) closes the phone sheet.
+  useEffect(() => setOpenMobile(false), [pathname, setOpenMobile]);
   const closeSearch = () => {
     setSearching(false);
     setQuery("");
+  };
+  const openSearch = () => {
+    if (state === "collapsed") setOpen(true);
+    setSearching(true);
   };
 
   const { pinned, byProject, loose, hidden } = useMemo(() => {
@@ -229,8 +266,12 @@ export function Sidebar({ onNewGroup, onNewProject, onLogout, onNavigate }: { on
   const nothing = q && !pinned.length && !loose.length && !shownProjects.length && !shownGroups.length && !hidden.length;
 
   const settings = (section: string) => {
-    onNavigate?.();
+    done();
     navigate(`/app/settings/${section}`, { state: { fromApp: true } });
+  };
+  const go = (path: string) => {
+    done();
+    navigate(path);
   };
 
   /** "Create a new bot": a teammate with a fresh character, straight into its editor. */
@@ -243,7 +284,7 @@ export function Sidebar({ onNewGroup, onNewProject, onLogout, onNavigate }: { on
       for (let i = 2; taken.has(name); i++) name = `New teammate ${i}`;
       const bot = await api.createBot({ name });
       actions.upsertBot(bot);
-      onNavigate?.();
+      done();
       navigate(`/app/bot/${bot.id}`, { state: { edit: true } });
     } catch (err) {
       toast((err as Error).message, "err");
@@ -252,18 +293,21 @@ export function Sidebar({ onNewGroup, onNewProject, onLogout, onNavigate }: { on
     }
   };
 
-  const pill = "flex h-9 flex-1 items-center justify-center rounded-full bg-muted text-foreground-2 transition-colors hover:bg-secondary hover:text-foreground";
+  // Quick actions: a row of pills, or a column of icons when collapsed.
+  const pill = "flex h-9 flex-1 items-center justify-center rounded-full bg-muted text-foreground-2 transition-colors hover:bg-secondary hover:text-foreground group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:flex-none";
 
   return (
-    <aside className="glass flex h-full w-full flex-col overflow-hidden rounded-2xl md:rounded-none md:border-0 md:border-r md:border-border md:bg-card md:shadow-none">
-      <div className="relative flex items-center gap-2.5 px-4 pt-4 pb-2.5">
-        <Logo size={26} />
-        <Wordmark className="text-[17px]" />
-        <span className={`ml-0.5 h-1.5 w-1.5 rounded-full ${connected ? "bg-success" : "bg-tertiary"}`} title={connected ? "Live" : "Reconnecting…"} />
-      </div>
-
-      <div className="relative px-3 pb-2">
-        {searching ? (
+    <SidebarRoot collapsible="icon">
+      <SidebarHeader className="gap-2.5">
+        <div className="flex items-center gap-2.5 px-2 pt-2 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
+          <span className="flex min-w-0 flex-1 items-center gap-2.5 group-data-[collapsible=icon]:hidden">
+            <Logo size={26} />
+            <Wordmark className="text-[17px]" />
+            <span className={`ml-0.5 h-1.5 w-1.5 shrink-0 rounded-full ${connected ? "bg-success" : "bg-tertiary"}`} title={connected ? "Live" : "Reconnecting…"} />
+          </span>
+          {!isMobile && <SidebarTrigger className="size-8 text-muted-foreground" aria-label="Collapse or expand the sidebar (⌘B)" />}
+        </div>
+        {searching && state === "expanded" ? (
           <label className="flex h-9 items-center gap-2 rounded-full bg-muted px-3 text-muted-foreground focus-within:ring-2 focus-within:ring-ring">
             <Search size={15} />
             <input
@@ -273,28 +317,28 @@ export function Sidebar({ onNewGroup, onNewProject, onLogout, onNavigate }: { on
               onKeyDown={(e) => e.key === "Escape" && closeSearch()}
               placeholder="Search conversations…"
               aria-label="Search conversations"
-              className="h-full min-w-0 flex-1 bg-transparent text-[14px] text-foreground outline-none placeholder:text-muted-foreground"
+              className="h-full min-w-0 flex-1 bg-transparent text-[14px] text-foreground outline-none placeholder:text-muted-foreground pointer-coarse:text-[16px]"
             />
-            <button type="button" onClick={closeSearch} aria-label="Close search" className="rounded-full p-1 hover:bg-secondary hover:text-foreground">
+            <button type="button" onClick={closeSearch} aria-label="Close search" className="flex size-7 items-center justify-center rounded-full hover:bg-secondary hover:text-foreground">
               <X size={13} />
             </button>
           </label>
         ) : (
-          <div className="flex gap-1.5">
-            <button type="button" className={pill} onClick={() => setSearching(true)} aria-label="Search conversations" title="Search (⌘K for everything)">
+          <div className="flex gap-1.5 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:items-center">
+            <button type="button" className={pill} onClick={openSearch} aria-label="Search conversations" title="Search (⌘K for everything)">
               <Search size={17} />
             </button>
             <button type="button" className={pill} onClick={() => settings("marketplace")} aria-label="Marketplace" title="Marketplace">
               <Storefront size={17} />
             </button>
-            <NotificationBell className="h-9 flex-1 bg-muted text-foreground-2 hover:bg-secondary" />
+            <NotificationBell className="h-9 flex-1 bg-muted text-foreground-2 hover:bg-secondary group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:flex-none" />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <button type="button" className="flex h-9 flex-1 items-center justify-center rounded-full bg-brand text-brand-foreground transition-colors hover:bg-brand-hover data-[state=open]:bg-primary-hover" aria-label="New">
+                <button type="button" className={`${pill} bg-brand text-brand-foreground hover:bg-brand-hover hover:text-brand-foreground data-[state=open]:bg-brand-hover`} aria-label="New">
                   <Plus size={17} weight="bold" />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" sideOffset={8} className="w-[290px] rounded-2xl p-1.5">
+              <DropdownMenuContent align="start" sideOffset={8} collisionPadding={12} className="w-[min(290px,calc(100vw-24px))] rounded-2xl p-1.5">
                 <NewItem onSelect={createBot} title="Create a new bot" sub="Customize a new teammate." art={<CharacterAvatar shape="diamond" face={0} color="violet" size={30} />} />
                 <NewItem
                   onSelect={onNewGroup}
@@ -312,122 +356,158 @@ export function Sidebar({ onNewGroup, onNewProject, onLogout, onNavigate }: { on
             </DropdownMenu>
           </div>
         )}
-      </div>
+      </SidebarHeader>
 
-      <div className="relative flex-1 overflow-y-auto px-2 pb-2">
-        {nothing && <p className="px-3 py-6 text-center text-[13px] text-muted-foreground">No conversations match "{query}".</p>}
+      <SidebarContent className="gap-0">
+        {nothing && <p className="px-4 py-6 text-center text-[13px] text-muted-foreground">No conversations match "{query}".</p>}
         {pinned.length > 0 && (
-          <>
-            <SectionLabel>Pinned</SectionLabel>
-            {pinned.map((b) => (
-              <BotRow key={b.id} bot={b} onNavigate={onNavigate} />
-            ))}
-          </>
+          <SidebarGroup>
+            <SidebarGroupLabel>Pinned</SidebarGroupLabel>
+            <SidebarMenu>
+              {pinned.map((b) => (
+                <BotRow key={b.id} bot={b} />
+              ))}
+            </SidebarMenu>
+          </SidebarGroup>
         )}
         {(!q || loose.length > 0) && (
-          <div {...looseDrop.props} className={`rounded-2xl transition-shadow ${looseDrop.over ? "ring-[1.5px] ring-foreground" : ""}`}>
-            <SectionLabel action={<button className="text-muted-foreground transition-colors hover:text-foreground" onClick={createBot} aria-label="New bot"><Plus size={16} strokeWidth={2.4} /></button>}>Agents</SectionLabel>
-            {loose.map((b) => (
-              <BotRow key={b.id} bot={b} onNavigate={onNavigate} />
-            ))}
-          </div>
+          <SidebarGroup {...looseDrop.props} className={looseDrop.over ? "rounded-xl ring-[1.5px] ring-foreground ring-inset" : undefined}>
+            <SidebarGroupLabel>Agents</SidebarGroupLabel>
+            <SidebarGroupAction onClick={createBot} aria-label="New bot" title="New bot">
+              <Plus weight="bold" />
+            </SidebarGroupAction>
+            <SidebarMenu>
+              {loose.map((b) => (
+                <BotRow key={b.id} bot={b} />
+              ))}
+            </SidebarMenu>
+          </SidebarGroup>
         )}
 
         {(!q || shownProjects.length > 0) && (
-          <SectionLabel action={<button className="text-muted-foreground transition-colors hover:text-foreground" onClick={onNewProject} aria-label="New project"><Plus size={16} strokeWidth={2.4} /></button>}>Projects</SectionLabel>
+          <SidebarGroup>
+            <SidebarGroupLabel>Projects</SidebarGroupLabel>
+            <SidebarGroupAction onClick={onNewProject} aria-label="New project" title="New project">
+              <Plus weight="bold" />
+            </SidebarGroupAction>
+            <SidebarMenu>
+              {!q && projects.length === 0 && (
+                <EmptyRow icon={<Plus size={16} />} onClick={onNewProject}>
+                  Group agents with a task board
+                </EmptyRow>
+              )}
+              {shownProjects.map((p) => (
+                <ProjectGroup key={p.id} project={p} bots={byProject.get(p.id) ?? []} />
+              ))}
+            </SidebarMenu>
+          </SidebarGroup>
         )}
-        {!q && projects.length === 0 && (
-          <button onClick={onNewProject} className={`${rowClass(false)} w-full text-left text-[14px] text-muted-foreground`}>
-            <span className="flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-dashed border-strong"><Plus size={16} /></span>
-            Group agents with a task board
-          </button>
-        )}
-        {shownProjects.map((p) => (
-          <ProjectGroup key={p.id} project={p} bots={byProject.get(p.id) ?? []} onNavigate={onNavigate} />
-        ))}
 
         {(!q || shownGroups.length > 0) && (
-          <SectionLabel action={<button className="text-muted-foreground transition-colors hover:text-foreground" onClick={onNewGroup} aria-label="New group chat"><Plus size={16} strokeWidth={2.4} /></button>}>Group chats</SectionLabel>
+          <SidebarGroup>
+            <SidebarGroupLabel>Group chats</SidebarGroupLabel>
+            <SidebarGroupAction onClick={onNewGroup} aria-label="New group chat" title="New group chat">
+              <Plus weight="bold" />
+            </SidebarGroupAction>
+            <SidebarMenu>
+              {!q && groups.length === 0 && (
+                <EmptyRow icon={<Users size={16} />} onClick={onNewGroup}>
+                  Put 2–6 agents in one chat
+                </EmptyRow>
+              )}
+              {shownGroups.map((g) => (
+                <SidebarMenuItem key={g.id}>
+                  <SidebarMenuButton asChild size="lg" isActive={isAt(pathname, `/app/group/${g.id}`)} tooltip={g.name}>
+                    <NavLink to={`/app/group/${g.id}`} onClick={done}>
+                      <span className="relative size-8 shrink-0">
+                        {g.botIds.slice(0, 2).map(
+                          (id, i) =>
+                            bots[id] && (
+                              <span key={id} className={`absolute ${i ? "right-0 bottom-0" : "top-0 left-0"}`}>
+                                <Avatar bot={bots[id]} size={20} />
+                              </span>
+                            ),
+                        )}
+                        {!g.botIds.some((id) => bots[id]) && (
+                          <span className="absolute inset-0 flex items-center justify-center">
+                            <Hash size={17} />
+                          </span>
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[14px] font-medium">{g.name}</span>
+                        <span className="block truncate text-[12.5px] text-muted-foreground">{g.botIds.length} agents</span>
+                      </span>
+                    </NavLink>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroup>
         )}
-        {!q && groups.length === 0 && (
-          <button onClick={onNewGroup} className={`${rowClass(false)} w-full text-left text-[14px] text-muted-foreground`}>
-            <span className="flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-dashed border-strong"><Users size={16} /></span>
-            Put 2–6 agents in one chat
-          </button>
-        )}
-        {shownGroups.map((g) => (
-          <NavLink key={g.id} to={`/app/group/${g.id}`} onClick={onNavigate} className={({ isActive }) => rowClass(isActive)}>
-            {({ isActive }) => (
-              <>
-                <Selection active={isActive} />
-                <span className="relative h-[34px] w-[34px] shrink-0">
-                  {g.botIds.slice(0, 2).map((id, i) => bots[id] && (
-                    <span key={id} className={`absolute ${i ? "right-0 bottom-0" : "top-0 left-0"}`}>
-                      <Avatar bot={bots[id]} size={22} />
-                    </span>
-                  ))}
-                  {!g.botIds.some((id) => bots[id]) && <Hash size={17} />}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[15px] font-medium tracking-[-0.02em]">{g.name}</span>
-                  <span className="block truncate text-[13px] text-muted-foreground">{g.botIds.length} agents</span>
-                </span>
-              </>
-            )}
-          </NavLink>
-        ))}
 
         {hidden.length > 0 && (
-          <>
-            <button className="mt-4 flex w-full items-center gap-1.5 px-2.5 py-1 text-[12px] font-semibold text-muted-foreground hover:text-foreground" onClick={() => setShowHidden((v) => !v)}>
+          <SidebarGroup className="group-data-[collapsible=icon]:hidden">
+            <button className="flex h-8 w-full items-center gap-1.5 rounded-md px-2 text-[12px] font-medium text-muted-foreground hover:text-foreground" onClick={() => setShowHidden((v) => !v)} aria-expanded={showHidden || !!q}>
               <EyeOff size={13} /> Hidden ({hidden.length}) <ChevronDown size={13} className={`transition-transform ${showHidden || q ? "rotate-180" : ""}`} />
             </button>
-            {(showHidden || q) && hidden.map((b) => <BotRow key={b.id} bot={b} onNavigate={onNavigate} />)}
-          </>
+            {(showHidden || q) && (
+              <SidebarMenu>
+                {hidden.map((b) => (
+                  <BotRow key={b.id} bot={b} />
+                ))}
+              </SidebarMenu>
+            )}
+          </SidebarGroup>
         )}
-      </div>
+      </SidebarContent>
 
-      <div className="relative border-t border-border p-2">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button className="flex w-full min-w-0 items-center gap-2.5 rounded-xl px-2 py-2 text-left transition-colors hover:bg-accent data-[state=open]:bg-accent">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-[13px] font-semibold text-primary-foreground uppercase">{(me?.name || me?.email || "?").slice(0, 1)}</span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[14px] font-medium tracking-[-0.02em]">{me?.name || "You"}</span>
-                <span className="block truncate text-[12px] text-muted-foreground">{me?.email}</span>
-              </span>
-              <ChevronsUpDown size={15} className="shrink-0 text-muted-foreground" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-[var(--radix-dropdown-menu-trigger-width)] min-w-[240px] rounded-2xl p-1.5">
-            <DropdownMenuLabel className="truncate text-[12px] font-normal text-muted-foreground">{me?.email}</DropdownMenuLabel>
-            <MenuItem icon={User} onSelect={() => settings("profile")}>Profile</MenuItem>
-            <MenuItem icon={Bell} onSelect={() => { onNavigate?.(); navigate("/app/inbox"); }}>Notifications</MenuItem>
-            <MenuItem icon={Storefront} onSelect={() => settings("marketplace")}>Connect apps</MenuItem>
-            <DropdownMenuSeparator />
-            <MenuItem icon={Cpu} onSelect={() => { onNavigate?.(); navigate("/app/computer"); }}>Computer</MenuItem>
-            <MenuItem icon={Sparkles} onSelect={() => { onNavigate?.(); navigate("/app/skills"); }}>Skills & Memory</MenuItem>
-            <MenuItem icon={Settings} onSelect={() => settings("general")}>Settings</MenuItem>
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger className="gap-2.5 rounded-lg py-2 text-[14px]">
-                <Palette size={16} /> Appearance
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="rounded-xl p-1">
-                <DropdownMenuRadioGroup value={pref} onValueChange={(v) => setPref(v as ThemePref)}>
-                  <DropdownMenuRadioItem value="system" className="gap-2 rounded-lg text-[14px]"><Monitor size={15} /> System</DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="light" className="gap-2 rounded-lg text-[14px]"><Sun size={15} /> Light</DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="dark" className="gap-2 rounded-lg text-[14px]"><Moon size={15} /> Dark</DropdownMenuRadioItem>
-                </DropdownMenuRadioGroup>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-            <MenuItem icon={LifeBuoy} onSelect={() => setHelp(true)}>Help</MenuItem>
-            <DropdownMenuSeparator />
-            <MenuItem icon={LogOut} onSelect={onLogout}>Sign out</MenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
+      <SidebarFooter className="border-t border-sidebar-border">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <SidebarMenuButton size="lg" tooltip={me?.name || me?.email || "You"} className="data-[state=open]:bg-sidebar-accent">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-[13px] font-semibold text-primary-foreground uppercase">{(me?.name || me?.email || "?").slice(0, 1)}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[14px] font-medium">{me?.name || "You"}</span>
+                    <span className="block truncate text-[12px] text-muted-foreground">{me?.email}</span>
+                  </span>
+                  <ChevronsUpDown size={15} className="shrink-0 text-muted-foreground" />
+                </SidebarMenuButton>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side={isMobile ? "top" : "right"} align="end" sideOffset={8} collisionPadding={12} className="w-[min(260px,calc(100vw-24px))] rounded-2xl p-1.5">
+                <DropdownMenuLabel className="truncate text-[12px] font-normal text-muted-foreground">{me?.email}</DropdownMenuLabel>
+                <MenuItem icon={User} onSelect={() => settings("profile")}>Profile</MenuItem>
+                <MenuItem icon={Bell} onSelect={() => go("/app/inbox")}>Notifications</MenuItem>
+                <MenuItem icon={Storefront} onSelect={() => settings("marketplace")}>Connect apps</MenuItem>
+                <DropdownMenuSeparator />
+                <MenuItem icon={Cpu} onSelect={() => go("/app/computer")}>Computer</MenuItem>
+                <MenuItem icon={Sparkles} onSelect={() => go("/app/skills")}>Skills & Memory</MenuItem>
+                <MenuItem icon={Settings} onSelect={() => settings("general")}>Settings</MenuItem>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger className="gap-2.5 rounded-lg py-2 text-[14px]">
+                    <Palette size={16} /> Appearance
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="rounded-xl p-1">
+                    <DropdownMenuRadioGroup value={pref} onValueChange={(v) => setPref(v as ThemePref)}>
+                      <DropdownMenuRadioItem value="system" className="gap-2 rounded-lg text-[14px]"><Monitor size={15} /> System</DropdownMenuRadioItem>
+                      <DropdownMenuRadioItem value="light" className="gap-2 rounded-lg text-[14px]"><Sun size={15} /> Light</DropdownMenuRadioItem>
+                      <DropdownMenuRadioItem value="dark" className="gap-2 rounded-lg text-[14px]"><Moon size={15} /> Dark</DropdownMenuRadioItem>
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                <MenuItem icon={LifeBuoy} onSelect={() => setHelp(true)}>Help</MenuItem>
+                <DropdownMenuSeparator />
+                <MenuItem icon={LogOut} onSelect={onLogout}>Sign out</MenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarFooter>
+      <SidebarRail />
       <HelpDialog open={help} onClose={() => setHelp(false)} />
-    </aside>
+    </SidebarRoot>
   );
 }
 
@@ -454,6 +534,7 @@ function MenuItem({ icon: Icon, children, onSelect }: { icon: typeof User; child
 
 const SHORTCUTS: [string, string][] = [
   ["⌘ K", "Search everything and jump"],
+  ["⌘ B", "Collapse or expand the sidebar"],
   ["Enter", "Send a message"],
   ["Shift Enter", "New line"],
   ["@", "Mention a connected app (or an agent in a group chat)"],
