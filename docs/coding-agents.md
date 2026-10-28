@@ -79,7 +79,7 @@ A bot on the "Claude plan" provider (`claude-code`) answers chat messages in the
 - **The job.** For each chat message the bot's run plan sends a `chat` job (runner protocol 3), then waits durably for `turn-<jobId>`, as it waits for approvals. The job carries the new messages, the bot's persona (`--append-system-prompt`) and the Claude Code session to resume. If that session can't be resumed, it also carries the conversation so far.
 - **shipwith's tools over MCP.** The job carries an MCP server entry for `/api/mcp`, with a token signed for that one run (HMAC, about an hour). The runner writes it to a 0600 file passed with `--mcp-config` and deletes the file after the turn. The token is refused once the run ends or the job changes.
 - **Approvals.** shipwith's tools are pre-approved in Claude Code (`--allowedTools mcp__shipwith`) because shipwith reviews them when they're called. Its read-only tools never ask. Anything else, such as a shell command or a file edit, goes to `--permission-prompt-tool mcp__shipwith__approve`, which applies the bot's permission mode:
-  - Auto: Auto Review decides. A command reviews as the `shell` tool, so its rules apply.
+  - Auto: Auto Review decides. A command reviews as the `shell` tool, so its rules apply (a delete or force push asks). Anything else goes to the two-stage classifier.
   - Manual: always asks.
   - Plan: refuses.
   - Bypass: allows.

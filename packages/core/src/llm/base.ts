@@ -18,7 +18,10 @@ export interface ChatRequest {
   tools?: ToolSchema[];
   toolChoice?: "auto" | "none" | "required";
   maxTokens?: number;
+  /** A preference, not a guarantee: providers or models that don't take it send the default. */
   temperature?: number;
+  /** How hard to think: "low" for quick, structured calls (classifiers, gates). Claude 4.6+ only. */
+  effort?: "low" | "medium" | "high";
   responseFormat?: "json";
   /** Mark cache breakpoints (Anthropic models need explicit cache_control). */
   cacheBreakpoints?: number[];

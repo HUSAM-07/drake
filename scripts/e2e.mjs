@@ -765,13 +765,15 @@ async function notificationChecks({ primary, builder, pending, routine, hookPath
   await api("PATCH", `/api/bots/${primary.id}`, { permission: "manual" });
   await say(primary.id, "please write a file");
   const manualAsk = await until(async () => (await asks()).find((a) => a.tool === "write_file"), "manual approval");
-  ok(/Manual mode/.test(manualAsk.reason), "Manual asks before a change Auto would allow");
+  ok(manualAsk.by === "manual" && /Manual mode/.test(manualAsk.reason), "Manual asks before a change Auto would allow");
   t0 = Date.now() - 60_000;
   await api("POST", `/api/approvals/${primary.id}/${manualAsk.id}`, { decision: "reject" });
   await until(async () => (await lastRun(primary.id))?.status === "completed", "manual rejected");
-  t0 = Date.now();
   await say(primary.id, "remember that I like brevity");
-  ok((await runAfter(primary.id, t0, "manual memory")).status === "completed" && !(await asks()).length, "Manual still runs tools that change nothing outside the agent");
+  const memoryAsk = await until(async () => (await asks()).find((a) => a.tool === "memory_write"), "manual memory approval");
+  ok(memoryAsk.by === "manual", "Manual asks before every tool call, even a memory write");
+  await api("POST", `/api/approvals/${primary.id}/${memoryAsk.id}`, { decision: "approve" });
+  await until(async () => (await lastRun(primary.id))?.status === "completed", "manual memory approved");
   await api("PATCH", `/api/bots/${primary.id}`, { permission: "plan" });
   t0 = Date.now();
   await say(primary.id, "hello in plan mode");
@@ -779,6 +781,26 @@ async function notificationChecks({ primary, builder, pending, routine, hookPath
   ok(/# Plan first/.test((await (await fetch(`${FAKE}/last-system`)).json()).system), "Plan mode tells the agent to propose a plan first");
   ok((await api("PATCH", `/api/bots/${primary.id}`, { permission: "yolo" })).status === 400, "an unknown permission mode is refused");
   await api("PATCH", `/api/bots/${primary.id}`, { permission: "auto" });
+
+  console.log("auto mode classifier");
+  t0 = Date.now();
+  await say(primary.id, "write a file");
+  ok((await runAfter(primary.id, t0, "auto workspace write")).status === "completed" && !(await asks()).length, "Auto writes a file in the workspace without asking");
+  await say(primary.id, "clean up the build folder");
+  const deleteAsk = await until(async () => (await asks()).find((a) => a.tool === "shell" && a.args.command === "rm -rf build"), "delete approval");
+  ok(deleteAsk.by === "auto" && deleteAsk.reason === "deletes files", "Auto asks before a delete (a rule, no model call)");
+  await api("POST", `/api/approvals/${primary.id}/${deleteAsk.id}`, { decision: "reject" });
+  await until(async () => (await lastRun(primary.id))?.status === "completed", "delete rejected");
+  t0 = Date.now();
+  await say(primary.id, "build the project");
+  const buildRun = await runAfter(primary.id, t0, "auto build");
+  const buildMsgs = (await api("GET", `/api/bots/${primary.id}/messages?limit=10`)).json.filter((e) => e.runId === buildRun.id);
+  ok(buildRun.status === "completed" && !(await asks()).length && buildMsgs.some((e) => e.kind === "tool_result" && e.toolName === "shell" && !/Not executed/.test(e.text)), "Auto runs a command the classifier clears, without asking");
+  await say(primary.id, "push my branch");
+  const pushAsk = await until(async () => (await asks()).find((a) => a.tool === "shell" && /git push/.test(String(a.args.command))), "classifier approval");
+  ok(pushAsk.by === "auto" && /scripted classifier/.test(pushAsk.reason), "what the classifier flags asks, with its reason");
+  await api("POST", `/api/approvals/${primary.id}/${pushAsk.id}`, { decision: "reject" });
+  await until(async () => (await lastRun(primary.id))?.status === "completed", "push rejected");
 
   console.log("agent profile");
   const fresh = (await api("POST", "/api/bots", { name: "Product planner" })).json;
@@ -925,7 +947,8 @@ async function main() {
   const fetched = await fetch(img.url);
   ok(fetched.status === 200 && fetched.headers.get("content-type") === "image/png" && (await fetched.arrayBuffer()).byteLength === png.length, "signed URL serves the image");
   ok((await fetch(img.url.replace(/[0-9a-f]{32}$/, "0".repeat(32)))).status === 404, "a forged signature is rejected");
-  ok((await upload(Buffer.from("hello"), "text/plain")).status === 415, "non-image uploads are refused");
+  const textUpload = await upload(Buffer.from("hello"), "text/plain");
+  ok(textUpload.status === 201 && !(await textUpload.json()).id?.startsWith("img_"), "any file can be attached, not only images");
   ok((await api("POST", `/api/bots/${primary.id}/messages`, { text: "look", attachments: ["img_notmine"] })).status === 400, "only your own uploads can be attached");
   await api("POST", `/api/bots/${primary.id}/messages`, { text: "what is in this picture", attachments: [img.id] });
   await waitIdle(primary.id, "image run");
@@ -1270,6 +1293,10 @@ async function main() {
   };
   ws.addEventListener("message", onProgress);
   await say(builder.id, "Can we run this migration on @Supabase");
+  // A migration changes the database schema: Auto mode always asks first (a rule, not the classifier).
+  const migrationAsk = await until(async () => (await api("GET", "/api/approvals")).json.find((a) => a.botId === builder.id && a.status === "pending" && a.tool === "supabase_apply_migration"), "migration approval", 60000);
+  ok(migrationAsk.by === "auto" && migrationAsk.reason === "changes the database schema", "Auto asks before applying a migration");
+  await api("POST", `/api/approvals/${builder.id}/${migrationAsk.id}`, { decision: "approve" });
   await waitIdle(builder.id, "migration run", 60000);
   const mig = (await api("GET", `/api/bots/${builder.id}/messages?limit=60`)).json;
   const dry = mig.find((e) => e.kind === "tool_result" && e.toolName === "supabase_dry_run");
