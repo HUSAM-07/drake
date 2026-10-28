@@ -162,7 +162,7 @@ export default function TerminalView() {
           </button>
         )}
       </div>
-      <div ref={host} className="h-[60vh] min-h-[320px] bg-card px-3 py-2" />
+      <div ref={host} className="h-[60dvh] min-h-[220px] bg-card px-3 py-2" />
     </div>
   );
 }

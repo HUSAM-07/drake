@@ -186,7 +186,7 @@ export function CommandPalette({ open, onClose, onNewBot }: { open: boolean; onC
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 flex items-start justify-center bg-overlay p-4 pt-[16vh]"
+          className="fixed inset-0 z-50 flex items-start justify-center bg-overlay p-4 pt-[12dvh]"
           onMouseDown={onClose}
         >
           <motion.div
@@ -215,10 +215,10 @@ export function CommandPalette({ open, onClose, onNewBot }: { open: boolean; onC
                 }}
               />
             </div>
-            <motion.div initial={{ opacity: 0, y: -12, scaleY: 0.92 }} animate={{ opacity: 1, y: 0, scaleY: 1 }} transition={{ ...morphSpring, delay: 0.04 }} className="glass glass-strong mt-2.5 max-h-[50vh] origin-top overflow-y-auto rounded-2xl p-2">
+            <motion.div initial={{ opacity: 0, y: -12, scaleY: 0.92 }} animate={{ opacity: 1, y: 0, scaleY: 1 }} transition={{ ...morphSpring, delay: 0.04 }} className="glass glass-strong mt-2.5 max-h-[50dvh] origin-top overflow-y-auto rounded-2xl p-2">
               {items.map((it, k) => (
                 <button key={it.id} onMouseEnter={() => setI(k)} onClick={() => run(k)} className={`relative isolate flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-[15px] transition-colors duration-150 ${k === i ? "text-primary-foreground" : ""}`}>
-                  {k === i && <motion.span layoutId="palette-selection" transition={morphSpring} className="absolute inset-0 -z-[1] rounded-2xl bg-primary shadow-[inset_0_1px_0_rgb(255_255_255/0.4)]" />}
+                  {k === i && <motion.span layoutId="palette-selection" transition={morphSpring} className="absolute inset-0 -z-[1] rounded-2xl bg-primary" />}
                   <span className={`flex w-7 justify-center ${k === i ? "" : "text-muted-foreground"}`}>{it.icon}</span>
                   <span className="flex-1 font-medium tracking-[-0.015em]">{it.label}</span>
                   <span className={`text-[13px] ${k === i ? "opacity-60" : "text-muted-foreground"}`}>{it.sub}</span>

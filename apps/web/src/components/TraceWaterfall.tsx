@@ -4,7 +4,7 @@
 import type { Span } from "@shipwith/core";
 import { Bot, Brain, ChevronRight, Sparkle, Clock, Database, Folder, Globe, LayoutGrid, MessageSquare, Search, Terminal, TriangleAlert, Wrench, X } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { ServiceIcon as BrandIcon, Sparkle as GeminiMark } from "@/components/Brand";
 
 export type TraceStatus = "live" | "done" | "failed";
@@ -285,15 +285,30 @@ export function TraceWaterfall({ title, status, spans, now, className = "" }: { 
                 const hot = hover === s.id || selected === s.id;
                 const dur = n.end - n.start;
                 const label = `${fmtDur(dur)}${n.cost > 0 ? ` · ${fmtCost(n.cost)}` : ""}`;
+                const pick = () => setSelected((x) => (x === s.id ? null : s.id));
                 const rowEvents = {
                   onMouseEnter: () => setHover(s.id),
                   onMouseLeave: () => setHover((h) => (h === s.id ? null : h)),
-                  onClick: () => setSelected((x) => (x === s.id ? null : s.id)),
+                  onClick: pick,
                 };
+                // The tree cell is the row's keyboard handle: Tab to it, Enter or Space opens its detail.
+                const keyboard = {
+                  role: "button",
+                  tabIndex: 0,
+                  "aria-pressed": selected === s.id,
+                  onKeyDown: (e: ReactKeyboardEvent) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      pick();
+                    }
+                  },
+                  onFocus: () => setHover(s.id),
+                  onBlur: () => setHover((h) => (h === s.id ? null : h)),
+                } as const;
                 return (
                   <Fragment key={s.id}>
                     {/* Left: tree */}
-                    <div {...rowEvents} className={`tw-in relative flex cursor-pointer items-center gap-2 border-r border-border pr-3 ${hot ? "bg-accent" : ""}`} style={{ height: ROW, paddingLeft: 12 + n.depth * INDENT }}>
+                    <div {...rowEvents} {...keyboard} className={`tw-in relative flex cursor-pointer items-center gap-2 border-r border-border pr-3 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${hot ? "bg-accent" : ""}`} style={{ height: ROW, paddingLeft: 12 + n.depth * INDENT }}>
                       {Array.from({ length: n.depth }, (_, d) => (
                         <span key={d} className="absolute top-0 bottom-0 w-px bg-border" style={{ left: 12 + d * INDENT + 6 }} />
                       ))}
@@ -330,11 +345,11 @@ export function TraceWaterfall({ title, status, spans, now, className = "" }: { 
                           {n.leaves.map((l) => (
                             <span
                               key={l.span.id}
-                              className="absolute top-0 h-full rounded-full transition-[left,width] duration-300"
+                              data-seg={l.span.status === "failed" ? "err" : l.span.kind === "llm" ? "llm" : "tool"}
+                              className="tw-seg absolute top-0 h-full rounded-full transition-[left,width] duration-300"
                               style={{
                                 left: `${((l.start - n.start) / Math.max(1, n.end - n.start)) * 100}%`,
                                 width: `max(3px, ${((l.end - l.start) / Math.max(1, n.end - n.start)) * 100}%)`,
-                                background: l.span.status === "failed" ? "var(--tw-seg-err)" : l.span.kind === "llm" ? "var(--tw-seg-llm)" : "var(--tw-seg-tool)",
                               }}
                             />
                           ))}
@@ -394,7 +409,7 @@ function Detail({ node, t0, top, leftPct, onClose }: { node: Node; t0: number; t
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: -4, scale: 0.98 }}
       transition={{ type: "spring", stiffness: 420, damping: 32 }}
-      className="tw-detail absolute z-10 w-[300px] rounded-xl p-3"
+      className="tw-detail absolute z-10 w-[min(300px,calc(100vw-24px))] rounded-xl p-3"
       // Under the span's bar: the timeline column starts at max(--tw-name, 34%) and takes the rest.
       style={{ top, left: `clamp(8px, calc(max(var(--tw-name), 34%) + (100% - max(var(--tw-name), 34%)) * ${(leftPct / 100).toFixed(4)} - 12px), calc(100% - 308px))` }}
       onClick={(e) => e.stopPropagation()}

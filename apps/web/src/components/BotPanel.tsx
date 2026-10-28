@@ -9,7 +9,10 @@ import { api } from "../lib/api";
 import { PROVIDER_MENU, recommendedFor } from "../lib/models";
 import { actions, toast, useStore } from "../lib/store";
 import { Toggle } from "./controls";
+import { RUN_DOT } from "../lib/tones";
 import { Field, Segmented, timeAgo } from "./ui";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 const TABS = [
   { id: "Overview", icon: LayoutGrid },
@@ -27,42 +30,41 @@ const FileTree = lazy(() => import("./files/FileTree"));
 export function BotPanel({ bot, onClose, initialTab = "Overview" }: { bot: BotSummary; onClose: () => void; initialTab?: Tab }) {
   const [tab, setTab] = useState<Tab>(initialTab);
   return (
-    <aside className="flex h-full w-full flex-col overflow-hidden rounded-2xl bg-background shadow-flyout ring-1 ring-border xl:rounded-none xl:border-l xl:border-border xl:shadow-none xl:ring-0">
+    <aside className="flex h-full w-full flex-col overflow-hidden bg-background">
       <div className="relative flex shrink-0 items-center justify-center px-12 pt-4 pb-2">
         <span className="truncate text-[15px] font-medium tracking-[-0.015em]">{bot.name}</span>
-        <button className="absolute top-3.5 right-3.5 flex h-7 w-7 items-center justify-center rounded-full bg-muted text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground" onClick={onClose} aria-label="Close the editor">
-          <X size={13} weight="bold" />
+        <button className="absolute top-2.5 right-2.5 flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" onClick={onClose} aria-label="Close the panel">
+          <X size={15} weight="bold" />
         </button>
       </div>
-      {/* An icon toolbar: six views, each named for screen readers and on hover. */}
-      <div role="tablist" aria-label="Panel" className="flex items-center gap-1 px-3 pb-2">
-        {TABS.map(({ id, icon: Icon }) => (
-          <button
-            key={id}
-            role="tab"
-            aria-selected={tab === id}
-            aria-label={id}
-            title={id}
-            onClick={() => setTab(id)}
-            className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium transition-colors ${tab === id ? "bg-secondary text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}
-          >
-            <Icon size={15} weight={tab === id ? "fill" : "regular"} />
-            {tab === id && <span>{id}</span>}
-          </button>
-        ))}
-      </div>
-      <div className="relative flex-1 overflow-y-auto px-3 pt-1 pb-6">
-        {tab === "Overview" && <BotOverview bot={bot} onTab={setTab} />}
-        {tab === "Profile" && <Profile key={bot.id} bot={bot} />}
-        {tab === "Memory" && <Memory bot={bot} />}
-        {tab === "Routines" && <Routines bot={bot} />}
-        {tab === "Runs" && <Runs bot={bot} />}
-        {tab === "Files" && (
-          <Suspense fallback={<div className="py-6 text-center text-[13px] text-muted-foreground">Loading files…</div>}>
-            <FileTree />
-          </Suspense>
-        )}
-      </div>
+      {/* Six views: icons named in a tooltip (and for screen readers); the open one shows its name. Arrow keys move between them. */}
+      <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="min-h-0 flex-1 gap-0">
+        <TabsList aria-label="Panel" className="h-auto w-full justify-start gap-1 rounded-none bg-transparent px-3 pb-2">
+          {TABS.map(({ id, icon: Icon }) => (
+            <Tooltip key={id}>
+              <TooltipTrigger asChild>
+                <TabsTrigger value={id} aria-label={id} className="h-9 flex-none gap-1.5 rounded-lg px-2.5 text-[12.5px] text-muted-foreground hover:bg-accent hover:text-foreground data-active:bg-secondary data-active:text-foreground data-active:shadow-none">
+                  <Icon size={15} weight={tab === id ? "fill" : "regular"} />
+                  {tab === id && <span>{id}</span>}
+                </TabsTrigger>
+              </TooltipTrigger>
+              {tab !== id && <TooltipContent side="bottom">{id}</TooltipContent>}
+            </Tooltip>
+          ))}
+        </TabsList>
+        <TabsContent value={tab} className="relative min-h-0 overflow-y-auto px-3 pt-1 pb-6">
+          {tab === "Overview" && <BotOverview bot={bot} onTab={setTab} />}
+          {tab === "Profile" && <Profile key={bot.id} bot={bot} />}
+          {tab === "Memory" && <Memory bot={bot} />}
+          {tab === "Routines" && <Routines bot={bot} />}
+          {tab === "Runs" && <Runs bot={bot} />}
+          {tab === "Files" && (
+            <Suspense fallback={<div className="py-6 text-center text-[13px] text-muted-foreground">Loading files…</div>}>
+              <FileTree />
+            </Suspense>
+          )}
+        </TabsContent>
+      </Tabs>
     </aside>
   );
 }
@@ -359,7 +361,7 @@ function Memory({ bot }: { bot: BotSummary }) {
             {grouped[s].map((m) => (
               <div key={m.id} className="group flex items-start gap-2 rounded-2xl bg-card shadow-card px-3 py-2.5 text-[13px]">
                 <span className="flex-1">{m.content}</span>
-                <button className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" onClick={async () => { await api.deleteMemory(bot.id, m.id); load(); }} aria-label="Forget">
+                <button className="-m-2 flex size-8 shrink-0 items-center justify-center rounded-full opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" onClick={async () => { await api.deleteMemory(bot.id, m.id); load(); }} aria-label="Forget">
                   <Trash2 size={13} className="text-muted-foreground hover:text-destructive" />
                 </button>
               </div>
@@ -423,10 +425,10 @@ function Routines({ bot }: { bot: BotSummary }) {
           </div>
           {r.prompt && <p className="mt-2 line-clamp-3 text-[12.5px] text-foreground-2">{r.prompt}</p>}
           <div className="mt-2 flex gap-1">
-            <button className="btn btn-ghost h-7 px-2 text-[12px]" onClick={async () => { await api.runRoutine(bot.id, r.id); toast(`Running ${r.name}`); }}>
+            <button className="btn btn-ghost h-8 px-2.5 text-[12.5px]" onClick={async () => { await api.runRoutine(bot.id, r.id); toast(`Running ${r.name}`); }}>
               <Play size={12} /> Run now
             </button>
-            <button className="btn btn-ghost h-7 px-2 text-[12px]" onClick={async () => { await api.deleteRoutine(bot.id, r.id); load(); }}>
+            <button className="btn btn-ghost h-8 px-2.5 text-[12.5px]" onClick={async () => { await api.deleteRoutine(bot.id, r.id); load(); }}>
               <Trash2 size={12} /> Delete
             </button>
           </div>
@@ -465,7 +467,6 @@ function Routines({ bot }: { bot: BotSummary }) {
   );
 }
 
-const RUN_TONE: Record<string, string> = { completed: "var(--success)", skipped: "var(--muted-foreground)", failed: "var(--destructive)", cancelled: "var(--muted-foreground)", running: "var(--primary)", queued: "var(--primary)", waiting_approval: "var(--warning)" };
 
 function Runs({ bot }: { bot: BotSummary }) {
   const [runs, setRuns] = useState<RunRecord[] | null>(null);
@@ -486,7 +487,7 @@ function Runs({ bot }: { bot: BotSummary }) {
           className="group block rounded-2xl bg-card p-3 text-[12.5px] shadow-card transition-shadow hover:ring-1 hover:ring-strong"
         >
           <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full" style={{ background: RUN_TONE[r.status] }} />
+            <span className={`h-2 w-2 rounded-full ${RUN_DOT[r.status] ?? "bg-muted-foreground"}`} />
             <span className="font-medium capitalize">{r.status.replace("_", " ")}</span>
             <span className="text-muted-foreground">· {r.primaryKind.replace("_", " ")}</span>
             <span className="ml-auto text-muted-foreground">{timeAgo(r.startedAt)}</span>

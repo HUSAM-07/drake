@@ -1,6 +1,7 @@
 // The side panel's overview: what the agent is, how full its context is, what it's connected to,
 // the code changes in its project, and its latest runs. Each card folds; the panel remembers which.
 import { STAGE_LABELS, type BotSummary, type CodingTask, type ContextMapData, type RunRecord } from "@shipwith/core";
+import { RUN_DOT } from "../lib/tones";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight, ExternalLink, GitPullRequest } from "@/components/icons";
@@ -70,7 +71,6 @@ const CONNECTORS: { id: AppId; name: string; tile: Parameters<typeof Integration
   { id: "slack", name: "Slack", tile: "slack" },
 ];
 
-const RUN_TONE: Record<string, string> = { completed: "bg-success", failed: "bg-destructive", running: "bg-primary", queued: "bg-primary", waiting_approval: "bg-warning" };
 const LIVE_STAGES = new Set<CodingTask["stage"]>(["drafting_spec", "spec_review", "implementing", "pr_review", "merged", "deploying"]);
 
 export function BotOverview({ bot, onTab }: { bot: BotSummary; onTab: (tab: "Profile" | "Runs") => void }) {
@@ -97,7 +97,7 @@ export function BotOverview({ bot, onTab }: { bot: BotSummary; onTab: (tab: "Pro
 
   return (
     <div className="space-y-2.5">
-      <Card id="agent" title="Agent" summary={ctx?.modelLabel} action={<button className="text-muted-foreground hover:text-foreground" onClick={() => onTab("Profile")}>Edit profile →</button>}>
+      <Card id="agent" title="Agent" summary={ctx?.modelLabel} action={<button className="-my-1.5 rounded-md px-1.5 py-1.5 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => onTab("Profile")}>Edit profile →</button>}>
         <Row label="Model">{ctx ? `${ctx.modelLabel}${bot.model ? "" : " (default)"}` : "…"}</Row>
         <Row label="Permission">
           {permission.label} <span className="text-muted-foreground">· {permission.sub.toLowerCase()}</span>
@@ -186,13 +186,13 @@ export function BotOverview({ bot, onTab }: { bot: BotSummary; onTab: (tab: "Pro
         </Card>
       )}
 
-      <Card id="runs" title="Runs" summary={runs?.[0] ? timeAgo(runs[0].startedAt) : undefined} action={<button className="text-muted-foreground hover:text-foreground" onClick={() => onTab("Runs")}>All runs →</button>}>
+      <Card id="runs" title="Runs" summary={runs?.[0] ? timeAgo(runs[0].startedAt) : undefined} action={<button className="-my-1.5 rounded-md px-1.5 py-1.5 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => onTab("Runs")}>All runs →</button>}>
         {runs?.length ? (
           <ul className="space-y-0.5">
             {runs.map((r) => (
               <li key={r.id}>
                 <Link to={`/app/bot/${bot.id}/run/${r.id}`} className="-mx-1.5 flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-accent">
-                  <span className={cn("size-1.5 shrink-0 rounded-full", RUN_TONE[r.status] ?? "bg-muted-foreground")} />
+                  <span className={cn("size-1.5 shrink-0 rounded-full", RUN_DOT[r.status] ?? "bg-muted-foreground")} />
                   <span className="capitalize">{r.status.replace("_", " ")}</span>
                   <span className="truncate text-muted-foreground">· {r.primaryKind.replace("_", " ")}</span>
                   <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">${r.usage.cost.toFixed(3)}</span>

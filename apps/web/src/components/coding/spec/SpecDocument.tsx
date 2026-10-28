@@ -150,7 +150,7 @@ function SelectionMenu({ editor, onAsk }: { editor: Editor; onAsk: (instruction:
             <Sparkle size={14} className="ml-1.5 shrink-0 text-muted-foreground" />
             <input
               autoFocus
-              className="h-7 min-w-0 flex-1 bg-transparent px-1.5 outline-none placeholder:text-text-tertiary"
+              className="h-7 min-w-0 flex-1 bg-transparent px-1.5 outline-none placeholder:text-tertiary"
               placeholder={busy ? "Rewriting…" : "How should this change?"}
               value={instruction}
               disabled={busy}

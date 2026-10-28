@@ -420,7 +420,7 @@ function Conversation(props: {
               </span>
               <div className="min-w-0 flex-1 text-[13.5px] text-foreground-2">
                 {m.text}
-                <div className="mt-0.5 text-[11px] text-text-tertiary">{timeAgo(m.at)}</div>
+                <div className="mt-0.5 text-[11px] text-tertiary">{timeAgo(m.at)}</div>
               </div>
             </div>
           ),
@@ -479,7 +479,7 @@ function Conversation(props: {
         >
           <div className="rounded-xl bg-background inset-ring inset-ring-input focus-within:inset-ring-ring">
             <textarea
-              className="block max-h-40 min-h-[68px] w-full resize-none bg-transparent px-3.5 pt-3 text-[14px] outline-none placeholder:text-text-tertiary"
+              className="block max-h-40 min-h-[68px] w-full resize-none bg-transparent px-3.5 pt-3 text-[14px] outline-none placeholder:text-tertiary"
               placeholder={mode === "Quick edit" ? "Ask for a change to the spec" : "What should the redraft change?"}
               value={text}
               disabled={busy}
