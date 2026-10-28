@@ -34,6 +34,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AddMenu, GoalChip, MicButton, ModelMenu, PermissionMenu, type ComposerControls } from "./chat/ComposerTools";
 import { MessageActions } from "./chat/MessageActions";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 import { AttachmentStrip, SentAttachments, type PendingAttachment } from "./chat/ComposerAttachments";
 import { ComposerStatus } from "./chat/ComposerStatus";
@@ -267,12 +268,22 @@ function BotHeader({ bot, onTogglePanel, panelOpen, onStartGroup, rows }: { bot:
           </motion.button>
         )}
       </AnimatePresence>
-      <button type="button" className={iconBtn} onClick={copyConversation} aria-label="Copy conversation" title="Copy conversation">
-        <Share size={17} />
-      </button>
-      <button type="button" className={`${iconBtn} aria-pressed:bg-accent aria-pressed:text-foreground`} onClick={onTogglePanel} aria-pressed={panelOpen} aria-label={panelOpen ? "Hide details" : "Show details"} title={panelOpen ? "Hide details" : "Show details"}>
-        <PanelRight size={17} weight={panelOpen ? "fill" : "regular"} />
-      </button>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button type="button" className={iconBtn} onClick={copyConversation} aria-label="Copy conversation">
+            <Share size={17} />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">Copy conversation</TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button type="button" className={`${iconBtn} aria-pressed:bg-accent aria-pressed:text-foreground`} onClick={onTogglePanel} aria-pressed={panelOpen} aria-label={panelOpen ? "Hide details" : "Show details"}>
+            <PanelRight size={17} weight={panelOpen ? "fill" : "regular"} />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">{panelOpen ? "Hide details" : "Show details"}</TooltipContent>
+      </Tooltip>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button type="button" className={iconBtn} aria-label="Conversation options">

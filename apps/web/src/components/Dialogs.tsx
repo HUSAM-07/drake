@@ -1,12 +1,12 @@
-import { Bell, Check, Cpu, Hash, Plus, Search, Settings, Sparkles, Storefront, Users } from "@/components/icons";
-import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useState } from "react";
+import { Activity, Bell, Check, Cpu, Hash, Plus, Settings, Sparkles, Storefront, Users } from "@/components/icons";
+import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { motion } from "motion/react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { TEAMMATES, type Teammate } from "../lib/teammates";
 import { CharacterAvatar } from "./avatar/CharacterAvatar";
 import { api } from "../lib/api";
 import { actions, toast, useStore } from "../lib/store";
-import { materialize, morphSpring } from "../lib/motion";
 import { Modal } from "./controls";
 import { Avatar, Field } from "./ui";
 
@@ -147,88 +147,63 @@ export function NewGroupDialog({ open, onClose, preselect = [] }: { open: boolea
   );
 }
 
+/** ⌘K: jump to an agent, a group chat or a page. shadcn's Command (cmdk) in a dialog: type to filter, arrows to move, Enter to go. */
 export function CommandPalette({ open, onClose, onNewBot }: { open: boolean; onClose: () => void; onNewBot: () => void }) {
   const bots = useStore((s) => s.bots);
   const groups = useStore((s) => s.groups);
-  const [q, setQ] = useState("");
-  const [i, setI] = useState(0);
   const navigate = useNavigate();
-  useEffect(() => {
-    if (open) {
-      setQ("");
-      setI(0);
-    }
-  }, [open]);
-  const items = useMemo(() => {
-    const all = [
-      ...Object.values(bots).map((b) => ({ id: b.id, label: b.name, sub: `@${b.handle}`, icon: <Avatar bot={b} size={22} />, go: () => navigate(`/app/bot/${b.id}`) })),
-      ...groups.map((g) => ({ id: g.id, label: g.name, sub: "group", icon: <Hash size={16} />, go: () => navigate(`/app/group/${g.id}`) })),
-      { id: "new", label: "New bot", sub: "create", icon: <Plus size={16} />, go: onNewBot },
-      { id: "inbox", label: "Notifications", sub: "inbox", icon: <Bell size={16} />, go: () => navigate("/app/inbox") },
-      { id: "computer", label: "Computer", sub: "files", icon: <Cpu size={16} />, go: () => navigate("/app/computer") },
-      { id: "skills", label: "Skills & memory", sub: "", icon: <Sparkles size={16} />, go: () => navigate("/app/skills") },
-      { id: "connect", label: "Marketplace", sub: "connect apps, hire teammates", icon: <Storefront size={16} />, go: () => navigate("/app/settings/marketplace", { state: { fromApp: true } }) },
-      { id: "settings", label: "Settings", sub: "", icon: <Settings size={16} />, go: () => navigate("/app/settings/general", { state: { fromApp: true } }) },
-    ];
-    const needle = q.toLowerCase();
-    return all.filter((x) => !needle || `${x.label} ${x.sub}`.toLowerCase().includes(needle));
-  }, [bots, groups, q, navigate, onNewBot]);
-  const run = (k: number) => {
-    const it = items[k];
-    if (!it) return;
+  const go = (fn: () => void) => {
     onClose();
-    it.go();
+    fn();
   };
+  const pages = [
+    { id: "new", label: "New bot", sub: "create", icon: <Plus size={16} />, run: onNewBot },
+    { id: "queue", label: "Queue", sub: "waiting work", icon: <Activity size={16} />, run: () => navigate("/app/queue") },
+    { id: "inbox", label: "Notifications", sub: "inbox", icon: <Bell size={16} />, run: () => navigate("/app/inbox") },
+    { id: "computer", label: "Computer", sub: "files and terminal", icon: <Cpu size={16} />, run: () => navigate("/app/computer") },
+    { id: "skills", label: "Skills & memory", sub: "", icon: <Sparkles size={16} />, run: () => navigate("/app/skills") },
+    { id: "connect", label: "Marketplace", sub: "connect apps, hire teammates", icon: <Storefront size={16} />, run: () => navigate("/app/settings/marketplace", { state: { fromApp: true } }) },
+    { id: "settings", label: "Settings", sub: "", icon: <Settings size={16} />, run: () => navigate("/app/settings/general", { state: { fromApp: true } }) },
+  ];
+  const row = "gap-3 rounded-lg px-3 py-2.5 text-[15px]";
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 flex items-start justify-center bg-overlay p-4 pt-[12dvh]"
-          onMouseDown={onClose}
-        >
-          <motion.div
-            {...materialize}
-            className="w-full max-w-[640px] origin-top"
-            onMouseDown={(e) => e.stopPropagation()}
-            role="dialog"
-            aria-label="Search"
-          >
-            <div className="glass glass-strong lens flex items-center gap-3 rounded-full px-5">
-              <Search size={22} strokeWidth={2.2} className="relative text-muted-foreground" />
-              <input
-                autoFocus
-                className="relative h-[60px] flex-1 bg-transparent text-[22px] font-normal tracking-[-0.02em] outline-none placeholder:text-tertiary focus-visible:outline-none"
-                placeholder="shipwith Search"
-                value={q}
-                onChange={(e) => {
-                  setQ(e.target.value);
-                  setI(0);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "ArrowDown") setI((v) => Math.min(items.length - 1, v + 1));
-                  else if (e.key === "ArrowUp") setI((v) => Math.max(0, v - 1));
-                  else if (e.key === "Enter") run(i);
-                  else if (e.key === "Escape") onClose();
-                }}
-              />
-            </div>
-            <motion.div initial={{ opacity: 0, y: -12, scaleY: 0.92 }} animate={{ opacity: 1, y: 0, scaleY: 1 }} transition={{ ...morphSpring, delay: 0.04 }} className="glass glass-strong mt-2.5 max-h-[50dvh] origin-top overflow-y-auto rounded-2xl p-2">
-              {items.map((it, k) => (
-                <button key={it.id} onMouseEnter={() => setI(k)} onClick={() => run(k)} className={`relative isolate flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-[15px] transition-colors duration-150 ${k === i ? "text-primary-foreground" : ""}`}>
-                  {k === i && <motion.span layoutId="palette-selection" transition={morphSpring} className="absolute inset-0 -z-[1] rounded-2xl bg-primary" />}
-                  <span className={`flex w-7 justify-center ${k === i ? "" : "text-muted-foreground"}`}>{it.icon}</span>
-                  <span className="flex-1 font-medium tracking-[-0.015em]">{it.label}</span>
-                  <span className={`text-[13px] ${k === i ? "opacity-60" : "text-muted-foreground"}`}>{it.sub}</span>
-                </button>
+    <CommandDialog open={open} onOpenChange={(o) => !o && onClose()} title="Search" description="Jump to an agent, a group chat or a page" className="top-[12dvh] max-w-[min(640px,calc(100vw-24px))] sm:max-w-[640px]">
+      <Command>
+        <CommandInput placeholder="Search agents, chats and pages…" className="h-12 text-[16px]" />
+        <CommandList className="max-h-[min(420px,55dvh)]">
+          <CommandEmpty>Nothing matches.</CommandEmpty>
+          {Object.values(bots).length > 0 && (
+            <CommandGroup heading="Agents">
+              {Object.values(bots).map((b) => (
+                <CommandItem key={b.id} value={`${b.name} @${b.handle} ${b.label ?? ""}`} onSelect={() => go(() => navigate(`/app/bot/${b.id}`))} className={row}>
+                  <Avatar bot={b} size={22} />
+                  <span className="flex-1 font-medium">{b.name}</span>
+                  <span className="text-[13px] text-muted-foreground">@{b.handle}</span>
+                </CommandItem>
               ))}
-              {items.length === 0 && <div className="relative px-3 py-8 text-center text-[15px] text-muted-foreground">No results</div>}
-            </motion.div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+            </CommandGroup>
+          )}
+          {groups.length > 0 && (
+            <CommandGroup heading="Group chats">
+              {groups.map((g) => (
+                <CommandItem key={g.id} value={`${g.name} group`} onSelect={() => go(() => navigate(`/app/group/${g.id}`))} className={row}>
+                  <Hash size={16} className="text-muted-foreground" />
+                  <span className="flex-1 font-medium">{g.name}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          )}
+          <CommandGroup heading="Go to">
+            {pages.map((p) => (
+              <CommandItem key={p.id} value={`${p.label} ${p.sub}`} onSelect={() => go(p.run)} className={row}>
+                <span className="flex w-[22px] justify-center text-muted-foreground">{p.icon}</span>
+                <span className="flex-1 font-medium">{p.label}</span>
+                {p.sub && <span className="text-[13px] text-muted-foreground">{p.sub}</span>}
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        </CommandList>
+      </Command>
+    </CommandDialog>
   );
 }

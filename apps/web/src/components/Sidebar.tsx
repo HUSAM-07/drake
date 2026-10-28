@@ -27,6 +27,7 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { CharacterAvatar } from "./avatar/CharacterAvatar";
 import { Modal } from "./controls";
 import { NotificationBell } from "./NotificationCenter";
@@ -293,7 +294,8 @@ export function Sidebar({ onNewGroup, onNewProject, onLogout }: { onNewGroup: ()
     }
   };
 
-  // Quick actions: a row of pills, or a column of icons when collapsed.
+  // Quick actions: a row of pills, or a column of icons when collapsed (named in a tooltip beside them).
+  const tipSide = state === "collapsed" && !isMobile ? "right" : "bottom";
   const pill = "flex h-9 flex-1 items-center justify-center rounded-full bg-muted text-foreground-2 transition-colors hover:bg-secondary hover:text-foreground group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:flex-none";
 
   return (
@@ -325,12 +327,16 @@ export function Sidebar({ onNewGroup, onNewProject, onLogout }: { onNewGroup: ()
           </label>
         ) : (
           <div className="flex gap-1.5 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:items-center">
-            <button type="button" className={pill} onClick={openSearch} aria-label="Search conversations" title="Search (⌘K for everything)">
-              <Search size={17} />
-            </button>
-            <button type="button" className={pill} onClick={() => settings("marketplace")} aria-label="Marketplace" title="Marketplace">
-              <Storefront size={17} />
-            </button>
+            <Tip label="Search (⌘K for everything)" side={tipSide}>
+              <button type="button" className={pill} onClick={openSearch} aria-label="Search conversations">
+                <Search size={17} />
+              </button>
+            </Tip>
+            <Tip label="Marketplace" side={tipSide}>
+              <button type="button" className={pill} onClick={() => settings("marketplace")} aria-label="Marketplace">
+                <Storefront size={17} />
+              </button>
+            </Tip>
             <NotificationBell className="h-9 flex-1 bg-muted text-foreground-2 hover:bg-secondary group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:flex-none" />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -509,6 +515,16 @@ export function Sidebar({ onNewGroup, onNewProject, onLogout }: { onNewGroup: ()
       <SidebarRail />
       <HelpDialog open={help} onClose={() => setHelp(false)} />
     </SidebarRoot>
+  );
+}
+
+/** An icon button's name, on hover and keyboard focus. */
+function Tip({ label, side, children }: { label: string; side: "right" | "bottom"; children: ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent side={side}>{label}</TooltipContent>
+    </Tooltip>
   );
 }
 

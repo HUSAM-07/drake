@@ -1,4 +1,5 @@
 import { motion } from "motion/react";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useId, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { AVATAR_COLORS, parseAvatar, type BotAvatar, type BotStatus } from "@shipwith/core";
@@ -55,17 +56,25 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
 }
 
 /** Segmented control: a tone track with a raised thumb that slides between options. */
-export function Segmented<T extends string>({ value, options, onChange, className = "" }: { value: T; options: readonly T[]; onChange: (v: T) => void; className?: string }) {
+/**
+ * Segmented control: a tone track with a raised thumb that slides between options. shadcn's
+ * ToggleGroup (single) underneath, so it's a radio group: arrow keys move, one is always chosen.
+ */
+export function Segmented<T extends string>({ value, options, onChange, className = "", label }: { value: T; options: readonly T[]; onChange: (v: T) => void; className?: string; label?: string }) {
   const id = useId();
   return (
-    <div role="tablist" className={`relative flex rounded-full bg-muted p-[3px] ${className}`}>
+    <ToggleGroup type="single" value={value} onValueChange={(v) => v && onChange(v as T)} aria-label={label} spacing={1} className={`relative flex rounded-full bg-muted p-[3px] ${className}`}>
       {options.map((o) => (
-        <button key={o} role="tab" aria-selected={value === o} onClick={() => onChange(o)} className={`relative z-[1] h-8 flex-1 rounded-full px-3 text-[13px] font-medium transition-colors ${value === o ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+        <ToggleGroupItem
+          key={o}
+          value={o}
+          className={`relative z-[1] h-8 flex-1 rounded-full px-3 text-[13px] font-medium transition-colors hover:bg-transparent data-[state=on]:bg-transparent ${value === o ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+        >
           {value === o && <motion.span layoutId={`seg-${id}`} className="absolute inset-0 -z-[1] rounded-full bg-background shadow-card" transition={morphSpring} />}
           {o}
-        </button>
+        </ToggleGroupItem>
       ))}
-    </div>
+    </ToggleGroup>
   );
 }
 
