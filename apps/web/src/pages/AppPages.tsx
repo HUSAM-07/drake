@@ -214,6 +214,7 @@ export function ComputerPage() {
           )}
         </div>
         <Segmented
+          label="View"
           className="mb-3 w-56"
           value={view}
           options={["Files", "Terminal"] as const}

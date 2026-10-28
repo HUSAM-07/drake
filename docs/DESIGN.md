@@ -138,7 +138,7 @@ glyph. Swapping a glyph is a one-line change, and the guard rejects any other ic
 
 | Library | What we take | Licence |
 | --- | --- | --- |
-| **shadcn/ui** (radix-nova, Radix) | Primitives: button, input, input-group, textarea, select, switch, tabs, dialog, sheet, dropdown-menu, popover, tooltip, badge, card, command, sonner, label, separator, collapsible, skeleton, and the Sidebar. Generated files are adapted like everything else: `cn` from `@/lib/utils` (not the `cn` package), icons from the registry, overlays on `bg-overlay`, and the Sidebar's widths as spacing tokens (`w-sidebar`, `w-sidebar-icon`…). `shadcn/tailwind.css` supplies the `data-open`/`data-closed` variants and the `shimmer` utility | MIT |
+| **shadcn/ui** (radix-nova, Radix) | Primitives: button, input, input-group, textarea, select, switch, tabs, toggle-group (under `Segmented`), dialog, sheet, dropdown-menu, popover, tooltip (icon-only buttons are named in one, not `title`), badge, card, command (the ⌘K palette), sonner, label, separator, collapsible, skeleton, trace, and the Sidebar. Generated files are adapted like everything else: `cn` from `@/lib/utils` (not the `cn` package), icons from the registry, overlays on `bg-overlay`, and the Sidebar's widths as spacing tokens (`w-sidebar`, `w-sidebar-icon`…). `shadcn/tailwind.css` supplies the `data-open`/`data-closed` variants and the `shimmer` utility | MIT |
 | **Magic UI** | iphone (with live children), marquee, number-ticker, blur-fade, terminal | MIT |
 | **AffectUI** (free components only) | email-draft-clean (the Gmail approval card), thinking-loader (the "working" pill) | MIT |
 | **Spectrum UI** | Reference for agent blocks (approval card, status tracker, agent steps) | Apache-2.0 |
