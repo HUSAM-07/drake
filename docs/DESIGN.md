@@ -181,6 +181,9 @@ context map, so ours stay our own designs.
   Permission, Model (a provider rail plus search), the mic and Send; `@` mentions; a status tab
   tucked behind its top edge (the project's git branch and folder, and a context-window ring);
   and attachment tiles (56px, any file type, a ring that traces the upload);
+- the steering card, above the composer while an agent works (after AffectUI's Agent Steering,
+  rebuilt, nothing copied): what it's doing now, Stop, and your notes queued for its next step,
+  each with Now (interrupt) and ×; Enter joins the next step, ⌘/Ctrl+Enter interrupts;
 - the agent limits card, from the context ring: the context window split by bucket (expands to
   each bucket and its members) and the plan's usage limits;
 - the agent editor: the character (expression wheel, shape arc, colours), Name / Label /

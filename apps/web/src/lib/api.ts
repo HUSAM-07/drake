@@ -71,6 +71,14 @@ async function bytes(path: string): Promise<ArrayBuffer> {
 
 export type Entry = TranscriptEntry & { seq?: number };
 
+/** A message of yours waiting for a running agent's next step. */
+export interface PendingNote {
+  id: string;
+  entryId: string | null;
+  text: string;
+  receivedAt: number;
+}
+
 export interface Me {
   id: string;
   email: string;
@@ -220,6 +228,9 @@ export const api = {
   read: (id: string) => req("POST", `/api/bots/${id}/read`),
   runs: (id: string, limit = 30) => req<RunRecord[]>("GET", `/api/bots/${id}/runs?limit=${limit}`),
   cancelRun: (id: string, runId: string) => req<RunRecord>("POST", `/api/bots/${id}/runs/${runId}/cancel`),
+  /** Steering: notes waiting for a running agent's next step, and taking one back. */
+  pendingNotes: (id: string) => req<PendingNote[]>("GET", `/api/bots/${id}/inbox`),
+  retractNote: (id: string, eventId: string) => req("DELETE", `/api/bots/${id}/inbox/${eventId}`),
   /** What fills the bot's next model call (the Context Map). */
   context: (id: string) => req<ContextMapData & { defaultModel: string }>("GET", `/api/bots/${id}/context`),
   /** A run with its trace spans (every model and tool call: time, tokens, cost). */
