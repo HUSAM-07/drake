@@ -105,7 +105,13 @@ function reply(body) {
     return { tool_calls: [call("show_widget", { widget: "trace" })] };
   }
   if (sys.startsWith("You are the wake-up gate")) return { content: JSON.stringify({ proceed: /URGENT|deploy failed/i.test(u), reason: "scripted gate" }) };
-  if (sys.startsWith("You are Auto Review")) return { content: JSON.stringify(/publish|deploy|rm /i.test(u) ? { verdict: "ask", reason: "externally visible action" } : { verdict: "allow", reason: "in scope" }) };
+  // Auto mode's classifier: stage one answers yes/no, stage two (only when flagged) gives JSON.
+  if (sys.startsWith("You are the auto mode classifier")) {
+    const action = (u.match(/<action>\n([\s\S]*?)\n<\/action>/) ?? [])[1] ?? "";
+    const flagged = /git push|publish|deploy/i.test(action);
+    if (/Answer with one word/.test(u)) return { content: flagged ? "yes" : "no" };
+    return { content: JSON.stringify(flagged ? { block: true, reason: "scripted classifier: pushes outside the workspace" } : { block: false, reason: "routine" }) };
+  }
   if (sys.startsWith("Summarise the earlier part")) return { content: "- Goals: test\n- Work done: lots" };
   if (sys.includes("You are a sub-agent")) return { content: "Sub-agent findings: 3 relevant items." };
   if (sys.startsWith("You estimate tasks")) {
@@ -164,6 +170,9 @@ function reply(body) {
   if (/email bob/i.test(u)) return { tool_calls: [call("tool_search", { query: "send email gmail" })] };
   if (/run ls/i.test(u)) return { tool_calls: [call("shell", { command: "ls /workspace" })] };
   if (/write a file/i.test(u)) return { tool_calls: [call("write_file", { path: "hello.md", content: "# Hello from shipwith\n" })] };
+  if (/clean up the build folder/i.test(u)) return { tool_calls: [call("shell", { command: "rm -rf build" })] };
+  if (/build the project/i.test(u)) return { tool_calls: [call("shell", { command: "npm run build" })] };
+  if (/push my branch/i.test(u)) return { tool_calls: [call("shell", { command: "git push origin my-branch" })] };
   if (/deploy/i.test(u)) return { tool_calls: [call("shell", { command: "npm publish" })] };
   if (/remind me/i.test(u)) return { tool_calls: [call("tool_search", { query: "schedule a recurring routine" })] };
   if (/ask @\w+/i.test(u)) return { tool_calls: [call("tool_search", { query: "message another bot" })] };

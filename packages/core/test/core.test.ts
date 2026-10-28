@@ -62,7 +62,8 @@ describe("review rules", () => {
   });
   it("allows read-only shell", () => {
     expect(ruleReview({ ...base, tool: "shell", args: { command: "ls -la /workspace" } })?.verdict).toBe("allow");
-    expect(ruleReview({ ...base, tool: "shell", args: { command: "ls; rm x" } })).toBeNull();
+    // A chain is one action: the delete in it asks.
+    expect(ruleReview({ ...base, tool: "shell", args: { command: "ls; rm x" } })?.verdict).toBe("ask");
   });
   it("always asks before sending email, even when the user asked for it", () => {
     const r = ruleReview({ ...base, tool: "gmail_send", request: "email bob the notes", args: { to: "bob@example.com", subject: "Notes", body: "Hi" } });
@@ -165,7 +166,8 @@ describe("harness + plan", () => {
       if (main === 1) return { toolCalls: [call("tool_search", { query: "schedule recurring" }, "c1")] };
       if (main === 2) {
         expect(req.tools?.some((t) => t.function.name === "create_routine")).toBe(true);
-        return { toolCalls: [call("write_file", { path: "notes.md", content: "# hi" }, "c2")] };
+        // Outside the workspace, so Auto Review's classifier decides (a workspace edit would just run).
+        return { toolCalls: [call("write_file", { path: "/tmp/notes.md", content: "# hi" }, "c2")] };
       }
       return { content: `done ${n}` };
     });
@@ -183,7 +185,7 @@ describe("harness + plan", () => {
     waiters.get(approvalEventName(approval.id))!({ decision: "approved" });
     const res = await p;
     expect(res.status).toBe("completed");
-    expect((rt.computer as any).files.get("/workspace/notes.md")).toBe("# hi");
+    expect((rt.computer as any).files.get("/tmp/notes.md")).toBe("# hi");
     expect(store.getRun(run.id).loadedTools).toContain("create_routine");
   });
 

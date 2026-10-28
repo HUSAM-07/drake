@@ -40,7 +40,7 @@ import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigg
 import { AttachmentStrip, SentAttachments, type PendingAttachment } from "./chat/ComposerAttachments";
 import { ComposerStatus } from "./chat/ComposerStatus";
 import { SteeringCard } from "./chat/SteeringCard";
-import { isWidgetData, type Approval, type Attachment, type BotSummary, type BrowserResult, type MigrationView, type RunRecord, type SupabaseStatus, type ToolCall, type WidgetData } from "@shipwith/core";
+import { approvalLabel, isWidgetData, type Approval, type Attachment, type BotSummary, type BrowserResult, type MigrationView, type RunRecord, type SupabaseStatus, type ToolCall, type WidgetData } from "@shipwith/core";
 import type { Entry } from "../lib/api";
 import { api } from "../lib/api";
 import { ACCEPTED_IMAGES, prepareImage } from "../lib/images";
@@ -218,7 +218,7 @@ export function ApprovalCard({ approval, compact }: { approval: Approval; compac
           <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-muted-foreground">
             <Sparkles size={13} className="mt-0.5 shrink-0 text-foreground-2" />
             <span>
-              <span className="font-semibold text-foreground-2">Auto Review</span> · {approval.reason}
+              <span className="font-semibold text-foreground-2">{approvalLabel(approval)}</span> · {approval.reason}
             </span>
           </p>
         </div>

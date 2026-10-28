@@ -66,7 +66,7 @@ function toLines(entries: TranscriptEntry[], bot: BotSummary, approvals: Approva
               <Box flexDirection="column" borderStyle="round" borderColor="yellow" paddingX={1}>
                 <Text color="yellow" bold>! Approval needed · {pending.tool}</Text>
                 <Text>{pending.tool === "shell" ? String(pending.args.command) : JSON.stringify(pending.args).slice(0, 300)}</Text>
-                <Text dimColor>Auto Review: {pending.reason}</Text>
+                <Text dimColor>{pending.by === "manual" ? "Manual mode" : "Auto Review"}: {pending.reason}</Text>
                 <Text>Type <Text bold>/approve</Text> or <Text bold>/reject</Text></Text>
               </Box>
             ),

@@ -1,6 +1,6 @@
 // Telegram connector. Each account brings its own BotFather token; shipwith registers a
 // webhook with a secret token. Chats link to the account with a one-time code.
-import { describeCron, id as newId, type Approval, type BotConfig } from "@shipwith/core";
+import { approvalLabel, describeCron, id as newId, type Approval, type BotConfig } from "@shipwith/core";
 import { randomCode } from "../crypto";
 import type { Env } from "../env";
 import { getConnector, linkFor, resolveLinkBot } from "./store";
@@ -47,7 +47,7 @@ export async function telegramSend(env: Env, accountId: string, chatId: number |
 
 export async function telegramApproval(env: Env, accountId: string, chatId: number | string, bot: BotConfig, a: Approval): Promise<void> {
   const args = JSON.stringify(a.args, null, 1).slice(0, 1500);
-  await telegramSend(env, accountId, chatId, `${bot.emoji} ${bot.name} needs approval\n\nTool: ${a.tool}\n${args}\n\nAuto Review: ${a.reason}${a.unattended ? "\n(expires in ~10 min)" : ""}`, {
+  await telegramSend(env, accountId, chatId, `${bot.emoji} ${bot.name} needs approval\n\nTool: ${a.tool}\n${args}\n\n${approvalLabel(a)}: ${a.reason}${a.unattended ? "\n(expires in ~10 min)" : ""}`, {
     reply_markup: {
       inline_keyboard: [
         [

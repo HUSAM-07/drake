@@ -328,6 +328,8 @@ export interface Approval {
   tool: string;
   args: Record<string, string | number | boolean | null | object>;
   reason: string;
+  /** Who asked: Manual mode (every tool call) or Auto Review (it judged this one risky). */
+  by?: "manual" | "auto";
   unattended: boolean;
   status: ApprovalStatus;
   createdAt: number;

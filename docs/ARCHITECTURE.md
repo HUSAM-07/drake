@@ -99,9 +99,13 @@ proactive agent product.
 - **Tool search** **[talk]**: the prompt doesn't load every tool and skill schema. The
   model searches for and loads tools when it needs them, which keeps the prompt prefix
   small and stable.
-- **Auto Review** **[talk][docs]**: an independent review model checks sensitive actions
-  and returns *allow*, *ask the user*, or *deny*. Approvals for unattended work (a
-  routine, a trigger, another bot) expire after about 10 minutes.
+- **Auto Review** **[talk][docs]**: Auto mode's classifier, after Claude Code's auto mode.
+  Changeless tools and workspace edits run. Known-harmful actions ask the user: deletes,
+  force pushes, deploys, credentials, data leaving. A two-stage classifier decides the
+  rest. It sees only the user's words and the agent's actions, never tool output.
+  - Manual mode asks before every tool call.
+  - Approvals for unattended work (a routine, a trigger, another bot) expire after about
+    10 minutes.
 - **Cost ladder** **[talk]**: try the cheapest option first. For background wakes, a
   small, cheap model decides whether a full turn is needed at all. (This answers the
   most-cited failure: idle bots that wake, think, and decide they have nothing to say,

@@ -22,7 +22,7 @@ shipwith/   (repo HUSAM-07/drake)
 │   ├─ llm/openrouter.ts  OpenRouter client (tools, prompt caching, usage/cost)
 │   ├─ harness/           turn loop, run plan, tool registry, tool search, sub-agents
 │   ├─ router.ts          wake dedupe / priority / coalescing / cost-ladder gate
-│   ├─ review.ts          Auto Review (allow / ask / deny)
+│   ├─ review.ts          Auto Review: tiers, rules, two-stage classifier
 │   ├─ context.ts         cache-stable prompt assembly + compaction
 │   ├─ memory.ts          layered memory helpers
 │   ├─ cron.ts            5-field cron parser / next-fire
@@ -143,14 +143,49 @@ was not sent through `send_to_user` stays in the bot's log and is not delivered.
 plus core memory only) and a capped step budget, and only their final summary returns
 to the parent.
 
-**Auto Review** (`core/review.ts`) uses a separate model (`REVIEW_MODEL`) with a fixed
-policy prompt. It sees the bot role, the user request, the tool and the args, and
-returns `{"verdict":"allow|ask|deny","reason"}`. The checks run in this order:
+**Permission modes** (the bot's `permission`, set from the composer):
 
-1. deterministic rules (denylist patterns such as `rm -rf /` or reading
-   `~/.ssh` → deny; read-only tools → allow)
-2. the model verdict
-3. an unattended `ask` becomes an approval that expires after 10 minutes
+- **Manual** asks before every tool call, except replying to you (`send_to_user`,
+  `show_widget`) and `tool_search`.
+- **Auto** (the default) runs Auto Review, below. **Plan** reviews the same way and also
+  tells the agent to propose a plan first.
+- **Bypass** never asks.
+
+In every mode, a catastrophic command (`rm -rf /`, piping a download into a shell, reading
+`~/.ssh` keys) never runs.
+
+**Auto Review** (`core/review.ts`) follows the design Anthropic describes for Claude
+Code's auto mode. Its rules and prompt are our own. The checks run in this order:
+
+1. **Tier 1:** tools that change nothing run.
+2. **Tier 2:** writing files inside `/workspace` runs; that is the agent's own work area.
+3. **Tier 3, rules:** known-harmful actions ask the user without a model call:
+   - deletes (`rm`, `git clean`, `git branch -D`, `git reset --hard`);
+   - force pushes and pushes to a main branch;
+   - destructive SQL;
+   - deploys and publishes;
+   - reading or hunting for credentials;
+   - sending data out (`curl -d`, `scp`, gists, new remotes);
+   - persistence and weakened checks (`crontab`, `authorized_keys`, `--no-verify`, `sudo`);
+   - killing processes;
+   - obfuscated commands.
+
+   Email and database migrations always ask. Safe reads and installing declared
+   dependencies run.
+4. **Tier 3, classifier:** `REVIEW_MODEL`, in two stages:
+   - a one-word yes/no that leans towards blocking (effort `low`);
+   - only when it says yes, a reasoning pass that returns `{"block", "reason"}` to clear
+     false alarms.
+
+   A block asks the user; anything unclear asks too (fails closed). The classifier sees
+   only the user's messages (or what woke the agent), this run's earlier tool calls and
+   the action. It never sees tool output or the agent's prose, so injected text and the
+   agent's own arguments can't sway it. A command chain is one action.
+5. **Approvals:** an approval for unattended work expires after 10 minutes. It is labelled
+   *Manual mode* or *Auto Review*, by who asked.
+
+Claude 4.7 and later accept only the default sampling settings, so neither LLM client
+sends `temperature` to them. The effort hint is sent to Claude 4.6 and later.
 
 ## 6. Context engineering
 
