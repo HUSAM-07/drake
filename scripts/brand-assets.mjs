@@ -6,8 +6,8 @@
 //   node scripts/brand-assets.mjs
 //
 // The mark, "Sail": a block hull and a stepped sail on a mast, with a small square pennant at the
-// masthead, the accent. Drawn on a 64-unit grid in whole units (the same square cell PP Lettra
-// Mono's characters sit in). Every corner is filleted: outer corners 5 units, inner ones 3.
+// masthead, the accent. Drawn on a 64-unit grid in whole units. Every corner is filleted: outer
+// corners 5 units, inner ones 3.
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";

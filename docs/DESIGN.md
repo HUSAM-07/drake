@@ -80,9 +80,9 @@ Rules:
 | **Hanken Grotesk** (variable, 100–900, and italic) | SIL OFL 1.1, via Fontsource (latin, latin-ext) | Body, UI and every heading (`font-sans`, `font-display`). The closest open match to cloudflare.com's STK Bureau Sans |
 | **Fragment Mono** (400, and italic) | SIL OFL 1.1, via Fontsource (latin, latin-ext) | Code, SQL, times, IDs, the terminal (`font-mono`). Closest to Cloudflare's Apercu Mono |
 | **JetBrains Mono** | JetBrains, SIL OFL 1.1 | The mono fallback for symbols Fragment's subsets lack (arrows, box drawing) |
-| **PP Lettra Mono** (Medium, Medium Italic) | Pangram Pangram, commercial licence (bought) | The wordmark only (`font-brand`), and `font-accent` |
+| **PP Frama Text** (Regular) | Pangram Pangram, [EULA](https://pangrampangram.com/pages/eula): needs a Web and a Logo licence | The wordmark only (`font-brand`) |
 
-- **Weights:** 400 for body; 500 for headings (−0.025em), labels and the wordmark.
+- **Weights:** 400 for body and the wordmark; 500 for headings (−0.025em) and labels.
 - **Scale:** on a 15px root that becomes 16px from 900px wide. The landing page sets its own
   Cloudflare sizes (56 / 48px headlines, 19px subtitles).
 
@@ -101,10 +101,13 @@ licences beside them.
 - **Hanken Grotesk, Fragment Mono, JetBrains Mono (OFL):** free to self-host, subset and ship;
   keep the licence files with them. Cloudflare's own faces (STK Bureau Sans, FT Kunst Grotesk,
   Apercu Mono Pro) are licensed to Cloudflare and must not be copied from their site.
-- **PP Lettra Mono (Pangram Pangram):** a paid licence. Only the three files the site uses ship
-  (Medium, Medium Italic, Ultralight), as the foundry's own OTFs, unconverted. Web use needs the web licence tier; if the foundry supplies
-  WOFF2 files with it, use those instead. The full family stays out of git. The repository is private, so committing them is fine.
-  Before the repository goes public, move them out of git: keep them in R2 or an untracked
+- **PP Frama (Pangram Pangram):** a paid licence. Web embedding needs a Web licence per domain
+  (priced by monthly pageviews), and the wordmark needs a Logo licence. Only the one face the site
+  uses ships: PP Frama Text Regular, the foundry's OTF converted to WOFF2 losslessly (the EULA
+  allows format conversion). It isn't subset: the EULA forbids modifying the font files and
+  doesn't mention subsetting. If the foundry supplies WOFF2 files with the web licence, use those
+  instead. The full family stays out of git. The repository is private, so committing it is fine.
+  Before the repository goes public, move it out of git: keep it in R2 or an untracked
   folder and copy them in at build time.
 - **Premium faces:** foundry trial fonts (Klim, Grilli, Pangram, Dinamo, Berkeley Mono) are
   licensed for mockups only, never for a public site. To upgrade, buy a web licence first. The
@@ -256,8 +259,8 @@ the sidebar or footer toggle or /brand. The choice is stored as `shipwith.theme`
 ## 8. Logo
 
 The mark is **Sail**: a block hull and a stepped sail, with a small square pennant at the
-masthead. It's drawn on a 64-unit grid in whole units, the same square cell PP Lettra Mono's
-characters sit in, with outer corners rounded 5 units and inner ones 3. The pennant is the one
+masthead. It's drawn on a 64-unit grid in whole units, with outer corners rounded 5 units and
+inner ones 3. The pennant is the one
 accent.
 
 - **Colours (Night palette):**
@@ -271,7 +274,8 @@ accent.
 - **Components:**
   - `<Logo />` draws the mark on its tile; `<Logo tile={false} />` draws the bare mark in the
     text colour;
-  - `<Wordmark />` is "shipwith", lowercase, in PP Lettra Mono Medium at −0.03em.
+  - `<Wordmark />` is "shipwith", lowercase, in PP Frama Text Regular at −0.03em. It's live text,
+    not outlines; the generated brand assets are the mark alone.
 - **The default lockup is horizontal:** the mark (or tile) and the wordmark on one line.
 
 Rules:
