@@ -192,7 +192,8 @@ export type ContentPart =
 /** A file a person attached to a message. `url` is a signed link the model provider and the bot's computer can fetch. */
 export interface Attachment {
   id: string;
-  kind: "image";
+  /** Images also go to the model's vision; other files are listed with their link for the computer to fetch. */
+  kind: "image" | "file";
   name: string;
   mime: string;
   size: number;

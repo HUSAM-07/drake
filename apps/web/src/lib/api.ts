@@ -75,6 +75,7 @@ export interface Me {
   id: string;
   email: string;
   name: string;
+  plan?: "free" | "starter" | "pro" | "max";
   settings: { timezone?: string; quietHours?: { start: number; end: number } | null; proactive?: { telegram?: boolean; slack?: boolean } };
   openrouter: { connected: boolean; last4: string | null };
   /** Every model provider's connection (OpenRouter included). */
@@ -109,6 +110,16 @@ export interface GoogleStatus {
   docs?: boolean;
 }
 
+export interface OpenRouterSpend {
+  daily: number | null;
+  weekly: number | null;
+  monthly: number | null;
+  limitRemaining: number | null;
+  limitReset: string | null;
+  budgets: { scope: string; limit: number; spend: number; resetInterval: string | null; resetsAt: string | null }[];
+  freeRequests: { used: number; limit: number } | null;
+}
+
 export interface OpenRouterStatus {
   connected: boolean;
   /** True when this account runs on the server's own key instead of one it brought. */
@@ -120,6 +131,8 @@ export interface OpenRouterStatus {
   valid?: boolean;
   usage?: number | null;
   limit?: number | null;
+  /** What the key has spent (USD) and its caps, from OpenRouter. */
+  spend?: OpenRouterSpend | null;
 }
 
 export interface SupabaseStatus {
@@ -175,23 +188,35 @@ export const api = {
     req<Entry[]>("GET", `/api/bots/${id}/messages?limit=150${opts.before ? `&before=${opts.before}` : ""}${opts.activity ? "&activity=1" : ""}`),
   send: (id: string, text: string, clientId: string, attachments: Attachment[] = []) =>
     req<{ entry: Entry; runId: string | null; queued: boolean }>("POST", `/api/bots/${id}/messages`, { text, clientId, surface: "web", attachments: attachments.map((a) => a.id) }),
-  upload: async (img: PreparedImage): Promise<Attachment> => {
-    const token = getToken();
-    const res = await fetch("/api/uploads", {
-      method: "POST",
-      headers: {
-        "content-type": img.blob.type,
-        "x-file-name": encodeURIComponent(img.name),
-        "x-image-width": String(img.width),
-        "x-image-height": String(img.height),
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
-      },
-      body: img.blob,
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok) throw new ApiError(res.status, json?.error ?? "upload_failed", json?.detail);
-    return json as Attachment;
-  },
+  /** Uploads an attachment (a prepared image or any file), reporting progress from 0 to 100. XHR, since fetch can't report upload progress. */
+  upload: (file: PreparedImage | { blob: Blob; name: string }, onProgress?: (percent: number) => void): Promise<Attachment> =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/uploads");
+      const token = getToken();
+      if (token) xhr.setRequestHeader("authorization", `Bearer ${token}`);
+      xhr.setRequestHeader("content-type", file.blob.type || "application/octet-stream");
+      xhr.setRequestHeader("x-file-name", encodeURIComponent(file.name));
+      if ("width" in file) {
+        xhr.setRequestHeader("x-image-width", String(file.width));
+        xhr.setRequestHeader("x-image-height", String(file.height));
+      }
+      xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(Math.min(99, Math.round((e.loaded / e.total) * 100)));
+      xhr.onload = () => {
+        let json: any = null;
+        try {
+          json = JSON.parse(xhr.responseText);
+        } catch {
+          // not JSON
+        }
+        if (xhr.status >= 200 && xhr.status < 300) {
+          onProgress?.(100);
+          resolve(json as Attachment);
+        } else reject(new ApiError(xhr.status, json?.error ?? "upload_failed", json?.detail));
+      };
+      xhr.onerror = () => reject(new ApiError(0, "upload_failed", "The upload didn't reach the server."));
+      xhr.send(file.blob);
+    }),
   read: (id: string) => req("POST", `/api/bots/${id}/read`),
   runs: (id: string, limit = 30) => req<RunRecord[]>("GET", `/api/bots/${id}/runs?limit=${limit}`),
   cancelRun: (id: string, runId: string) => req<RunRecord>("POST", `/api/bots/${id}/runs/${runId}/cancel`),

@@ -115,14 +115,20 @@ export function wakeEnvelope(entry: TranscriptEntry, tz: string): string {
 export const IMAGE_TOKENS = 1200;
 
 /**
- * A user message with images becomes text + image parts. The text lists each image with its
- * download link, so the bot can also fetch it onto its computer to process it with tools.
+ * A user message with attachments lists each one with its download link, so the bot can fetch it
+ * onto its computer to process it with tools. Images also go along as image parts for vision.
  */
 function userContent(e: TranscriptEntry, tz: string): ChatMessage["content"] {
-  const images = (e.attachments ?? []).filter((a) => a.kind === "image");
-  if (images.length === 0) return wakeEnvelope(e, tz);
-  const list = images.map((a) => `- ${a.name} (${a.mime}${a.width && a.height ? `, ${a.width}×${a.height}` : ""}): ${a.url}`).join("\n");
-  const text = `${e.text}\n\n<attachments>\n${list}\n</attachments>`.trim();
+  const attachments = e.attachments ?? [];
+  if (attachments.length === 0) return wakeEnvelope(e, tz);
+  const images = attachments.filter((a) => a.kind === "image");
+  const size = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+  const list = attachments
+    .map((a) => `- ${a.name} (${a.mime}${a.width && a.height ? `, ${a.width}×${a.height}` : ""}, ${size(a.size)}): ${a.url}`)
+    .join("\n");
+  const note = attachments.length > images.length ? "\nOnly images are shown to you. To open another file, download it onto your computer first (curl -o /workspace/uploads/<name> <link>)." : "";
+  const text = `${e.text}\n\n<attachments>\n${list}${note}\n</attachments>`.trim();
+  if (images.length === 0) return wakeEnvelope({ ...e, text }, tz);
   return [{ type: "text", text: wakeEnvelope({ ...e, text }, tz) }, ...images.map((a) => ({ type: "image_url" as const, image_url: { url: a.url } }))];
 }
 
@@ -190,7 +196,7 @@ export function buildContext(system: string, history: TranscriptEntry[], tz: str
 }
 
 export function entryTokens(e: TranscriptEntry): number {
-  return estimateTokens(e.text) + estimateTokens(e.toolCalls ? JSON.stringify(e.toolCalls) : "") + (e.attachments?.length ?? 0) * IMAGE_TOKENS + 8;
+  return estimateTokens(e.text) + estimateTokens(e.toolCalls ? JSON.stringify(e.toolCalls) : "") + (e.attachments ?? []).reduce((n, a) => n + (a.kind === "image" ? IMAGE_TOKENS : 60), 0) + 8;
 }
 
 /**

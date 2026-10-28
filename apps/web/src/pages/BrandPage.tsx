@@ -6,6 +6,8 @@ import * as Icons from "@/components/icons";
 import { GithubIcon, ModelMark, ServiceIcon, SlackIcon, Sparkle } from "@/components/Brand";
 import { Modal, Toggle } from "@/components/controls";
 import { CardBody, cardClass, Spinner } from "@/components/DelegateBoard";
+import { AgentLimitsCard } from "@/components/chat/AgentLimitsCard";
+import { AttachmentStrip, SentAttachments } from "@/components/chat/ComposerAttachments";
 import { EmailCard } from "@/components/EmailCard";
 import { MigrationCard, SupabaseStatusLine } from "@/components/MigrationCard";
 import { Badge } from "@/components/ui/badge";
@@ -278,6 +280,56 @@ export function BrandPage() {
             <div className="rounded-xl bg-card p-6">
               <h3 className="mb-4 text-[15px] font-medium">Migration card</h3>
               <MigrationCard view={sampleMigration} live={false} compact />
+            </div>
+          </div>
+          <div className="mt-4 grid gap-4 *:min-w-0 lg:grid-cols-2">
+            <div className="rounded-xl bg-card p-6">
+              <h3 className="mb-4 text-[15px] font-medium">Agent limits card (from the composer's context ring)</h3>
+              <div className="mx-auto max-w-[360px] overflow-hidden rounded-2xl bg-popover shadow-flyout">
+                <AgentLimitsCard
+                  defaultExpanded
+                  context={{
+                    max: 200_000,
+                    marker: { at: 60_000, label: "Older messages get summarised at 60k tokens." },
+                    segments: [
+                      { id: "system", label: "System prompt", tokens: 4200, tone: "cm-system bg-kind" },
+                      { id: "tools", label: "Tool definitions", tokens: 9800, tone: "cm-tools bg-kind" },
+                      { id: "file", label: "Files", tokens: 15400, tone: "cm-file bg-kind", items: [{ label: "spec.md", tokens: 9100 }, { label: "schema.sql", tokens: 6300 }] },
+                      { id: "chat", label: "Chat", tokens: 38600, tone: "cm-chat bg-kind" },
+                    ],
+                  }}
+                  plan="pro"
+                  planHref="/app/settings"
+                  limits={[
+                    { label: "Daily budget", used: 0.38, detail: "Resets in 2 hr 46 min", value: "$3.80 of $10" },
+                    { label: "Monthly budget", used: 0.81, detail: "Resets Sat 5:30 AM", value: "$81 of $100" },
+                  ]}
+                  stats={[
+                    { label: "Today", value: "$3.80" },
+                    { label: "This week", value: "$22.40" },
+                    { label: "This month", value: "$81" },
+                  ]}
+                />
+              </div>
+            </div>
+            <div className="rounded-xl bg-card p-6">
+              <h3 className="mb-4 text-[15px] font-medium">Composer attachments</h3>
+              <div className="rounded-[26px] bg-background p-2 ring-1 ring-border">
+                <AttachmentStrip
+                  onRemove={() => {}}
+                  items={[
+                    { key: "a", name: "brief.pdf", progress: 100, attachment: { id: "fil_a", kind: "file", name: "brief.pdf", mime: "application/pdf", size: 1, url: "#" } },
+                    { key: "b", name: "q3-numbers.xlsx", progress: 57 },
+                    { key: "c", name: "launch.key", progress: 0 },
+                    { key: "d", name: "types.tsx", progress: 100, attachment: { id: "fil_d", kind: "file", name: "types.tsx", mime: "text/plain", size: 1, url: "#" } },
+                    { key: "e", name: "huge.mov", progress: 0, error: "Files can be up to 25 MB" },
+                  ]}
+                />
+                <div className="px-2 py-2 text-[16px] text-tertiary">Message your agent</div>
+              </div>
+              <div className="mt-4 flex justify-end">
+                <SentAttachments attachments={[{ id: "fil_x", kind: "file", name: "payroll-october.docx", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", size: 48_200, url: "#" }]} />
+              </div>
             </div>
           </div>
           <div className="mt-4 rounded-xl bg-card p-6">

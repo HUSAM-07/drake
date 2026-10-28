@@ -35,6 +35,8 @@ import { Link, useNavigate } from "react-router-dom";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AddMenu, GoalChip, MicButton, ModelMenu, PermissionMenu, type ComposerControls } from "./chat/ComposerTools";
 import { MessageActions } from "./chat/MessageActions";
+import { AttachmentStrip, SentAttachments, type PendingAttachment } from "./chat/ComposerAttachments";
+import { ComposerStatus } from "./chat/ComposerStatus";
 import { isWidgetData, type Approval, type Attachment, type BotSummary, type BrowserResult, type MigrationView, type RunRecord, type SupabaseStatus, type ToolCall, type WidgetData } from "@shipwith/core";
 import type { Entry } from "../lib/api";
 import { api } from "../lib/api";
@@ -479,7 +481,7 @@ function RowView({ row }: { row: Row }) {
       return (
         <div className="flex justify-end">
           <div className="flex max-w-[min(82%,600px)] flex-col items-end">
-            {row.entry.attachments?.length ? <AttachmentGrid attachments={row.entry.attachments} /> : null}
+            {row.entry.attachments?.length ? <SentAttachments attachments={row.entry.attachments} /> : null}
             {row.entry.text && (
               <div className="bubble-me px-4 py-2.5 text-[16px] leading-[1.38] tracking-[-0.018em] whitespace-pre-wrap">
                 <WithMentions text={row.entry.text} />
@@ -767,17 +769,11 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
       </div>
       <Composer
         key={bot.id}
-        allowImages
+        allowAttachments
         mentions={mentions}
         commands={commands}
         placeholder={mentions.length ? "Ask anything, @ for connectors, / for views" : `Message ${bot.name}, or / for views`}
-        chip={
-          project && (
-            <Link to={`/app/project/${project.id}`} className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-[12.5px] text-foreground-2 inset-ring inset-ring-border hover:text-foreground">
-              <FolderOpen size={13} /> {project.name}
-            </Link>
-          )
-        }
+        status={<ComposerStatus bot={bot} project={project} busy={working} />}
         onSend={(t, attachments) => actions.send(bot.id, t, attachments)}
         toolbar={(c) => ({
           left: (
@@ -844,8 +840,6 @@ function renderMentions(text: string, mentions: Mention[]): ReactNode[] {
   );
 }
 
-/** Floating glass composer. */
-type Pending = { key: string; preview: string; attachment?: Attachment; error?: string };
 
 /** What the agent's browser showed, under its tool chip. Each opens full size in a new tab. */
 function ScreenshotStrip({ shots, url }: { shots: Attachment[]; url: string }) {
@@ -860,28 +854,20 @@ function ScreenshotStrip({ shots, url }: { shots: Attachment[]; url: string }) {
   );
 }
 
-/** Images attached to a message, shown above its bubble. Each opens full size in a new tab. */
-function AttachmentGrid({ attachments }: { attachments: Attachment[] }) {
-  return (
-    <div className={`mb-1 grid gap-1.5 ${attachments.length > 1 ? "grid-cols-2" : ""}`}>
-      {attachments.map((a) => (
-        <a key={a.id} href={a.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-2xl bg-muted shadow-card">
-          <img src={a.url} alt={a.name} loading="lazy" width={a.width} height={a.height} className="max-h-[280px] w-full object-cover" />
-        </a>
-      ))}
-    </div>
-  );
-}
+/** Largest attachment that isn't an image (the server's cap). */
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
 
+/** Floating glass composer. */
 export function Composer({
   placeholder,
   onSend,
   hint,
   notice,
-  allowImages = false,
+  allowAttachments = false,
   mentions = [],
   commands = [],
   chip,
+  status,
   toolbar,
 }: {
   placeholder: string;
@@ -889,13 +875,16 @@ export function Composer({
   hint?: string;
   /** Shown above the input, inside the floating composer (e.g. "connect your key"). */
   notice?: ReactNode;
-  allowImages?: boolean;
+  /** Files and images, by the Add menu, drag and drop or paste. */
+  allowAttachments?: boolean;
   /** Connectors offered when you type "@". */
   mentions?: Mention[];
   /** Views offered when the message starts with "/" (e.g. /trace). */
   commands?: Command[];
   /** A small pill inside the composer, e.g. the agent's project. */
   chip?: ReactNode;
+  /** A strip tucked behind the composer's top edge (branch, project, context). */
+  status?: ReactNode;
   /** Controls under the input (Add, Permission, Model, mic), given a handle on the composer. */
   toolbar?: (c: ComposerControls) => { left?: ReactNode; right?: ReactNode };
 }) {
@@ -934,7 +923,7 @@ export function Composer({
       setCaret(before.length);
     });
   };
-  const [pending, setPending] = useState<Pending[]>([]);
+  const [pending, setPending] = useState<PendingAttachment[]>([]);
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -946,27 +935,29 @@ export function Composer({
   useEffect(() => ref.current?.focus(), []);
   const addFiles = (files: Iterable<File>) => {
     for (const file of files) {
-      if (!file.type.startsWith("image/")) continue;
+      // Vision-ready images are resized first; anything else uploads as it is.
+      const image = ACCEPTED_IMAGES.includes(file.type);
+      if (!image && file.size > MAX_FILE_BYTES) {
+        toast(`${file.name}: files can be up to 25 MB`, "err");
+        continue;
+      }
       const key = `${Date.now()}-${Math.random()}`;
-      const preview = URL.createObjectURL(file);
-      setPending((p) => (p.length >= 8 ? p : [...p, { key, preview }]));
-      prepareImage(file)
-        .then((img) => api.upload(img))
-        .then((attachment) => setPending((p) => p.map((x) => (x.key === key ? { ...x, attachment } : x))))
-        .catch((err) => {
-          toast((err as Error).message, "err");
-          setPending((p) => p.filter((x) => x.key !== key));
-          URL.revokeObjectURL(preview);
-        });
+      const preview = image ? URL.createObjectURL(file) : undefined;
+      const update = (patch: Partial<PendingAttachment>) => setPending((p) => p.map((x) => (x.key === key ? { ...x, ...patch } : x)));
+      setPending((p) => (p.length >= 8 ? p : [...p, { key, name: file.name, preview, progress: 0 }]));
+      (image ? prepareImage(file) : Promise.resolve({ blob: file as Blob, name: file.name }))
+        .then((prepared) => api.upload(prepared, (progress) => update({ progress })))
+        .then((attachment) => update({ attachment, progress: 100 }))
+        .catch((err) => update({ error: (err as Error).message }));
     }
   };
   const remove = (key: string) =>
     setPending((p) => {
       const x = p.find((y) => y.key === key);
-      if (x) URL.revokeObjectURL(x.preview);
+      if (x?.preview) URL.revokeObjectURL(x.preview);
       return p.filter((y) => y.key !== key);
     });
-  const uploading = pending.some((p) => !p.attachment);
+  const uploading = pending.some((p) => !p.attachment && !p.error);
   const attachments = pending.flatMap((p) => (p.attachment ? [p.attachment] : []));
   const [goal, setGoal] = useState<string | null>(null);
   const submit = () => {
@@ -978,7 +969,7 @@ export function Composer({
     onSend(goal ? `Goal: ${goal}\n\n${t}` : t, attachments);
     setGoal(null);
     setText("");
-    for (const p of pending) URL.revokeObjectURL(p.preview);
+    for (const p of pending) if (p.preview) URL.revokeObjectURL(p.preview);
     setPending([]);
   };
   const ready = (!!text.trim() || attachments.length > 0) && !uploading;
@@ -1048,11 +1039,12 @@ export function Composer({
             </motion.div>
           )}
         </AnimatePresence>
+        {status}
         <div
-          className="rounded-[26px] bg-background p-2 shadow-flyout ring-1 ring-border"
-          onDragOver={allowImages ? (e) => e.preventDefault() : undefined}
+          className="relative z-10 rounded-[26px] bg-background p-2 shadow-flyout ring-1 ring-border"
+          onDragOver={allowAttachments ? (e) => e.preventDefault() : undefined}
           onDrop={
-            allowImages
+            allowAttachments
               ? (e) => {
                   e.preventDefault();
                   addFiles(e.dataTransfer.files);
@@ -1060,30 +1052,17 @@ export function Composer({
               : undefined
           }
         >
-          {pending.length > 0 && (
-            <div className="flex flex-wrap gap-2 px-2 pt-1.5 pb-1">
-              {pending.map((p) => (
-                <div key={p.key} className="relative h-16 w-16 overflow-hidden rounded-xl bg-muted">
-                  <img src={p.preview} alt="" className={`h-full w-full object-cover ${p.attachment ? "" : "opacity-50"}`} />
-                  {!p.attachment && <span className="absolute inset-0 flex items-center justify-center text-[11px] font-medium">Uploading…</span>}
-                  <button type="button" onClick={() => remove(p.key)} aria-label="Remove image" className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-foreground/70 text-background">
-                    <X size={12} strokeWidth={2.6} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
+          {pending.length > 0 && <AttachmentStrip items={pending} onRemove={remove} />}
           {(chip || goal) && (
             <div className="flex flex-wrap items-center gap-1.5 px-2 pt-1">
               {chip}
               {goal && <GoalChip goal={goal} onClear={() => setGoal(null)} />}
             </div>
           )}
-          {allowImages && (
+          {allowAttachments && (
             <input
               ref={fileInput}
               type="file"
-              accept={ACCEPTED_IMAGES.join(",")}
               multiple
               hidden
               onChange={(e) => {
@@ -1104,9 +1083,9 @@ export function Composer({
               onScroll={(e) => mirror.current && (mirror.current.scrollTop = e.currentTarget.scrollTop)}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
               onPaste={
-                allowImages
+                allowAttachments
                   ? (e) => {
-                      const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
+                      const files = [...e.clipboardData.files];
                       if (files.length) {
                         e.preventDefault();
                         addFiles(files);
@@ -1149,8 +1128,8 @@ export function Composer({
           </div>
           <div className="flex items-center gap-1 pt-0.5">
             {tools?.left ??
-              (allowImages && (
-                <button type="button" className="flex h-9 w-9 items-center justify-center rounded-full text-foreground-2 transition-colors hover:bg-accent hover:text-foreground" onClick={() => fileInput.current?.click()} aria-label="Attach images">
+              (allowAttachments && (
+                <button type="button" className="flex h-9 w-9 items-center justify-center rounded-full text-foreground-2 transition-colors hover:bg-accent hover:text-foreground" onClick={() => fileInput.current?.click()} aria-label="Attach files">
                   <ImagePlus size={18} />
                 </button>
               ))}
