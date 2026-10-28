@@ -10,6 +10,7 @@ import {
   Check,
   ChevronRight,
   Clock,
+  Eye,
   FileText,
   FolderOpen,
   Globe,
@@ -34,13 +35,15 @@ import { Link, useNavigate } from "react-router-dom";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AddMenu, GoalChip, MicButton, ModelMenu, PermissionMenu, type ComposerControls } from "./chat/ComposerTools";
 import { MessageActions } from "./chat/MessageActions";
-import { isWidgetData, type Approval, type Attachment, type BotSummary, type MigrationView, type RunRecord, type SupabaseStatus, type ToolCall, type WidgetData } from "@shipwith/core";
+import { isWidgetData, type Approval, type Attachment, type BotSummary, type BrowserResult, type MigrationView, type RunRecord, type SupabaseStatus, type ToolCall, type WidgetData } from "@shipwith/core";
 import type { Entry } from "../lib/api";
 import { api } from "../lib/api";
 import { ACCEPTED_IMAGES, prepareImage } from "../lib/images";
 import { actions, freshIds, toast, useStore } from "../lib/store";
 import { providerLabel } from "../lib/models";
 import { EmailCard } from "./EmailCard";
+import { Modal } from "./controls";
+import { FilePreview } from "./files/FilePreview";
 import { MigrationCard, SupabaseStatusLine } from "./MigrationCard";
 import { IntegrationLogo } from "./IntegrationLogo";
 import { liquidSpring, materialize } from "../lib/motion";
@@ -123,20 +126,49 @@ const spring = { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.8
 
 // ---------------------------------------------------------------- pieces
 
+/** The computer file a tool call read or wrote, which the chip can open in a preview. */
+function previewPath(call: ToolCall, result?: Entry): string | null {
+  if (!result || (call.function.name !== "read_file" && call.function.name !== "write_file")) return null;
+  const path = String(args(call).path ?? "");
+  return path ? (path.startsWith("/") ? path : `/workspace/${path}`) : null;
+}
+
+/** The screenshots a browser call took, if it took any. */
+function browserResult(call: ToolCall, result?: Entry): BrowserResult | null {
+  const data = result?.data as BrowserResult | undefined;
+  return call.function.name === "browser" && data?.kind === "browser" && data.shots.length > 0 ? data : null;
+}
+
 function ToolChip({ call, result }: { call: ToolCall; result?: Entry }) {
   const [open, setOpen] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const meta = toolMeta(call.function.name);
   const pending = !result;
+  const path = previewPath(call, result);
+  const browsed = browserResult(call, result);
   return (
     <div>
-      <button onClick={() => setOpen((v) => !v)} className="group inline-flex max-w-full items-center gap-2 rounded-full bg-muted py-1 pr-2.5 pl-1 text-left text-[13px] inset-ring inset-ring-border transition-colors hover:bg-secondary">
-        <span className={`flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full ${pending ? "bg-secondary text-foreground" : "bg-primary text-primary-foreground"}`}>
-          {pending ? <span className="spin block h-2.5 w-2.5 rounded-full border-[1.5px] border-foreground border-t-transparent" /> : meta.icon}
-        </span>
-        <span className="shrink-0 font-medium tracking-[-0.015em]">{meta.label}</span>
-        <span className="truncate font-mono text-[12px] text-muted-foreground">{toolSummary(call)}</span>
-        <ChevronRight size={14} className={`shrink-0 text-tertiary transition-transform duration-300 ${open ? "rotate-90" : ""}`} />
-      </button>
+      <div className="flex max-w-full items-center gap-1.5">
+        <button onClick={() => setOpen((v) => !v)} className="group inline-flex min-w-0 items-center gap-2 rounded-full bg-muted py-1 pr-2.5 pl-1 text-left text-[13px] inset-ring inset-ring-border transition-colors hover:bg-secondary">
+          <span className={`flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full ${pending ? "bg-secondary text-foreground" : "bg-primary text-primary-foreground"}`}>
+            {pending ? <span className="spin block h-2.5 w-2.5 rounded-full border-[1.5px] border-foreground border-t-transparent" /> : meta.icon}
+          </span>
+          <span className="shrink-0 font-medium tracking-[-0.015em]">{meta.label}</span>
+          <span className="truncate font-mono text-[12px] text-muted-foreground">{toolSummary(call)}</span>
+          <ChevronRight size={14} className={`shrink-0 text-tertiary transition-transform duration-300 ${open ? "rotate-90" : ""}`} />
+        </button>
+        {path && (
+          <button onClick={() => setPreviewing(true)} className="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium inset-ring inset-ring-border transition-colors hover:bg-muted">
+            <Eye size={13} /> Open
+          </button>
+        )}
+      </div>
+      {browsed && <ScreenshotStrip shots={browsed.shots} url={browsed.url} />}
+      {path && (
+        <Modal open={previewing} onClose={() => setPreviewing(false)} title={path.split("/").pop() || path} width={960}>
+          <div className="-mx-6 -mb-6 overflow-hidden border-t border-border">{previewing && <FilePreview path={path} />}</div>
+        </Modal>
+      )}
       <AnimatePresence initial={false}>
         {open && (
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
@@ -819,6 +851,19 @@ function renderMentions(text: string, mentions: Mention[]): ReactNode[] {
 
 /** Floating glass composer. */
 type Pending = { key: string; preview: string; attachment?: Attachment; error?: string };
+
+/** What the agent's browser showed, under its tool chip. Each opens full size in a new tab. */
+function ScreenshotStrip({ shots, url }: { shots: Attachment[]; url: string }) {
+  return (
+    <div className="mt-2 mb-1 ml-1 flex gap-2 overflow-x-auto">
+      {shots.map((a) => (
+        <a key={a.id} href={a.url} target="_blank" rel="noreferrer" title={url} className="block w-[min(320px,70vw)] shrink-0 overflow-hidden rounded-xl bg-muted shadow-card">
+          <img src={a.url} alt={`Screenshot of ${url}`} loading="lazy" width={a.width} height={a.height} className="aspect-[16/10] w-full object-cover object-top" />
+        </a>
+      ))}
+    </div>
+  );
+}
 
 /** Images attached to a message, shown above its bubble. Each opens full size in a new tab. */
 function AttachmentGrid({ attachments }: { attachments: Attachment[] }) {

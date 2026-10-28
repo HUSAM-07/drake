@@ -7,6 +7,8 @@ import { hmacSha256Hex, requireSecret, timingSafeEqual } from "./crypto";
 import type { Env } from "./env";
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+/** The largest computer file the app previews (it is buffered in the Worker). */
+export const MAX_PREVIEW_BYTES = 20 * 1024 * 1024;
 export const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 
 const signingKey = (env: Env) => `files:${requireSecret(env)}`;
@@ -20,11 +22,11 @@ export async function verifyFileSig(env: Env, id: string, sig: string): Promise<
   return timingSafeEqual(await sign(env, id), sig);
 }
 
-/** Store an uploaded image for an account and describe it as an attachment. */
+/** Store an image for an account (an upload, or a browser screenshot) and describe it as an attachment. */
 export async function storeImage(
   env: Env,
   accountId: string,
-  body: ArrayBuffer,
+  body: ArrayBuffer | Uint8Array,
   meta: { mime: string; name: string; width?: number; height?: number },
 ): Promise<Attachment> {
   const id = newId("img");

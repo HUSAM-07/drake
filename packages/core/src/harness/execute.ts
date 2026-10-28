@@ -212,8 +212,8 @@ export async function executeTool(
       }
       case "browser": {
         if (!rt.browser) return { ok: false, output: "Browser is not configured on this server (needs the Browser Rendering binding). Use web_fetch instead." };
-        const out = await rt.browser(String(args.url ?? ""), Array.isArray(args.actions) ? (args.actions as any) : []);
-        return { ok: true, output: truncate(out, MAX_OUTPUT) };
+        const r = await rt.browser(String(args.url ?? ""), Array.isArray(args.actions) ? (args.actions as any) : []);
+        return { ok: true, output: truncate(r.output, MAX_OUTPUT), data: r.data };
       }
       default:
         if ((GOOGLE_TOOLS as readonly string[]).includes(name)) {

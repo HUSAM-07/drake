@@ -60,7 +60,7 @@ import { listModels, providerCredentials, providerStatuses, proxyProblem, remove
 import { getConnector, once, putConnector } from "./connectors/store";
 import { saveSupabase, SupabaseError, type SupabaseProject } from "./connectors/supabase";
 import { boardTasks, getProject, listProjects, migrateSections, toProject, uniqueSlug, type ProjectRow } from "./board";
-import { IMAGE_TYPES, loadAttachments, MAX_UPLOAD_BYTES, storeImage, verifyFileSig } from "./files";
+import { IMAGE_TYPES, loadAttachments, MAX_PREVIEW_BYTES, MAX_UPLOAD_BYTES, storeImage, verifyFileSig } from "./files";
 import { createLinkCode, handleTelegramUpdate, setupTelegram, type TelegramConfig } from "./connectors/telegram";
 import type { AccountRow, AccountSettings, BotRow, Env } from "./env";
 import { codingApi, codingPublic } from "./coding-api";
@@ -1124,6 +1124,25 @@ api.get("/computer/file", async (c) => {
     return c.json({ path: c.req.query("path"), content: await computer(c).readFile(c.req.query("path") ?? "") });
   } catch (err) {
     return c.json({ error: (err as Error).message }, 400);
+  }
+});
+// A file's bytes for the app's previews. Always opaque bytes, served as a download: the app picks
+// how to render them, and agent-made HTML must never run on this origin (the session token lives here).
+api.get("/computer/raw", async (c) => {
+  const path = c.req.query("path") ?? "";
+  try {
+    const bytes = await computer(c).readRaw(path, MAX_PREVIEW_BYTES);
+    return new Response(bytes, {
+      headers: {
+        "content-type": "application/octet-stream",
+        "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(path.split("/").pop() || "file")}`,
+        "content-security-policy": "default-src 'none'; sandbox",
+        "x-content-type-options": "nosniff",
+        "cache-control": "private, no-store",
+      },
+    });
+  } catch (err) {
+    return c.json({ error: "unreadable", detail: (err as Error).message }, 400);
   }
 });
 api.post("/computer/sleep", async (c) => c.json(await computer(c).sleep()));
