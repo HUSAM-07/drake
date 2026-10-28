@@ -181,6 +181,11 @@ context map, so ours stay our own designs.
   Permission, Model (a provider rail plus search), the mic and Send; `@` mentions; a status tab
   tucked behind its top edge (the project's git branch and folder, and a context-window ring);
   and attachment tiles (56px, any file type, a ring that traces the upload);
+- the sidebar's agents: needs-you first (an approval or the agent waiting), then the latest
+  activity; a filter (All, Needs you, Unread, Working, Archived; remembered per browser); each
+  row's ⋯ menu (desktop) and the chat header's menu offer Pin, Mark as read, Archive (hide and
+  pause routines and heartbeat; a message from you brings it back), Clear chat… and Delete
+  agent…, the last two behind a confirm dialog (shadcn AlertDialog, focus on Cancel);
 - the steering card, above the composer while an agent works (after AffectUI's Agent Steering,
   rebuilt, nothing copied): what it's doing now, Stop, and your notes queued for its next step,
   each with Now (interrupt) and ×; Enter joins the next step, ⌘/Ctrl+Enter interrupts;

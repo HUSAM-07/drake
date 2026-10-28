@@ -218,6 +218,7 @@ export const SearchIcon = icon(PMagnifyingGlass, "SearchIcon");
 export const Send = icon(PPaperPlaneTilt, "Send");
 export const Settings = icon(PGearSix, "Settings");
 export const Settings2 = icon(PSlidersHorizontal, "Settings2");
+export const SlidersHorizontal = icon(PSlidersHorizontal, "SlidersHorizontal");
 export const ShieldCheck = icon(PShieldCheck, "ShieldCheck");
 export const Sparkle = icon(PSparkle, "Sparkle");
 export const Sparkles = icon(PSparkle, "Sparkles");

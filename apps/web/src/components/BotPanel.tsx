@@ -1,6 +1,6 @@
-import { Activity, Bell, Brain, ChevronDown, Copy, FolderOpen, Languages, LayoutGrid, Pin, Play, Plus, Repeat, Settings2, Trash2, User, Volume2, X } from "@/components/icons";
+import { Activity, Archive, Bell, Brain, ChevronDown, Copy, FolderOpen, Languages, LayoutGrid, Pin, Play, Plus, Repeat, Settings2, Trash2, User, Volume2, X } from "@/components/icons";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { avatarColor, describeCron, isValidCron, parseAvatar, type ApiProviderId, type BotSummary, type MemoryItem, type ProviderId, type Routine, type RunRecord } from "@shipwith/core";
 import { AvatarEditor, type AvatarValue } from "./avatar/AvatarEditor";
 import { BotOverview } from "./BotOverview";
@@ -9,6 +9,7 @@ import { api } from "../lib/api";
 import { PROVIDER_MENU, recommendedFor } from "../lib/models";
 import { actions, toast, useStore } from "../lib/store";
 import { Toggle } from "./controls";
+import { useBotActions } from "./BotActions";
 import { RUN_DOT } from "../lib/tones";
 import { Field, Segmented, timeAgo } from "./ui";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -204,11 +205,11 @@ function EditRow({ label, top, children }: { label: string; top?: boolean; child
 /** Settings people change less: project, timezone, model id, heartbeat, webhook, pin/hide/delete. */
 function Advanced({ bot }: { bot: BotSummary }) {
   const projects = useStore((s) => s.projects);
+  const botActions = useBotActions(bot);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ provider: bot.provider ?? ("openrouter" as ProviderId), model: bot.model ?? "", timezone: bot.timezone, projectId: bot.projectId ?? "", heartbeat: bot.heartbeatMinutes ? String(bot.heartbeatMinutes) : "", bgProvider: bot.background?.provider ?? "", bgModel: bot.background?.model ?? "" });
   const [webhook, setWebhook] = useState("");
   const [saving, setSaving] = useState(false);
-  const navigate = useNavigate();
   useEffect(() => {
     setForm({ provider: bot.provider ?? "openrouter", model: bot.model ?? "", timezone: bot.timezone, projectId: bot.projectId ?? "", heartbeat: bot.heartbeatMinutes ? String(bot.heartbeatMinutes) : "", bgProvider: bot.background?.provider ?? "", bgModel: bot.background?.model ?? "" });
     if (open) api.bot(bot.id).then((b) => setWebhook(b.webhookUrl)).catch(() => {});
@@ -313,21 +314,13 @@ function Advanced({ bot }: { bot: BotSummary }) {
             <button className="btn btn-outline flex-1" onClick={() => toggle("pinned")}>
               <Pin size={14} /> {bot.pinned ? "Unpin" : "Pin"}
             </button>
-            <button className="btn btn-outline flex-1" onClick={() => toggle("hidden")}>
-              {bot.hidden ? "Unhide" : "Hide"}
+            <button className="btn btn-outline flex-1" onClick={() => botActions.update({ hidden: !bot.hidden }, bot.hidden ? `${bot.name} is back` : `Archived ${bot.name}: its routines and heartbeat are paused`)}>
+              <Archive size={14} /> {bot.hidden ? "Unarchive" : "Archive"}
             </button>
-            <button
-              className="btn btn-outline text-destructive"
-              onClick={async () => {
-                if (!confirm(`Delete ${bot.name}? Its conversation, memory and routines are removed.`)) return;
-                await api.deleteBot(bot.id);
-                actions.removeBot(bot.id);
-                navigate("/app");
-              }}
-              aria-label="Delete agent"
-            >
+            <button className="btn btn-outline text-destructive" onClick={() => botActions.confirm("delete")} aria-label="Delete agent">
               <Trash2 size={14} />
             </button>
+            {botActions.dialogs}
           </div>
         </div>
       )}

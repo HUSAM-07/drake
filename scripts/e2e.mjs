@@ -1318,6 +1318,41 @@ async function main() {
     const appRoute = await fetch(`${BASE}/app/some/route`);
     ok(missing.status === 404 && missing.headers.get("cache-control") === "no-store" && appRoute.status === 200 && appRoute.headers.get("content-type")?.includes("text/html"), "a missing /assets/ file is an uncached 404, while app routes still get the app");
   }
+  console.log("archive, clear and delete");
+  {
+    const b = (await api("POST", "/api/bots", { name: "Archivist" })).json;
+    const hookUrl = (await api("GET", `/api/bots/${b.id}`)).json.webhookUrl.replace(/^https?:\/\/[^/]+/, BASE);
+    const hook = () => fetch(hookUrl, { method: "POST", body: "ping" }).then((r) => r.status);
+    let r = await api("PATCH", `/api/bots/${b.id}`, { hidden: true });
+    ok(r.status === 200 && r.json.hidden === true, "archiving an agent hides it");
+    ok((await hook()) === 409, "an archived agent's webhook is refused (it's paused)");
+    const rt = (await api("POST", `/api/bots/${b.id}/routines`, { name: "Daily", cron: "0 9 * * *", prompt: "hi" })).json;
+    r = await api("POST", `/api/bots/${b.id}/routines/${rt.id}/run`);
+    ok(r.status === 409 && r.json.error === "archived", "an archived agent's routine can't be run");
+    ok((await api("PATCH", `/api/bots/${b.id}`, { hidden: true })).status === 200, "archiving twice is harmless");
+    await api("POST", `/api/bots/${b.id}/messages`, { text: "back?", clientId: "arch1", surface: "web" });
+    await sleep(500);
+    ok((await api("GET", `/api/bots/${b.id}`)).json.hidden === false, "a message from you brings an archived agent back");
+    ok((await hook()) === 202, "webhooks work again once it's back");
+    for (let i = 0; i < 40 && (await api("GET", `/api/bots/${b.id}`)).json.status === "working"; i++) await sleep(250);
+    ok((await api("GET", `/api/bots/${b.id}/messages`)).json.length > 0, "it has a chat to clear");
+    r = await api("DELETE", `/api/bots/${b.id}/messages`);
+    ok(r.status === 200 || (r.status === 409 && r.json.error === "busy"), "clear succeeds, or is refused while a run is going");
+    for (let i = 0; i < 40 && r.status === 409; i++) {
+      await sleep(250);
+      r = await api("DELETE", `/api/bots/${b.id}/messages`);
+    }
+    ok(r.status === 200 && (await api("GET", `/api/bots/${b.id}/messages`)).json.filter((m) => m.thread === "dm").length === 0, "clearing empties the chat");
+    ok((await api("GET", `/api/bots/${b.id}`)).json.lastMessage === null, "and the sidebar preview");
+    ok((await api("DELETE", `/api/bots/${b.id}/messages`)).status === 200, "clearing an empty chat is fine");
+    ok((await api("GET", `/api/bots/${b.id}/routines`)).json.some((x) => x.id === rt.id), "routines survive clearing");
+    ok((await api("DELETE", "/api/bots/bot_missing/messages")).status === 404, "clearing a missing agent: 404");
+    ok((await fetch(`${BASE}/api/bots/${b.id}/messages`, { method: "DELETE" })).status === 401, "clearing needs you signed in");
+    ok((await api("DELETE", `/api/bots/${b.id}`)).status === 200, "deleting an agent");
+    ok((await api("GET", `/api/bots/${b.id}`)).status === 404 && (await api("DELETE", `/api/bots/${b.id}`)).status === 404, "a deleted agent is gone (and deleting twice is a 404)");
+    ok((await hook()) === 404, "a deleted agent's webhook stops working");
+  }
+
   // Last on purpose: this uses up the login limit for this IP for a minute.
   let limited = false;
   for (let i = 0; i < 40 && !limited; i++) limited = (await api("POST", "/api/auth/login", { email: "nobody@shipwith.test", password: "wrong" })).status === 429;
