@@ -93,7 +93,9 @@
   --tone-3: #e6e5e0;
   --tone-4: #e1e0db;
   --tone-warm: #f3ede6;
-  --orange: #f54e00;
+  --orange: #ff5e1f;
+  --orange-hover: #ff7038;
+  --orange-deep: #d63c01;
   --green: #1f8a65;
   --red: #cf2d56;
   --white: #ffffff;
@@ -143,13 +145,13 @@
   --brand: var(--orange);
   --brand-foreground: var(--paper);
   --brand-subtle: color-mix(in oklab, var(--orange) 14%, transparent);
-  /* The logo (Night palette): its tile, mark and mint pennant. Inverts in dark mode so the tile never
+  /* The logo (Night palette): its tile, mark and flare pennant (the brand orange). Inverts in dark mode so the tile never
      disappears into the page. Generated assets use the same colours (scripts/brand-assets.mjs). */
   --logo-tile: #14161c;
   --logo-mark: #f4f5f7;
-  --logo-accent: #7cf2c4;
+  --logo-accent: var(--orange);
   /* The bare mark sits on the page, not the tile, so its pennant takes the page's shade. */
-  --logo-accent-bare: #119b72;
+  --logo-accent-bare: var(--orange);
   --running: var(--orange);
   --running-subtle: color-mix(in oklab, var(--orange) 12%, transparent);
   --success: var(--green);
@@ -207,8 +209,6 @@
 :root[data-theme="dark"] {
   --logo-tile: #f4f5f7;
   --logo-mark: #14161c;
-  --logo-accent: #119b72;
-  --logo-accent-bare: #7cf2c4;
   --paper: #14120b;
   --ink: #edecec;
   --ink-hover: #d7d6d5;
@@ -737,6 +737,316 @@
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
+  }
+
+  /* ---------------------------------------------------------------- landing (pages/Landing.tsx)
+     Measured from cloudflare.com: a white page with a dotted gutter, one 1200px column framed by
+     hairlines with square markers where lines meet, orange hero and closing blocks, neutral greys,
+     pill buttons. .cf rescopes the semantic tokens, so bg-card, text-muted-foreground… follow it. */
+  .cf {
+    --background: #ffffff;
+    --foreground: #262626;
+    --foreground-2: #404040;
+    --muted-foreground: #737373;
+    --text-tertiary: #a3a3a3;
+    --border: #f0f0f0;
+    --border-strong: #e5e5e5;
+    --card: #f9f7f6;
+    --muted: #f5f5f5;
+    --accent: #f5f5f5;
+    --elevated: #ffffff;
+    --primary: #262626;
+    --primary-foreground: #ffffff;
+    --brand-foreground: #ffffff;
+    --cf-dot: #e8e8e8;
+    /* Orange as text on light grounds: the brand orange is 3:1 on white, the deep one 4.7:1 (AA). */
+    --cf-brand-ink: var(--orange-deep);
+    /* On the orange: white reaches only 3.06:1, enough for display type (24px+) and icons, not for
+       reading. Body text, buttons and labels on orange take near-black (5.2:1, AA) instead. */
+    --cf-on-brand: #ffffff;
+    --cf-ink-on-brand: #1f1f1f;
+    background-color: var(--background);
+    background-image: radial-gradient(var(--cf-dot) 1px, transparent 1.25px);
+    background-size: 16px 16px;
+    color: var(--foreground);
+    letter-spacing: normal;
+  }
+  :root[data-theme="dark"] .cf {
+    --background: #121212;
+    --foreground: #f5f5f5;
+    --foreground-2: #d4d4d4;
+    --muted-foreground: #a3a3a3;
+    --text-tertiary: #737373;
+    --border: #262626;
+    --border-strong: #333333;
+    --card: #1a1a1a;
+    --muted: #1f1f1f;
+    --accent: #1f1f1f;
+    --elevated: #1a1a1a;
+    --primary: #f5f5f5;
+    --primary-foreground: #121212;
+    --cf-dot: #262626;
+    --cf-brand-ink: var(--orange);
+  }
+  .cf h1,
+  .cf h2,
+  .cf h3 {
+    font-family: var(--font-sans);
+    font-weight: 500;
+    word-spacing: normal;
+    text-wrap: balance;
+  }
+  /* The column: its own ground over the dotted page, hairlines either side. */
+  .cf-col {
+    position: relative;
+    max-width: 1200px;
+    margin-inline: auto;
+    background: var(--background);
+    border-inline: 1px solid var(--border);
+  }
+  .cf-rule {
+    border-top: 1px solid var(--border);
+  }
+  /* Square markers on the corners of a framed block (<Corners /> places four). */
+  .cf-mark {
+    position: absolute;
+    z-index: 2;
+    width: 9px;
+    height: 9px;
+    background: var(--background);
+    border: 1px solid var(--border-strong);
+    pointer-events: none;
+  }
+  .cf-h1 {
+    font-size: 2.5rem;
+    line-height: 1.05;
+    letter-spacing: -0.025em;
+  }
+  .cf-h2 {
+    font-size: 2.25rem;
+    line-height: 1.1;
+    letter-spacing: -0.025em;
+  }
+  .cf-sub {
+    font-size: 1.0625rem;
+    line-height: 1.35;
+    letter-spacing: -0.015em;
+    color: color-mix(in oklab, var(--foreground) 70%, transparent);
+  }
+  .cf-h3 {
+    font-size: 1.125rem;
+    line-height: 1.2;
+    letter-spacing: -0.025em;
+  }
+  @media (min-width: 768px) {
+    .cf-h1 {
+      font-size: 3.5rem;
+      line-height: 0.99;
+    }
+    .cf-h2 {
+      font-size: 3rem;
+      line-height: 1;
+    }
+    .cf-h2-lg {
+      font-size: 3.5rem;
+    }
+    .cf-sub {
+      font-size: 1.2rem;
+    }
+  }
+
+  /* Pills: hairline on the page, solid orange for the one action, white and glass on orange. */
+  .cf-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    height: 2.375rem;
+    padding: 0 0.875rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--background);
+    color: var(--foreground);
+    font-size: 1rem;
+    font-weight: 500;
+    white-space: nowrap;
+    transition:
+      background-color var(--duration-fast) var(--ease-out),
+      border-color var(--duration-fast) var(--ease-out),
+      scale var(--duration-fast) var(--ease-out);
+  }
+  .cf-pill:active {
+    scale: 0.97;
+  }
+  .cf-pill-brand {
+    background: var(--brand);
+    border-color: var(--brand);
+    color: var(--cf-ink-on-brand);
+  }
+  .cf-pill-light {
+    height: 2.75rem;
+    padding: 0 1.25rem;
+    background: #ffffff;
+    border-color: #ffffff;
+    color: #262626;
+  }
+  .cf-pill-glass {
+    height: 2.75rem;
+    padding: 0 1.25rem;
+    background: rgb(255 255 255 / 0.12);
+    border-color: rgb(255 255 255 / 0.22);
+    color: var(--cf-ink-on-brand);
+    backdrop-filter: blur(12px);
+  }
+  .cf-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.125rem 0.625rem;
+    border: 1px dashed var(--border-strong);
+    border-radius: 6px;
+    font-size: 0.875rem;
+    line-height: 1.5rem;
+    color: var(--foreground);
+  }
+  .cf-tabs {
+    display: inline-flex;
+    gap: 0.25rem;
+    padding: 0.25rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--background);
+  }
+  .cf-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: 2.5rem;
+    padding: 0 0.875rem;
+    border-radius: 999px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    color: var(--foreground);
+    transition:
+      background-color var(--duration-fast) ease,
+      color var(--duration-fast) ease,
+      scale var(--duration-fast) var(--ease-out);
+  }
+  .cf-tab:active {
+    scale: 0.97;
+  }
+  .cf-tab[aria-selected="true"] {
+    background: var(--brand);
+    color: var(--cf-ink-on-brand);
+  }
+
+  /* The orange blocks: a raised tile with a fine dot screen and a sunrise glowing at the bottom. */
+  .cf-flare {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border-radius: 12px;
+    background: var(--brand);
+    color: var(--cf-ink-on-brand);
+    box-shadow:
+      inset 1px 6px 6px rgb(255 255 255 / 0.2),
+      inset -1px -4px 6px rgb(160 40 0 / 0.18);
+  }
+  @media (min-width: 768px) {
+    .cf-flare {
+      border-radius: 16px;
+    }
+  }
+  .cf-flare::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-image: radial-gradient(rgb(255 255 255 / 0.13) 0.8px, transparent 1.1px);
+    background-size: 5px 5px;
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 35%);
+    mask-image: linear-gradient(to bottom, transparent, #000 35%);
+  }
+  .cf-sun {
+    position: absolute;
+    left: 50%;
+    bottom: -32%;
+    z-index: -1;
+    width: min(760px, 120%);
+    aspect-ratio: 2 / 1;
+    translate: -50% 0;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, #fffdf2 0%, #ffefc2 22%, #ffc77a 48%, rgb(255 140 60 / 0.55) 72%, transparent 100%);
+    filter: blur(6px);
+    animation: cf-rise 2.4s var(--ease-out) both;
+  }
+  @keyframes cf-rise {
+    from {
+      opacity: 0;
+      translate: -50% 18%;
+    }
+  }
+  /* Tilted glass tiles floating on the closing block. */
+  .cf-float {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 3.5rem;
+    height: 3.5rem;
+    border-radius: 10px;
+    background: rgb(255 255 255 / 0.1);
+    border: 1px solid rgb(255 255 255 / 0.3);
+    color: var(--cf-on-brand);
+  }
+  .cf-band {
+    border-top: 1px solid rgb(255 255 255 / 0.25);
+    background: rgb(255 255 255 / 0.1);
+    color: var(--cf-ink-on-brand);
+  }
+  .text-on-brand {
+    color: var(--cf-on-brand);
+  }
+  .text-ink-on-brand {
+    color: var(--cf-ink-on-brand);
+  }
+  .bg-glass-on-brand {
+    background: rgb(255 255 255 / 0.12);
+    border-color: rgb(255 255 255 / 0.22);
+  }
+  /* A whisper of orange behind highlighted rows (the run list, the inbox). */
+  .bg-brand-wash {
+    background: color-mix(in oklab, var(--brand) 7%, var(--background));
+  }
+  .text-brand-ink {
+    color: var(--cf-brand-ink);
+  }
+  /* Hover only where there's a real pointer: a tap on a phone would leave the hover stuck on. */
+  @media (hover: hover) and (pointer: fine) {
+    .cf-pill:hover {
+      background: var(--muted);
+    }
+    .cf-pill-brand:hover {
+      background: var(--orange-hover);
+      border-color: var(--orange-hover);
+    }
+    .cf-pill-light:hover {
+      background: #f5f5f5;
+    }
+    .cf-pill-glass:hover {
+      background: rgb(255 255 255 / 0.2);
+    }
+    .cf-tab:not([aria-selected="true"]):hover {
+      background: var(--muted);
+    }
+  }
+  /* Reduced motion: no rising sun, and the marquees hold still (they stay readable). */
+  @media (prefers-reduced-motion: reduce) {
+    .cf-sun {
+      animation: none;
+    }
+    .cf .animate-marquee {
+      animation-play-state: paused;
+    }
   }
 
   /* ---------------------------------------------------------------- markdown in messages */

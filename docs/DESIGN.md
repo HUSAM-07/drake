@@ -49,7 +49,7 @@ The tokens come in three layers, and **components only use the third**:
 | `foreground-2` · `muted-foreground` · `text-tertiary` | ink at 80 / 60 / 40% | same | Secondary text and hints |
 | `border-faint` · `border` · `border-strong` | ink at 5 / 10 / 20% | same | Hairlines |
 | `primary` | ink | ink | Primary buttons and my chat bubbles (pills) |
-| `brand` | `#f54e00` | `#f54e00` | Brand moments, mentions, the "Ask" state. **Use sparingly.** |
+| `brand` | `#ff5e1f` | `#ff5e1f` | Brand moments, mentions, the "Ask" state. **Use sparingly.** |
 | `running` | orange | orange | Work in progress (running tasks, spinners) |
 | `success` | `#1f8a65` | `#1f8a65` | Done, free, applied, allowed |
 | `warning` | orange | orange | Needs attention |
@@ -212,6 +212,18 @@ Settings → Notifications (Needs you is on by default).
   page's phone row (a snap carousel on phones).
 - **Safe areas:** respected on every edge (`env(safe-area-inset-*)`), for the installed app and
   for notches.
+- **Landing page:** laid out after cloudflare.com, in the `.cf` layer of `index.css`, which
+  rescopes the semantic tokens to white and neutral greys for that page only. It has one 1200px
+  column (`.cf-col`) framed by hairlines over a dotted page, with square markers (`.cf-mark`)
+  where the lines meet. Headlines are centred Switzer 500, not PP Lettra Mono. The hero and
+  closing blocks are `.cf-flare`: orange, with a dot screen and a sunrise glow (`.cf-sun`).
+  Buttons are `.cf-pill` (hairline), `-brand`, `-light` and `-glass`. Once you scroll, the nav
+  folds down to the mark and one orange pill.
+- **Contrast on orange:** white on `#ff5e1f` is 3.06:1. That's enough for display type (24px and
+  up) and icons, but not for reading. So only headlines use white (`text-on-brand`); body text,
+  buttons, selected tabs and labels on orange use near-black `#1f1f1f` (`--cf-ink-on-brand`,
+  5.2:1). Orange as text on a light ground uses `text-brand-ink`, the deep orange `#d63c01`
+  (4.66:1).
 
 ## 6. Motion
 
@@ -224,8 +236,7 @@ Settings → Notifications (Needs you is on by default).
 - **Dithers** are drawn with the dithercn engine in `apps/web/src/lib/dither` (vendored; the agent
   skill is in `.agents/skills/dithercn`). They are ink dots on paper (`--dither-ink`,
   `--dither-paper`, 3px cells), and the named dither colours map onto our tokens in `index.css`.
-  The landing hero's Sail wake (`components/marketing/SailWake.tsx`) is the one on the site:
-  a Kelvin wake with the pennant's mint at the bow, kept off the headline and the terminal.
+  The landing page no longer uses one; its hero is a flat orange block (see "Landing page").
 
 ## 7. Theme
 
@@ -242,13 +253,13 @@ characters sit in, with outer corners rounded 5 units and inner ones 3. The penn
 accent.
 
 - **Colours (Night palette):**
-  - in light mode, a Night tile `#14161c`, a paper mark `#f4f5f7` and a mint pennant `#7cf2c4`;
-  - in dark mode the tile inverts: paper tile, Night mark, deep mint pennant `#119b72`, because
-    bright mint fades on light grounds;
+  - in light mode, a Night tile `#14161c`, a paper mark `#f4f5f7` and a flare pennant in the
+    brand orange `#ff5e1f`;
+  - in dark mode the tile inverts (paper tile, Night mark); the pennant stays orange, which holds
+    on both grounds;
   - these are the `--logo-tile`, `--logo-mark` and `--logo-accent` tokens, plus
-    `--logo-accent-bare` for the bare mark, whose pennant sits on the page (deep mint on light
-    pages, bright mint on dark);
-  - the app's UI accent stays orange: Night is the logo's palette only.
+    `--logo-accent-bare` for the bare mark; both accents point at `--orange`, so the pennant and
+    the UI accent are one colour.
 - **Components:**
   - `<Logo />` draws the mark on its tile; `<Logo tile={false} />` draws the bare mark in the
     text colour;

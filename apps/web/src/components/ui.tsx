@@ -128,7 +128,7 @@ export function Empty({ icon, title, children }: { icon: ReactNode; title: strin
 }
 
 /**
- * The shipwith mark ("Sail"): a hull, a stepped sail and the mint pennant. On its tile by default
+ * The shipwith mark ("Sail"): a hull, a stepped sail and the flare (orange) pennant. On its tile by default
  * (the app icon); `tile={false}` draws the bare mark in the text colour, sized by height.
  */
 export function Logo({ size = 26, tile = true }: { size?: number; tile?: boolean }) {
