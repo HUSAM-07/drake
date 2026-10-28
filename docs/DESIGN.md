@@ -3,9 +3,9 @@
 shipwith uses one visual language on every surface: the landing page, the app, dialogs, cards
 and the iPhone mockups. It looks like this:
 
-- warm paper and ink;
-- one orange, used sparingly;
-- Switzer for words and JetBrains Mono for machines;
+- white and neutral ink, after cloudflare.com;
+- one orange (`#ff5e1f`), for the one action and used sparingly otherwise;
+- Hanken Grotesk for words and Fragment Mono for machines;
 - Phosphor icons;
 - flat surfaces stepped by tone, with hairlines instead of shadows.
 
@@ -24,9 +24,9 @@ and component from the real code, so check it after any change here.
 
 ## 1. Colour
 
-The palette is [Cursor's](https://cursor.com), measured from its live CSS: warm off-white and
-near-black neutrals, surface tones stepped a few percent apart, hairlines mixed from the ink
-colour, and a single orange. The shipwith name, mark, voice and layouts are our own.
+The palette is [Cloudflare's](https://www.cloudflare.com), measured from its live CSS: white and
+neutral near-black (`#262626`), grey surface tones stepped a few percent apart, hairlines mixed
+from the ink colour, and its orange `#ff5e1f`. The shipwith name, mark, voice and copy are our own.
 
 The tokens come in three layers, and **components only use the third**:
 
@@ -39,14 +39,14 @@ The tokens come in three layers, and **components only use the third**:
 
 | Semantic token | Light | Dark | Use |
 | --- | --- | --- | --- |
-| `background` | `#f7f7f4` | `#14120b` | Page canvas |
-| `card` | `#f2f1ed` | `#1b1913` | Cards, the sidebar, board columns |
-| `elevated` | paper | `#26241e` | A surface on a card (task cards) |
-| `muted` / `accent` | `#ebeae5` | `#201e18` | Fills, chips, hover and selected rows |
-| `secondary` | `#e6e5e0` | `#26241e` | Secondary buttons, their chat bubbles |
+| `background` | `#ffffff` | `#121212` | Page canvas |
+| `card` | `#f9f9f9` | `#1a1a1a` | Cards, the sidebar, board columns |
+| `elevated` | paper | `#262626` | A surface on a card (task cards) |
+| `muted` / `accent` | `#f5f5f5` | `#1f1f1f` | Fills, chips, hover and selected rows |
+| `secondary` | `#ebebeb` | `#262626` | Secondary buttons, their chat bubbles |
 | `popover` | paper | paper | Menus, dialogs, the composer, all with `shadow-flyout` |
-| `foreground` | `#26251e` | `#edecec` | Primary text |
-| `foreground-2` · `muted-foreground` · `text-tertiary` | ink at 80 / 60 / 40% | same | Secondary text and hints |
+| `foreground` | `#262626` | `#f5f5f5` | Primary text |
+| `foreground-2` · `muted-foreground` · `text-tertiary` | ink at 80 / 66 / 40% (66% clears 4.5:1) | same | Secondary text and hints |
 | `border-faint` · `border` · `border-strong` | ink at 5 / 10 / 20% | same | Hairlines |
 | `primary` | ink | ink | Primary buttons and my chat bubbles (pills) |
 | `brand` | `#ff5e1f` | `#ff5e1f` | Brand moments, mentions, the "Ask" state. **Use sparingly.** |
@@ -76,12 +76,14 @@ Rules:
 
 | Family | Source and licence | Use |
 | --- | --- | --- |
-| **PP Lettra Mono** (Medium, Medium Italic, Ultralight) | Pangram Pangram, commercial licence (bought) | The brand face: the wordmark, every heading (`h1`–`h3`, `font-display`), and accent words (`font-accent`). Ultralight is the contrast weight |
-| **Switzer** (variable, 100–900, and italic) | Indian Type Foundry via Fontshare, ITF Free Font License v2.0 | Body text and UI |
-| **JetBrains Mono** | JetBrains, SIL OFL 1.1 | Code, SQL, times, IDs, eyebrows, the terminal |
+| **Hanken Grotesk** (variable, 100–900, and italic) | SIL OFL 1.1, via Fontsource (latin, latin-ext) | Body, UI and every heading (`font-sans`, `font-display`). The closest open match to cloudflare.com's STK Bureau Sans |
+| **Fragment Mono** (400, and italic) | SIL OFL 1.1, via Fontsource (latin, latin-ext) | Code, SQL, times, IDs, the terminal (`font-mono`). Closest to Cloudflare's Apercu Mono |
+| **JetBrains Mono** | JetBrains, SIL OFL 1.1 | The mono fallback for symbols Fragment's subsets lack (arrows, box drawing) |
+| **PP Lettra Mono** (Medium, Medium Italic) | Pangram Pangram, commercial licence (bought) | The wordmark only (`font-brand`), and `font-accent` |
 
-- **Weights:** 400 for body; 500 for headings, labels and the wordmark (PP Lettra Mono ships Medium for 400–700 and Ultralight for 100–300).
-- **Scale:** Cursor's, on a 15px root that becomes 16px from 900px wide.
+- **Weights:** 400 for body; 500 for headings (−0.025em), labels and the wordmark.
+- **Scale:** on a 15px root that becomes 16px from 900px wide. The landing page sets its own
+  Cloudflare sizes (56 / 48px headlines, 19px subtitles).
 
 | Utility | Size / line-height / tracking | Use |
 | --- | --- | --- |
@@ -90,13 +92,14 @@ Rules:
 | `text-display-lg` | 2.25rem / 1.2 / −0.02em | Page titles |
 | `text-display-md` | 1.625rem / 1.25 | Card and section titles in the app |
 | body | 15px / 1.5 | App default |
-| `.eyebrow` | mono 12px, uppercase, +0.04em | Labels above headings |
+| `.eyebrow` | sans 13px, muted, as typed | Labels above headings (Cloudflare's small grey labels) |
 
-**Licences.** The font files are self-hosted, **unmodified**, from `apps/web/src/assets/fonts/`,
-with their licences beside them.
+**Licences.** The font files are self-hosted from `apps/web/src/assets/fonts/`, with their
+licences beside them.
 
-- **Switzer (FFL):** may not be subsetted, converted or renamed, and the files may not be
-  redistributed publicly.
+- **Hanken Grotesk, Fragment Mono, JetBrains Mono (OFL):** free to self-host, subset and ship;
+  keep the licence files with them. Cloudflare's own faces (STK Bureau Sans, FT Kunst Grotesk,
+  Apercu Mono Pro) are licensed to Cloudflare and must not be copied from their site.
 - **PP Lettra Mono (Pangram Pangram):** a paid licence. Only the three files the site uses ship
   (Medium, Medium Italic, Ultralight), as the foundry's own OTFs, unconverted. Web use needs the web licence tier; if the foundry supplies
   WOFF2 files with it, use those instead. The full family stays out of git. The repository is private, so committing them is fine.
@@ -182,8 +185,12 @@ context map, so ours stay our own designs.
 
 **Controls:**
 
-- **Buttons:** pills. Ink `btn-primary` for the main action, a tone `btn-secondary`, a hairline
-  `btn-outline`, and `btn-ghost`. `btn-brand` (orange) is for a single standout moment at most.
+- **Buttons:** pills, as on cloudflare.com. `btn-primary` is the orange pill with near-black text,
+  for the one main action on a screen (`btn-brand` is the same). There's also a tone
+  `btn-secondary`, a hairline `btn-outline` on the page colour, and `btn-ghost`. `btn-ink` is for
+  buttons another brand fixes in black ("Continue with Apple"). Inline action buttons that use
+  utilities (send, new) use `bg-brand text-brand-foreground hover:bg-brand-hover`. Every button
+  scales to 0.97 on press.
 - **Fields:** 8px radius on the paper colour, with a hairline that turns ink on focus.
 - **Radii:** `rounded-md`/`lg` for controls, `rounded-xl` for cards, `rounded-2xl` for sheets,
   and full pills for buttons and chips.
@@ -215,7 +222,7 @@ Settings → Notifications (Needs you is on by default).
 - **Landing page:** laid out after cloudflare.com, in the `.cf` layer of `index.css`, which
   rescopes the semantic tokens to white and neutral greys for that page only. It has one 1200px
   column (`.cf-col`) framed by hairlines over a dotted page, with square markers (`.cf-mark`)
-  where the lines meet. Headlines are centred Switzer 500, not PP Lettra Mono. The hero and
+  where the lines meet. Headlines are centred Hanken Grotesk 500. The hero and
   closing blocks are `.cf-flare`: orange, with a dot screen and a sunrise glow (`.cf-sun`).
   Buttons are `.cf-pill` (hairline), `-brand`, `-light` and `-glass`. Once you scroll, the nav
   folds down to the mark and one orange pill.

@@ -13,34 +13,88 @@
    shipwith design system. See docs/DESIGN.md and the live /brand page.
 
    Three layers, and components only ever use the third:
-     1. Primitives: warm paper and ink ramps (Cursor's palette, measured
-        from cursor.com), one orange, one green, one red.
+     1. Primitives: white and neutral ink ramps (Cloudflare's palette, measured
+        from cloudflare.com), one orange, one green, one red.
      2. Semantic tokens: shadcn's names (--background, --card, --primary,
         --muted-foreground, --border…) plus ours (--brand, --success,
         --running, --text-tertiary…). Light and dark set these.
      3. Tailwind utilities from @theme inline: bg-card, text-brand…
-   Flat surfaces stepped by tone, hairlines, ink pill buttons, orange used
-   sparingly. scripts/check-design.mjs keeps raw colours out of components.
+   Flat surfaces stepped by tone, hairlines, pill buttons (orange for the one
+   action), orange used sparingly. scripts/check-design.mjs keeps raw colours out of components.
    ===================================================================== */
 
-/* Switzer: Indian Type Foundry, ITF Free Font License (FFL-Switzer-Erode.txt): commercial
-   self-hosting allowed; files must ship unmodified (no subsetting or conversion).
-   PP Lettra Mono: Pangram Pangram, commercial licence bought by shipwith; the brand face (wordmark,
-   headings, accents), served as the foundry's own files. JetBrains Mono: SIL OFL 1.1
-   (OFL-JetBrainsMono.txt). */
+/* Type, matched to cloudflare.com with free faces (their STK Bureau Sans and Apercu Mono Pro are
+   licensed to them):
+   Hanken Grotesk: SIL OFL 1.1 (OFL-HankenGrotesk.txt), the sans for UI, body and headings; the
+   closest open match to STK Bureau Sans (same measure, same grotesk build).
+   Fragment Mono: SIL OFL 1.1 (OFL-FragmentMono.txt), for code, times and IDs; closest to Apercu Mono.
+   Both are Fontsource's latin and latin-ext subsets.
+   PP Lettra Mono: Pangram Pangram, commercial licence bought by shipwith; the wordmark only.
+   JetBrains Mono: SIL OFL 1.1 (OFL-JetBrainsMono.txt); the mono fallback for symbols Fragment's
+   subsets don't carry (arrows, box drawing). */
 @font-face {
-  font-family: "Switzer";
-  src: url("./assets/fonts/Switzer-Variable.woff2") format("woff2");
+  font-family: "Hanken Grotesk";
+  src: url("./assets/fonts/HankenGrotesk-latin-normal.woff2") format("woff2");
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 @font-face {
-  font-family: "Switzer";
-  src: url("./assets/fonts/Switzer-VariableItalic.woff2") format("woff2");
+  font-family: "Hanken Grotesk";
+  src: url("./assets/fonts/HankenGrotesk-latin-italic.woff2") format("woff2");
   font-weight: 100 900;
   font-style: italic;
   font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Hanken Grotesk";
+  src: url("./assets/fonts/HankenGrotesk-latin-ext-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Hanken Grotesk";
+  src: url("./assets/fonts/HankenGrotesk-latin-ext-italic.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Fragment Mono";
+  src: url("./assets/fonts/FragmentMono-latin-normal.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Fragment Mono";
+  src: url("./assets/fonts/FragmentMono-latin-italic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Fragment Mono";
+  src: url("./assets/fonts/FragmentMono-latin-ext-normal.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Fragment Mono";
+  src: url("./assets/fonts/FragmentMono-latin-ext-italic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 @font-face {
   font-family: "PP Lettra Mono";
@@ -85,14 +139,14 @@
 /* ---------------------------------------------------------------- 1 + 2: light */
 :root {
   /* Primitives */
-  --paper: #f7f7f4;
-  --ink: #26251e;
-  --ink-hover: #3b3a33;
-  --tone-1: #f2f1ed;
-  --tone-2: #ebeae5;
-  --tone-3: #e6e5e0;
-  --tone-4: #e1e0db;
-  --tone-warm: #f3ede6;
+  --paper: #ffffff;
+  --ink: #262626;
+  --ink-hover: #404040;
+  --tone-1: #f9f9f9;
+  --tone-2: #f5f5f5;
+  --tone-3: #ebebeb;
+  --tone-4: #e5e5e5;
+  --tone-warm: #f9f7f6;
   --orange: #ff5e1f;
   --orange-hover: #ff7038;
   --orange-deep: #d63c01;
@@ -128,7 +182,8 @@
 
   /* Semantic: text */
   --foreground-2: color-mix(in oklab, var(--ink) 80%, transparent);
-  --muted-foreground: color-mix(in oklab, var(--ink) 60%, transparent);
+  /* 66%, not 60: muted text has to clear 4.5:1 on the page and on cards. */
+  --muted-foreground: color-mix(in oklab, var(--ink) 66%, transparent);
   --text-tertiary: color-mix(in oklab, var(--ink) 40%, transparent);
 
   /* Semantic: lines */
@@ -143,7 +198,9 @@
   --primary-hover: var(--ink-hover);
   --primary-foreground: var(--paper);
   --brand: var(--orange);
-  --brand-foreground: var(--paper);
+  --brand-hover: var(--orange-hover);
+  /* Text on the orange: near-black. White is only 3.06:1 on #ff5e1f (docs/DESIGN.md). */
+  --brand-foreground: #1f1f1f;
   --brand-subtle: color-mix(in oklab, var(--orange) 14%, transparent);
   /* The logo (Night palette): its tile, mark and flare pennant (the brand orange). Inverts in dark mode so the tile never
      disappears into the page. Generated assets use the same colours (scripts/brand-assets.mjs). */
@@ -169,7 +226,7 @@
   --device: var(--tone-4);
   --device-bezel: var(--tone-1);
   /* Behind dialogs and sheets. */
-  --overlay: rgb(20 18 11 / 0.32);
+  --overlay: rgb(0 0 0 / 0.32);
 
   /* Charts and categorical marks (avatars, foreign-key dots, trace lanes). */
   --chart-1: var(--orange);
@@ -209,14 +266,14 @@
 :root[data-theme="dark"] {
   --logo-tile: #f4f5f7;
   --logo-mark: #14161c;
-  --paper: #14120b;
-  --ink: #edecec;
-  --ink-hover: #d7d6d5;
-  --tone-1: #1b1913;
-  --tone-2: #201e18;
-  --tone-3: #26241e;
-  --tone-4: #2b2923;
-  --tone-warm: #1c1713;
+  --paper: #121212;
+  --ink: #f5f5f5;
+  --ink-hover: #d4d4d4;
+  --tone-1: #1a1a1a;
+  --tone-2: #1f1f1f;
+  --tone-3: #262626;
+  --tone-4: #2e2e2e;
+  --tone-warm: #1c1a19;
   --chart-3: #6f9cf0;
   --chart-4: #b08af0;
   --chart-5: #e0b030;
@@ -224,7 +281,7 @@
   --chart-7: #e07aa8;
   --elevated: var(--tone-3);
   --overlay: rgb(0 0 0 / 0.6);
-  --device: #3a3830;
+  --device: #333333;
   --device-bezel: var(--tone-2);
   --shadow-flyout: 0 0 0 1px var(--border), 0 12px 32px -8px rgb(0 0 0 / 0.6);
   --dither-bloom: 1;
@@ -313,6 +370,7 @@
   --color-primary-hover: var(--primary-hover);
   --color-primary-foreground: var(--primary-foreground);
   --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
   --color-brand-foreground: var(--brand-foreground);
   --color-brand-subtle: var(--brand-subtle);
   --color-running: var(--running);
@@ -350,10 +408,12 @@
   --color-kind: var(--k-fg);
   --color-kind-sub: var(--k-sub);
 
-  --font-sans: "Switzer", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --font-display: "PP Lettra Mono", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
-  --font-accent: var(--font-display);
-  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-sans: "Hanken Grotesk", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  /* Headings are the sans, as on cloudflare.com; the brand face is kept for the wordmark. */
+  --font-display: var(--font-sans);
+  --font-brand: "PP Lettra Mono", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-accent: var(--font-brand);
+  --font-mono: "Fragment Mono", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --font-pixel: var(--font-mono);
 
   /* Type scale (Cursor's, on a 15px root that becomes 16px from 900px). */
@@ -456,8 +516,6 @@
     color: var(--foreground);
     font-family: var(--font-sans);
     font-size: 1rem;
-    letter-spacing: 0.002em;
-    font-feature-settings: "ss01", "cv11";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -466,9 +524,8 @@
   h2,
   h3 {
     font-family: var(--font-display);
-    letter-spacing: -0.02em;
-    /* PP Lettra Mono is monospaced: every space is a full cell, which gapes at display sizes. */
-    word-spacing: -0.22em;
+    font-weight: 500;
+    letter-spacing: -0.025em;
     text-wrap: balance;
   }
   ::selection {
@@ -550,31 +607,36 @@
       background-color var(--duration-fast) var(--ease-out),
       color var(--duration-fast) var(--ease-out),
       box-shadow var(--duration-fast) var(--ease-out),
+      scale var(--duration-fast) var(--ease-out),
       opacity var(--duration-fast);
   }
   .btn:active {
-    transform: translateY(0.5px);
+    scale: 0.97;
   }
   .btn:disabled,
   .btn[data-disabled] {
     opacity: 0.4;
     pointer-events: none;
   }
+  /* The one action on a screen is the orange pill, as on cloudflare.com. */
   .btn-primary,
-  .btn-accent {
-    background: var(--primary);
-    color: var(--primary-foreground);
-  }
-  .btn-primary:hover,
-  .btn-accent:hover {
-    background: var(--primary-hover);
-  }
+  .btn-accent,
   .btn-brand {
     background: var(--brand);
     color: var(--brand-foreground);
   }
+  .btn-primary:hover,
+  .btn-accent:hover,
   .btn-brand:hover {
-    background: color-mix(in oklab, var(--brand) 90%, var(--ink));
+    background: var(--orange-hover);
+  }
+  /* Near-black: for buttons another brand's rules fix in black (Sign in with Apple). */
+  .btn-ink {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+  .btn-ink:hover {
+    background: var(--primary-hover);
   }
   .btn-ghost {
     color: var(--muted-foreground);
@@ -585,9 +647,9 @@
   }
   .btn-outline,
   .btn-glass {
-    background: transparent;
+    background: var(--background);
     color: var(--foreground);
-    box-shadow: inset 0 0 0 1px var(--border-strong);
+    box-shadow: inset 0 0 0 1px var(--border);
   }
   .btn-outline:hover,
   .btn-glass:hover {
@@ -657,14 +719,12 @@
     color: var(--muted-foreground);
   }
   /* Mono eyebrow */
+  /* Small grey sans labels, as typed: cloudflare.com's column and section labels. */
   .section-label,
   .eyebrow {
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-    font-weight: 500;
+    font-size: 0.8125rem;
+    font-weight: 400;
     color: var(--muted-foreground);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
   }
   .kbd {
     font-family: var(--font-mono);
@@ -744,57 +804,28 @@
      hairlines with square markers where lines meet, orange hero and closing blocks, neutral greys,
      pill buttons. .cf rescopes the semantic tokens, so bg-card, text-muted-foreground… follow it. */
   .cf {
-    --background: #ffffff;
-    --foreground: #262626;
-    --foreground-2: #404040;
-    --muted-foreground: #737373;
-    --text-tertiary: #a3a3a3;
+    /* The app's tokens are already Cloudflare's; the page only swaps in the marketing hairline,
+       the warm feature-card ground and the dotted gutter. */
     --border: #f0f0f0;
     --border-strong: #e5e5e5;
-    --card: #f9f7f6;
-    --muted: #f5f5f5;
-    --accent: #f5f5f5;
-    --elevated: #ffffff;
-    --primary: #262626;
-    --primary-foreground: #ffffff;
-    --brand-foreground: #ffffff;
+    --card: var(--tone-warm);
     --cf-dot: #e8e8e8;
     /* Orange as text on light grounds: the brand orange is 3:1 on white, the deep one 4.7:1 (AA). */
     --cf-brand-ink: var(--orange-deep);
     /* On the orange: white reaches only 3.06:1, enough for display type (24px+) and icons, not for
        reading. Body text, buttons and labels on orange take near-black (5.2:1, AA) instead. */
     --cf-on-brand: #ffffff;
-    --cf-ink-on-brand: #1f1f1f;
+    --cf-ink-on-brand: var(--brand-foreground);
     background-color: var(--background);
     background-image: radial-gradient(var(--cf-dot) 1px, transparent 1.25px);
     background-size: 16px 16px;
     color: var(--foreground);
-    letter-spacing: normal;
   }
   :root[data-theme="dark"] .cf {
-    --background: #121212;
-    --foreground: #f5f5f5;
-    --foreground-2: #d4d4d4;
-    --muted-foreground: #a3a3a3;
-    --text-tertiary: #737373;
     --border: #262626;
     --border-strong: #333333;
-    --card: #1a1a1a;
-    --muted: #1f1f1f;
-    --accent: #1f1f1f;
-    --elevated: #1a1a1a;
-    --primary: #f5f5f5;
-    --primary-foreground: #121212;
     --cf-dot: #262626;
     --cf-brand-ink: var(--orange);
-  }
-  .cf h1,
-  .cf h2,
-  .cf h3 {
-    font-family: var(--font-sans);
-    font-weight: 500;
-    word-spacing: normal;
-    text-wrap: balance;
   }
   /* The column: its own ground over the dotted page, hairlines either side. */
   .cf-col {

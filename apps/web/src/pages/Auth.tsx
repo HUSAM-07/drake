@@ -142,7 +142,7 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
           {(providers.apple || providers.google) && (
             <div className="relative mt-8 flex flex-col gap-3">
               {providers.apple && (
-                <ProviderLink href={startUrl("apple")} leaving={leaving} onLeave={setLeaving} className="btn-primary">
+                <ProviderLink href={startUrl("apple")} leaving={leaving} onLeave={setLeaving} className="btn-ink">
                   <AppleLogo />
                   Continue with Apple
                 </ProviderLink>

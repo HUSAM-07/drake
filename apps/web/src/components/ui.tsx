@@ -156,7 +156,7 @@ export function Logo({ size = 26, tile = true }: { size?: number; tile?: boolean
 
 /** "shipwith" in the brand face: lowercase, PP Lettra Mono Medium. Size it with a text-size class. */
 export function Wordmark({ className = "" }: { className?: string }) {
-  return <span className={`font-display font-medium tracking-[-0.03em] lowercase ${className}`}>shipwith</span>;
+  return <span className={`font-brand font-medium tracking-[-0.03em] lowercase ${className}`}>shipwith</span>;
 }
 
 
