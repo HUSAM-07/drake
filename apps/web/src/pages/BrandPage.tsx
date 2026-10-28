@@ -139,7 +139,7 @@ export function BrandPage() {
           </p>
         </div>
 
-        <Block id="logo" title="Logo" sub="Sail: a hull and a stepped sail on the type's grid, with the mint pennant as the one accent. On its Night tile in light mode; the tile inverts in dark mode. Keep clear space of half the tile around it, and don't recolour, stretch or put it on busy imagery.">
+        <Block id="logo" title="Logo" sub="Sail: a hull and a stepped sail on the type's grid, with the flare pennant, in the brand orange, as the one accent. On its Night tile in light mode; the tile inverts in dark mode. Keep clear space of half the tile around it, and don't recolour, stretch or put it on busy imagery.">
           <div className="flex flex-wrap items-center gap-8 rounded-xl bg-card p-8">
             <Logo size={64} />
             <Logo size={44} tile={false} />

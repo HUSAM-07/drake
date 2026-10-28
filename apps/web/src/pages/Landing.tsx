@@ -1,134 +1,463 @@
-// The marketing page, in the design system's editorial style (docs/DESIGN.md): warm paper, Switzer
-// headlines at a modest scale, mono eyebrows, ink pill buttons, orange used sparingly. Its live
-// demos are the product's own components: the iPhone scenes (components/marketing/PhoneScenes.tsx).
-import { ArrowRight, ArrowUpRight, Bell, Bot, Brain, Check, Clock, Copy, Cpu, Globe, MessageCircle, Moon, Repeat, Send, ShieldCheck, Sun, Terminal as TerminalIcon, Users, Webhook, X, Zap } from "@/components/icons";
-import { useRef, useState, type ReactNode } from "react";
+// The marketing page, laid out like cloudflare.com (the .cf layer in index.css): a white page with a
+// dotted gutter, one framed 1200px column with square markers where its hairlines meet, centred
+// headlines, orange hero and closing blocks, pill buttons. Its live demos are the product's own
+// components: the iPhone scenes (components/marketing/PhoneScenes.tsx) and the CLI terminal.
+import { ArrowRight, ArrowUpRight, Bell, Bot, Brain, Check, Clock, Copy, Cpu, Globe, Loader2, MessageCircle, Moon, Repeat, Send, ShieldCheck, Sun, Terminal as TerminalIcon, TriangleAlert, Users, Webhook, Zap } from "@/components/icons";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { GithubIcon, ServiceIcon, SlackIcon, Sparkle } from "@/components/Brand";
 import { PhoneScenes } from "@/components/marketing/PhoneScenes";
-import { SailWake } from "@/components/marketing/SailWake";
 import { BlurFade } from "@/components/ui/blur-fade";
 import { Marquee } from "@/components/ui/marquee";
 import { NumberTicker } from "@/components/ui/number-ticker";
 import { AnimatedSpan, Terminal, TypingAnimation } from "@/components/ui/terminal";
 import { getToken } from "../lib/api";
 import { useTheme } from "../lib/theme";
-import { LG, useMediaQuery } from "../lib/useMediaQuery";
-import { Avatar, LiquidButton, Logo, Wordmark } from "../components/ui";
+import { Avatar, Logo, Wordmark } from "../components/ui";
 
-function Eyebrow({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <div className={`eyebrow ${className}`}>{children}</div>;
+/** Square markers on the four corners of the nearest positioned block. */
+function Corners() {
+  return (
+    <>
+      <span aria-hidden className="cf-mark -top-[5px] -left-[5px]" />
+      <span aria-hidden className="cf-mark -top-[5px] -right-[5px]" />
+      <span aria-hidden className="cf-mark -bottom-[5px] -left-[5px]" />
+      <span aria-hidden className="cf-mark -right-[5px] -bottom-[5px]" />
+    </>
+  );
 }
 
-function InstallPill() {
+function InstallPill({ className = "cf-pill-glass" }: { className?: string }) {
   const [copied, setCopied] = useState(false);
   const cmd = "npm i -g shipwith";
   return (
     <button
       onClick={() => navigator.clipboard?.writeText(cmd).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}
-      className="btn btn-outline h-11 gap-3 px-5 font-mono text-[14px]"
+      className={`cf-pill ${className} font-mono text-[14px]`}
       aria-label={`Copy ${cmd}`}
     >
-      <span className="text-tertiary">$</span> {cmd}
-      {copied ? <Check size={15} /> : <Copy size={15} className="text-muted-foreground" />}
+      {cmd}
+      {copied ? <Check size={15} /> : <Copy size={15} className="opacity-70" />}
     </button>
   );
 }
 
-function SectionHead({ eyebrow, title, sub, className = "" }: { eyebrow: string; title: ReactNode; sub?: ReactNode; className?: string }) {
+/** A centred section headline inside the column, with room above it. */
+function SectionHead({ title, sub, large = false }: { title: ReactNode; sub?: ReactNode; large?: boolean }) {
   return (
-    <BlurFade inView className={`max-w-[640px] ${className}`}>
-      <Eyebrow>{eyebrow}</Eyebrow>
-      <h2 className="mt-4 text-display-lg font-medium sm:text-display-xl">{title}</h2>
-      {sub && <p className="mt-4 text-[17px] leading-[1.6] text-muted-foreground">{sub}</p>}
+    <BlurFade inView className="px-6 pt-24 pb-14 text-center sm:pt-32 sm:pb-16">
+      <h2 className={`cf-h2 mx-auto max-w-[1080px] ${large ? "cf-h2-lg" : ""}`}>{title}</h2>
+      {sub && <p className="cf-sub mx-auto mt-4 max-w-[720px]">{sub}</p>}
     </BlurFade>
   );
 }
 
-function Section({ id, children, className = "" }: { id?: string; children: ReactNode; className?: string }) {
+/** A framed block in the column: hairlines top and bottom, markers on the corners. */
+function Frame({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
-    <section id={id} className={`mx-auto max-w-[1200px] px-6 py-20 sm:py-28 ${className}`}>
+    <div className={`relative border-y border-border ${className}`}>
+      <Corners />
       {children}
-    </section>
+    </div>
   );
 }
 
-const SCHEDULE = [
-  { t: "00:00", title: "Nightly dependency audit", who: "Engineer", tag: "routine", note: "Opened 2 upgrade PRs. Tests green." },
-  { t: "03:12", title: "Staging 5xx spike", who: "Inbox Triage", tag: "webhook", note: "Cheap gate model: self-healed, not worth waking you." },
-  { t: "08:00", title: "Morning briefing", who: "Primary", tag: "send_to_user", note: "Your 10:00 moved, deploy is green, 4 comments waiting." },
-  { t: "09:41", title: "Asks before wrangler deploy", who: "Engineer", tag: "approval", note: "Auto Review flagged it. You tapped Allow on Telegram." },
-  { t: "13:05", title: "Research brief, three threads in parallel", who: "Researcher", tag: "sub-agents", note: "3 sources, 2 risks, 1 recommendation." },
-  { t: "23:58", title: "Still on.", who: "Primary", tag: "heartbeat", note: "Nothing new. Back to sleep in 12 seconds." },
-];
+const NAV = [
+  ["#product", "Product"],
+  ["#why", "Why shipwith"],
+  ["#how", "How it works"],
+  ["#features", "Features"],
+] as const;
 
-const STEPS = [
-  { n: "01", title: "Something wakes it", icon: <Bell size={18} />, body: "A message from you, a routine on its schedule, a webhook, or a teammate bot. Every wake lands in the bot's inbox." },
-  { n: "02", title: "The router decides", icon: <Repeat size={18} />, body: "Duplicates are dropped, humans jump the queue, and bursts merge into one turn. Background noise goes to a cheap model first." },
-  { n: "03", title: "It works, durably", icon: <Cpu size={18} />, body: "Each turn is a durable workflow on Temporal or Cloudflare Workflows. It survives crashes and deploys, and can wait hours for you." },
-  { n: "04", title: "It reaches you, once", icon: <Send size={18} />, body: "Background work stays quiet. When there's something worth your time, one message lands wherever you are." },
+const SURFACES = [
+  { icon: <Globe size={20} />, name: "Web", body: "The full app: bots, projects, approvals, memory, routines, and the computer's files." },
+  { icon: <TerminalIcon size={20} />, name: "Terminal", body: "An interactive TUI, plus scriptable send, approve and routine commands." },
+  { icon: <Send size={20} />, name: "Telegram", body: "Your own Telegram bot. Switch bots with /use, and approve actions with buttons." },
+  { icon: <SlackIcon size={19} />, name: "Slack", body: "Team bots in channels and DMs. Bind a bot to a channel, approve in the thread." },
 ];
 
 // Real integrations only.
 const WORKS_WITH: { name: string; mark: ReactNode }[] = [
-  { name: "Gmail", mark: <ServiceIcon name="gmail" size={20} /> },
-  { name: "Google Drive", mark: <ServiceIcon name="google-drive" size={20} /> },
-  { name: "Google Docs", mark: <ServiceIcon name="google-docs" size={20} /> },
-  { name: "Slack", mark: <ServiceIcon name="slack" size={20} /> },
-  { name: "Telegram", mark: <Send size={20} weight="fill" className="text-chart-3" /> },
-  { name: "GitHub", mark: <ServiceIcon name="github" size={20} /> },
-  { name: "Supabase", mark: <ServiceIcon name="supabase" size={20} /> },
-  { name: "Vercel", mark: <ServiceIcon name="vercel" size={20} /> },
-  { name: "Claude", mark: <ServiceIcon name="claude" size={20} /> },
-  { name: "OpenAI", mark: <ServiceIcon name="openai" size={20} /> },
-  { name: "Gemini", mark: <Sparkle size={20} id="works-gemini" /> },
+  { name: "Gmail", mark: <ServiceIcon name="gmail" size={22} /> },
+  { name: "Google Drive", mark: <ServiceIcon name="google-drive" size={22} /> },
+  { name: "Google Docs", mark: <ServiceIcon name="google-docs" size={22} /> },
+  { name: "Slack", mark: <ServiceIcon name="slack" size={22} /> },
+  { name: "Telegram", mark: <Send size={22} weight="fill" className="text-chart-3" /> },
+  { name: "GitHub", mark: <ServiceIcon name="github" size={22} /> },
+  { name: "Supabase", mark: <ServiceIcon name="supabase" size={22} /> },
+  { name: "Vercel", mark: <ServiceIcon name="vercel" size={22} /> },
+  { name: "Claude", mark: <ServiceIcon name="claude" size={22} /> },
+  { name: "OpenAI", mark: <ServiceIcon name="openai" size={22} /> },
+  { name: "Gemini", mark: <Sparkle size={22} id="works-gemini" /> },
 ];
 
-function Feature({ eyebrow, title, body, icon, children, className = "" }: { eyebrow: string; title: string; body: string; icon: ReactNode; children?: ReactNode; className?: string }) {
-  return (
-    <BlurFade inView className={`flex flex-col rounded-xl bg-card p-7 sm:p-8 ${className}`}>
-      <div className="flex items-center gap-2.5 text-muted-foreground">
-        {icon}
-        <Eyebrow>{eyebrow}</Eyebrow>
+const SCHEDULE = [
+  { t: "00:00", title: "Nightly dependency audit", who: "Engineer", tag: "routine" },
+  { t: "03:12", title: "Staging 5xx spike, self-healed", who: "Inbox Triage", tag: "webhook" },
+  { t: "08:00", title: "Morning briefing", who: "Primary", tag: "send_to_user" },
+  { t: "09:41", title: "Asks before wrangler deploy", who: "Engineer", tag: "approval" },
+  { t: "13:05", title: "Research brief, three threads", who: "Researcher", tag: "sub-agents" },
+  { t: "23:58", title: "Still on.", who: "Primary", tag: "heartbeat" },
+];
+
+const WAKES: [ReactNode, string][] = [
+  [<MessageCircle size={16} key="m" />, "Messages"],
+  [<Clock size={16} key="c" />, "Schedules"],
+  [<Webhook size={16} key="w" />, "Webhooks"],
+  [<Bot size={16} key="b" />, "Other bots"],
+  [<ShieldCheck size={16} key="s" />, "Approvals"],
+];
+
+const ARCH = ["Web", "CLI", "Telegram", "Slack"];
+
+type Tier = { name: string; sub: string; value: ReactNode; unit?: string; tags: string[] };
+type Tab = { id: string; label: string; icon: ReactNode; title: string; body: string; visual: ReactNode; tiers: Tier[] };
+
+const TABS: Tab[] = [
+  {
+    id: "wakes",
+    label: "Wakes",
+    icon: <Bell size={16} />,
+    title: "Woken by anything",
+    body: "A message from you, a routine on its schedule, a webhook, or a teammate bot. Every wake lands in the bot's inbox, and the router decides what's worth a turn.",
+    visual: (
+      <>
+        <div className="flex items-center justify-between text-[13px]">
+          <span className="text-muted-foreground">Inbox</span>
+          <span className="text-brand">Your bot</span>
+        </div>
+        <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-5">
+          {WAKES.map(([icon, label]) => (
+            <div key={label} className="flex flex-col items-center gap-1.5 rounded-md border border-dashed border-strong px-1 py-3 text-center text-[13px]">
+              {icon}
+              {label}
+            </div>
+          ))}
+        </div>
+        <p className="mt-4 text-center text-[13px] text-muted-foreground">Duplicates dropped · humans jump the queue · bursts merge into one turn</p>
+      </>
+    ),
+    tiers: [
+      { name: "Something wakes it", sub: "step one", value: "01", tags: ["message", "routine", "webhook"] },
+      { name: "The router decides", sub: "step two", value: "02", tags: ["dedupe", "cheap gate model"] },
+      { name: "It works, durably", sub: "step three", value: "03", tags: ["survives deploys", "waits hours"] },
+      { name: "It reaches you, once", sub: "step four", value: "04", tags: ["web", "Telegram", "Slack"] },
+    ],
+  },
+  {
+    id: "schedule",
+    label: "Schedule",
+    icon: <Clock size={16} />,
+    title: "A Tuesday in the life",
+    body: "Six wakes between midnight and midnight. Five were handled in the background; one needed a tap from you.",
+    visual: (
+      <div className="divide-y divide-border text-[13.5px]">
+        {SCHEDULE.map((s) => (
+          <div key={s.t} className="grid grid-cols-[48px_1fr_auto] items-center gap-3 py-2">
+            <span className="font-mono text-[12px] text-muted-foreground tabular-nums">{s.t}</span>
+            <span className="min-w-0 truncate">
+              {s.title} <span className="text-muted-foreground max-sm:hidden">· {s.who}</span>
+            </span>
+            <span className={`font-mono text-[11px] uppercase ${s.tag === "approval" ? "text-brand" : "text-muted-foreground"}`}>{s.tag}</span>
+          </div>
+        ))}
       </div>
-      <h3 className="mt-5 text-[20px] font-medium tracking-[-0.015em]">{title}</h3>
-      <p className="mt-2 max-w-[46ch] text-[15px] leading-[1.6] text-muted-foreground">{body}</p>
-      {children && <div className="mt-6 flex-1">{children}</div>}
-    </BlurFade>
+    ),
+    tiers: [
+      { name: "Always on", sub: "sleeps only when idle", value: <NumberTicker value={24} />, unit: "/7", tags: ["heartbeat", "routines"] },
+      { name: "Surfaces", sub: "one brain behind them", value: <NumberTicker value={4} />, tags: ["Web", "CLI", "Telegram", "Slack"] },
+      { name: "Approval timeout", sub: "then it moves on", value: <NumberTicker value={10} />, unit: "min", tags: ["Auto Review"] },
+      { name: "Naps taken", sub: "since the first deploy", value: <NumberTicker value={0} startValue={3} direction="down" />, tags: ["still on"] },
+    ],
+  },
+  {
+    id: "architecture",
+    label: "Architecture",
+    icon: <Cpu size={16} />,
+    title: "Thin clients, a durable server",
+    body: "Every surface is a thin client to one app server. Each bot is a Durable Object; every run is a durable workflow that survives crashes and deploys.",
+    visual: (
+      <div className="font-mono text-[12px]">
+        <div className="grid grid-cols-4 gap-2 text-center">
+          {ARCH.map((s) => (
+            <div key={s} className="rounded-md border border-dashed border-strong py-2">{s}</div>
+          ))}
+        </div>
+        <div className="my-2 text-center text-muted-foreground">↓</div>
+        <div className="rounded-md border border-border bg-card p-3 text-center">
+          <span className="font-sans text-[14px] font-medium">App server</span> <span className="text-muted-foreground">· auth · realtime · connectors</span>
+        </div>
+        <div className="my-2 text-center text-muted-foreground">↓</div>
+        <div className="grid grid-cols-2 gap-2 text-center">
+          <div className="rounded-md bg-brand p-3 text-on-brand">
+            <span className="font-sans text-[14px] font-medium">BotAgent DO</span>
+          </div>
+          <div className="rounded-md border border-border bg-card p-3">
+            <span className="font-sans text-[14px] font-medium">Workflows | Temporal</span>
+          </div>
+        </div>
+      </div>
+    ),
+    tiers: [
+      { name: "Bots", sub: "one Durable Object each", value: "DO", tags: ["inbox", "memory", "routines"] },
+      { name: "Runs", sub: "memoised, retry-safe", value: "Workflows", tags: ["or Temporal"] },
+      { name: "Computer", sub: "one per account", value: "Linux", tags: ["Containers", "backed up to R2"] },
+      { name: "Models", sub: "bring your own key", value: "Any", tags: ["OpenRouter", "Anthropic", "OpenAI"] },
+    ],
+  },
+];
+
+function HowTabs() {
+  const [active, setActive] = useState(TABS[0].id);
+  const tab = TABS.find((t) => t.id === active) ?? TABS[0];
+  return (
+    <>
+      <div className="flex justify-center px-4 pb-10">
+        <div role="tablist" aria-label="How it works" className="cf-tabs max-w-full overflow-x-auto">
+          {TABS.map((t) => (
+            <button key={t.id} role="tab" aria-selected={t.id === active} onClick={() => setActive(t.id)} className="cf-tab">
+              {t.icon}
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <Frame>
+        <div role="tabpanel" className="grid items-center gap-8 p-6 sm:p-10 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16 lg:px-12">
+          <div>
+            <h3 className="cf-h3">{tab.title}</h3>
+            <p className="mt-2 max-w-[44ch] text-foreground-2">{tab.body}</p>
+          </div>
+          <div className="relative border border-border p-4 sm:p-5">
+            <Corners />
+            {tab.visual}
+          </div>
+        </div>
+        <div className="grid border-t border-border sm:grid-cols-2 lg:grid-cols-4">
+          {tab.tiers.map((t, i) => (
+            <div key={t.name} className={`flex flex-col p-6 sm:p-8 ${i > 0 ? "max-sm:border-t sm:border-l" : ""} ${i === 2 ? "sm:max-lg:border-l-0 sm:max-lg:border-t" : ""} ${i === 3 ? "sm:max-lg:border-t" : ""} border-border`}>
+              <div className="font-medium">{t.name}</div>
+              <div className="text-[15px] text-muted-foreground">{t.sub}</div>
+              <div className="mt-4 text-[32px] leading-none font-medium tracking-[-0.03em] tabular-nums">
+                {t.value}
+                {t.unit && <span className="ml-1 text-[14px] font-normal tracking-normal text-muted-foreground">{t.unit}</span>}
+              </div>
+              <div className="mt-5 flex flex-wrap gap-2">
+                {t.tags.map((tag) => (
+                  <span key={tag} className="cf-tag">{tag}</span>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </Frame>
+    </>
   );
 }
+
+/** The noisy half of "Why shipwith": what running an agent in a chat tab feels like. */
+const CHAOS = [
+  { at: "left-[6%] top-[12%]", icon: <TriangleAlert size={14} />, text: "Tab closed. The run went with it." },
+  { at: "right-[8%] top-[24%] max-sm:hidden", icon: <Clock size={14} />, text: "Waiting for you to say “continue”…" },
+  { at: "left-[14%] top-[52%] max-sm:hidden", icon: <TriangleAlert size={14} />, text: "Context window full. Start a new chat?" },
+  { at: "right-[4%] top-[66%]", icon: <MessageCircle size={14} />, text: "Re-explained the repo. Again." },
+  { at: "left-[4%] bottom-[8%]", icon: <Bell size={14} />, text: "38 notifications, 1 that mattered" },
+];
+
+function Why() {
+  return (
+    <Frame className="grid lg:grid-cols-2">
+      <div className="relative min-h-[380px] overflow-hidden bg-card/40 sm:min-h-[500px]">
+        <div aria-hidden className="absolute inset-x-0 top-1/2 flex h-40 -translate-y-1/2 items-center justify-between gap-[3px] px-2 opacity-60">
+          {Array.from({ length: 64 }, (_, i) => (
+            <span key={i} className="w-[3px] rounded-full bg-brand-subtle" style={{ height: `${18 + Math.abs(Math.sin(i * 1.7) * 70 + Math.cos(i * 0.6) * 30)}%` }} />
+          ))}
+        </div>
+        <h3 className="cf-h2 absolute inset-x-0 top-[38%] z-10 px-6 text-center">Babysitting a chat window</h3>
+        {CHAOS.map((c) => (
+          <div key={c.text} className={`absolute ${c.at} z-20 flex max-w-[240px] items-center gap-2 rounded-md border border-border bg-background px-3 py-2 text-[13px] text-foreground-2 shadow-xs`}>
+            <span className="shrink-0 text-destructive">{c.icon}</span>
+            {c.text}
+          </div>
+        ))}
+      </div>
+      <div className="cf-flare rounded-none! flex min-h-[380px] flex-col items-center justify-center gap-10 px-6 py-16 text-center sm:min-h-[500px]">
+        <span aria-hidden className="cf-sun bottom-[-60%]! opacity-70" />
+        <h3 className="cf-h2 text-on-brand">Shipping with shipwith</h3>
+        <span className="inline-flex items-center gap-2 rounded-md border bg-glass-on-brand px-4 py-2.5 text-[15px] text-on-brand">
+          <Check size={16} strokeWidth={2.4} /> 6 wakes handled overnight · 1 needed you
+        </span>
+      </div>
+    </Frame>
+  );
+}
+
+const RUNS = [
+  { name: "Nightly dependency audit", when: "00:00 · 0 0 * * *", state: "Done" },
+  { name: "Morning briefing", when: "08:00 · 0 8 * * 1-5", state: "Running" },
+  { name: "Inbox triage", when: "09:00 · 0 9 * * 1-5", state: "Queued" },
+];
+
+function Features() {
+  return (
+    <Frame>
+      <div className="grid lg:grid-cols-3">
+        {/* routines: the run list */}
+        <div className="flex flex-col justify-between gap-10 p-6 sm:p-8 lg:col-span-2">
+          <div className="flex gap-4">
+            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md bg-brand text-on-brand">
+              <Clock size={26} />
+            </span>
+            <div className="min-w-0 flex-1 divide-y divide-border rounded-md bg-brand-wash text-[14px]">
+              {RUNS.map((r, i) => (
+                <div key={r.name} className={`grid grid-cols-[1fr_auto] items-center gap-4 px-4 py-3 sm:grid-cols-[1fr_1fr_auto] ${i === 2 ? "opacity-50" : ""}`}>
+                  <span className="truncate text-brand">{r.name}</span>
+                  <span className="font-mono text-[12px] text-brand max-sm:hidden">{r.when}</span>
+                  <span className="inline-flex items-center gap-1.5 text-brand">
+                    {r.state}
+                    {r.state === "Done" && <Check size={14} strokeWidth={3} />}
+                    {r.state === "Running" && <Loader2 size={14} className="animate-spin" />}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div>
+            <h3 className="cf-h3">Routines that run themselves</h3>
+            <p className="mt-1.5 max-w-[52ch] text-foreground-2">Schedules in plain cron, in your timezone. Bots can set their own: “every weekday at 9, brief me.”</p>
+          </div>
+        </div>
+        {/* the computer: the orange cell */}
+        <div className="cf-flare rounded-none! flex flex-col gap-3 p-6 sm:p-8">
+          <TerminalIcon size={22} />
+          <h3 className="cf-h3 mt-2 text-on-brand">A computer to work on</h3>
+          <p className="text-on-brand-2">A persistent Linux machine per account, shared by your bots: terminal, files and browser. It sleeps when idle and wakes on the next task, right where it left off.</p>
+          <pre className="mt-auto overflow-x-auto rounded-md border bg-glass-on-brand p-4 font-mono text-[12.5px] leading-relaxed text-on-brand">
+            $ git clone github.com/acme/api{"\n"}$ npm test{"\n"}  ✓ 214 passed (3.1s)
+          </pre>
+        </div>
+      </div>
+      <div className="grid border-t border-border lg:grid-cols-3">
+        {/* Auto Review */}
+        <div className="flex flex-col justify-end gap-2 p-6 sm:p-8 lg:min-h-[320px]">
+          <ShieldCheck size={20} />
+          <h3 className="cf-h3 mt-2">Auto Review</h3>
+          <p className="text-foreground-2">An independent model checks every sensitive action. Unattended approvals expire in 10 minutes.</p>
+        </div>
+        {/* teams of bots: sub-agents */}
+        <div className="grid grid-cols-1 gap-8 overflow-hidden border-border p-6 max-lg:border-t sm:p-8 lg:col-span-2 lg:grid-cols-[0.8fr_1.2fr] lg:border-l lg:pr-0">
+          <div>
+            <h3 className="cf-h3">Teams of bots</h3>
+            <p className="mt-1.5 text-foreground-2">Named bots with jobs, grouped into projects with a shared task board. They message each other and fan out sub-agents that start fresh.</p>
+            <div className="mt-6 flex -space-x-2.5">
+              {["⛵", "🦉", "🦖", "🐝", "🦊"].map((e) => (
+                <span key={e} className="rounded-full ring-4 ring-background">
+                  <Avatar emoji={e} size={40} />
+                </span>
+              ))}
+            </div>
+          </div>
+          <div className="flex min-w-0 flex-col gap-3 lg:-mr-px">
+            <div className="overflow-hidden rounded-md border border-border bg-background p-4 text-[13px] lg:rounded-r-none">
+              <div className="text-foreground-2">Research brief, three threads in parallel…</div>
+              <div className="mt-2 flex items-center gap-2 text-brand">
+                <span className="h-1.5 w-1.5 rounded-full bg-brand" /> 3 sub-agents launched
+              </div>
+              <div className="mt-3 space-y-2 font-mono text-[12px]">
+                {[
+                  ["researcher", "reading 3 sources · 41k tokens"],
+                  ["engineer", "npm test · 214 passed"],
+                  ["reviewer", "flagged 2 risks"],
+                ].map(([who, what]) => (
+                  <div key={who} className="flex items-center gap-2 whitespace-nowrap">
+                    <span className="text-tertiary">↳</span>
+                    <span className="rounded bg-brand-subtle px-1.5 py-0.5 text-brand">{who}</span>
+                    <span className="text-muted-foreground">→ {what}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center justify-between rounded-md border border-border bg-background py-2 pr-2 pl-4 font-mono text-[13px] lg:rounded-r-none">
+              <span className="text-muted-foreground">&gt; brief me at 9</span>
+              <span className="rounded-md bg-brand px-3 py-1 font-sans text-[13px] text-on-brand">Enter ↵</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="grid border-t border-border md:grid-cols-3">
+        {[
+          { icon: <Brain size={20} />, title: "Memory you can see", body: "Core facts in every prompt, notes searched on demand, shared facts for the team. Edit any of it." },
+          { icon: <Zap size={20} />, title: "Cheapest step first", body: "Cache-stable prompts, tools loaded on demand, self-compacting context. Background wakes go to a small model first." },
+          { icon: <Repeat size={20} />, title: "Durable by default", body: "Every model call and tool call is a memoised step, so retries never send a message twice." },
+        ].map((f, i) => (
+          <div key={f.title} className={`p-6 sm:p-8 ${i ? "border-border max-md:border-t md:border-l" : ""}`}>
+            {f.icon}
+            <h3 className="cf-h3 mt-4">{f.title}</h3>
+            <p className="mt-1.5 text-foreground-2">{f.body}</p>
+          </div>
+        ))}
+      </div>
+    </Frame>
+  );
+}
+
+const FLOATS = [
+  { at: "left-[9%] top-[14%] -rotate-12", icon: <Clock size={22} /> },
+  { at: "left-[4%] top-[52%] rotate-6", icon: <Webhook size={22} /> },
+  { at: "left-[20%] top-[40%] -rotate-6 max-md:hidden", icon: <Bot size={22} /> },
+  { at: "right-[14%] top-[8%] rotate-12", icon: <ShieldCheck size={22} /> },
+  { at: "right-[5%] top-[38%] -rotate-12", icon: <TerminalIcon size={22} /> },
+  { at: "right-[22%] top-[44%] rotate-6 max-md:hidden", icon: <Send size={22} /> },
+];
+
+const BAND = [
+  [<Moon size={15} key="a" />, "Asleep when idle, awake on the next wake"],
+  [<Repeat size={15} key="b" />, "Durable runs on Workflows or Temporal"],
+  [<ShieldCheck size={15} key="c" />, "Auto Review on every sensitive action"],
+  [<Globe size={15} key="d" />, "Web, terminal, Telegram and Slack"],
+  [<Users size={15} key="e" />, "Teams of bots with a shared board"],
+] as const;
 
 export function Landing() {
   const authed = !!getToken();
   const { theme, toggle: toggleTheme } = useTheme();
   const cta = authed ? "/app" : "/signup";
-  const hero = useRef<HTMLElement>(null);
-  const heroText = useRef<HTMLDivElement>(null);
-  const heroCard = useRef<HTMLDivElement>(null);
-  const wide = useMediaQuery(LG);
+  // Like cloudflare.com, the bar folds to the mark and one orange pill once the page scrolls.
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const on = () => setScrolled(window.scrollY > 24);
+    on();
+    window.addEventListener("scroll", on, { passive: true });
+    return () => window.removeEventListener("scroll", on);
+  }, []);
+  const fold = `transition-opacity duration-300 ${scrolled ? "pointer-events-none opacity-0" : ""}`;
+
   return (
-    <div className="min-h-full overflow-x-hidden bg-background text-foreground">
+    <div className="cf min-h-full overflow-x-clip">
       {/* nav */}
-      <header className="sticky top-0 z-40 border-b border-border bg-background/85 pt-[env(safe-area-inset-top)] backdrop-blur-md">
-        <nav className="mx-auto flex h-14 max-w-[1200px] items-center gap-6 px-6">
-          <Link to="/" className="flex items-center gap-2.5">
-            <Logo size={24} />
-            <Wordmark className="text-[17px]" />
+      <header className="pointer-events-none fixed inset-x-0 top-0 z-50 pt-[env(safe-area-inset-top)]">
+        <nav className="mx-auto flex h-[72px] max-w-[1480px] items-center gap-2 px-4 md:px-6">
+          <Link to="/" className="pointer-events-auto flex items-center gap-2.5 rounded-md py-2" aria-label="shipwith home">
+            <Logo size={28} />
+            <Wordmark className={`text-[19px] ${fold}`} />
           </Link>
-          <div className="hidden items-center gap-1 text-[14px] text-muted-foreground md:flex">
-            {[["#product", "Product"], ["#schedule", "Schedule"], ["#features", "Features"], ["#surfaces", "Surfaces"], ["#architecture", "Architecture"]].map(([href, label]) => (
-              <a key={href} href={href} className="rounded-full px-3 py-1.5 transition-colors hover:text-foreground">
+          <div className={`pointer-events-auto mx-auto hidden items-center lg:flex ${fold}`}>
+            {NAV.map(([href, label]) => (
+              <a key={href} href={href} className="rounded-md px-3 py-1.5 font-medium transition-colors hover:bg-muted">
                 {label}
               </a>
             ))}
           </div>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="pointer-events-auto ml-auto flex items-center gap-2 lg:ml-0">
             {authed ? (
-              <LiquidButton to="/app" className="btn-primary h-9 px-4">Open shipwith</LiquidButton>
+              <Link to="/app" className="cf-pill cf-pill-brand">Open shipwith</Link>
             ) : (
               <>
-                <Link to="/login" className="btn btn-ghost h-9 px-4 max-sm:hidden">Log in</Link>
-                <LiquidButton to="/signup" className="btn-primary h-9 px-4">Sign up</LiquidButton>
+                <a href="https://github.com/husam-07/drake" className={`cf-pill max-sm:hidden ${fold}`}>
+                  <GithubIcon size={15} /> Source
+                </a>
+                <Link to="/login" className={`cf-pill max-sm:hidden ${fold}`}>Log in</Link>
+                <Link to="/signup" className={`cf-pill ${scrolled ? "cf-pill-brand" : ""}`}>Sign up</Link>
               </>
             )}
           </div>
@@ -136,331 +465,199 @@ export function Landing() {
       </header>
 
       <main>
-        {/* hero: a Sail's wake runs under it (components/marketing/SailWake.tsx) */}
-        <section ref={hero} className="relative isolate overflow-hidden">
-          <SailWake section={hero} text={heroText} card={heroCard} bow={wide ? [0.9, 0.8] : [0.88, 0.92]} spacing={wide ? 16 : 11} className="absolute inset-0 -z-10" />
-          <div className="mx-auto grid max-w-[1200px] items-center gap-12 px-6 pt-16 pb-28 sm:pt-24 lg:grid-cols-[1fr_1fr] lg:gap-16 lg:pb-36">
-            <div ref={heroText} className="min-w-0">
-              <BlurFade delay={0.05}>
-                <span className="inline-flex items-center gap-2 rounded-full bg-card py-1 pr-3 pl-2 font-mono text-[12px] text-muted-foreground">
-                  <span className="relative flex h-2 w-2">
-                    <span className="absolute inset-0 animate-ping rounded-full bg-brand opacity-60" />
-                    <span className="relative h-2 w-2 rounded-full bg-brand" />
-                  </span>
-                  shipwith --status <span className="text-foreground">always on</span>
-                </span>
-              </BlurFade>
-              <BlurFade delay={0.1}>
-                <h1 className="mt-7 text-[44px] leading-[1.05] font-medium tracking-[-0.035em] sm:text-display-2xl">
-                  Agents that <span className="font-accent font-normal italic">never</span> clock out.
-                </h1>
-              </BlurFade>
-              <BlurFade delay={0.16}>
-                <p className="mt-6 max-w-[46ch] text-[18px] leading-[1.55] text-muted-foreground">
-                  Named AI teammates with a shared cloud computer, memory and a schedule. Give one a job, close the laptop, and hear back on the web, in your terminal, on Telegram or in Slack.
-                </p>
-              </BlurFade>
-              <BlurFade delay={0.22} className="mt-9 flex flex-wrap items-center gap-3">
-                <LiquidButton to={cta} className="btn-primary h-11 px-6 text-[15px]">
-                  Start shipping <ArrowRight size={16} strokeWidth={2.4} />
-                </LiquidButton>
-                <InstallPill />
-              </BlurFade>
-            </div>
-            <div ref={heroCard} className="min-w-0">
-              <BlurFade delay={0.2}>
-                <Terminal className="w-full max-w-none border-border bg-card font-mono text-[13px]" startOnView>
-                  <TypingAnimation>{"$ npm i -g shipwith && shipwith login"}</TypingAnimation>
-                  <AnimatedSpan className="text-success">✓ Signed in as you@acme.io</AnimatedSpan>
-                  <TypingAnimation>{'$ shipwith send @primary "triage my inbox every weekday at 9"'}</TypingAnimation>
-                  <AnimatedSpan className="text-muted-foreground">↳ Primary scheduled a routine: 0 9 * * 1-5</AnimatedSpan>
-                  <TypingAnimation>{'$ shipwith send @builder "add workspaces to the db"'}</TypingAnimation>
-                  <AnimatedSpan className="text-muted-foreground">↳ Dry-ran it on acme-prod ✓</AnimatedSpan>
-                  <AnimatedSpan className="text-brand">⚑ Builder needs your approval: supabase_apply_migration</AnimatedSpan>
-                  <AnimatedSpan className="text-success">✓ Applied in 9.9s · 4 tables</AnimatedSpan>
-                </Terminal>
-              </BlurFade>
+        {/* hero: the orange block, inset from the page edge */}
+        <section className="bg-background px-1 pt-[72px] md:px-2">
+          <div className="mx-auto max-w-[1480px] md:pt-2 md:pb-3">
+            <div className="cf-flare flex min-h-[560px] items-center justify-center md:h-[720px]">
+              <span aria-hidden className="cf-sun" />
+              <div className="flex max-w-[1080px] flex-col items-start gap-10 px-6 py-16 text-left md:items-center md:text-center">
+                <BlurFade delay={0.05}>
+                  <a href="#product" className="inline-flex items-center gap-2 rounded-full border bg-glass-on-brand py-1.5 pr-3 pl-2.5 text-[14px] text-on-brand transition-colors">
+                    <span className="h-2 w-2 rounded-full bg-background" />
+                    Always on · Web, CLI, Telegram, Slack
+                    <ArrowRight size={14} />
+                  </a>
+                </BlurFade>
+                <BlurFade delay={0.1}>
+                  <h1 className="cf-h1 text-on-brand">
+                    Agents that never clock out,
+                    <br className="max-md:hidden" /> and only wake you when it matters
+                  </h1>
+                </BlurFade>
+                <BlurFade delay={0.16}>
+                  <p className="text-on-brand-2 max-w-[56ch] text-[17px] leading-[1.45] md:max-w-none">
+                    Named AI teammates with a shared cloud computer, memory and a schedule.
+                    <br className="max-md:hidden" /> Give one a job, close the laptop, and hear back wherever you are.
+                  </p>
+                </BlurFade>
+                <BlurFade delay={0.22} className="flex flex-wrap items-center gap-3">
+                  <Link to={cta} className="cf-pill cf-pill-light">
+                    {authed ? "Open shipwith" : "Start shipping"}
+                  </Link>
+                  <InstallPill />
+                </BlurFade>
+              </div>
             </div>
           </div>
         </section>
 
-        {/* works with */}
-        <div className="border-y border-border py-6">
-          <div className="mx-auto flex max-w-[1200px] items-center gap-6 px-6">
-            <Eyebrow className="shrink-0 max-sm:hidden">Works with</Eyebrow>
-            <Marquee pauseOnHover className="[--duration:36s] [--gap:2.5rem] [mask-image:linear-gradient(90deg,transparent,black_10%,black_90%,transparent)]">
-              {WORKS_WITH.map((w) => (
-                <span key={w.name} className="flex items-center gap-2 text-[15px] text-foreground-2">
-                  {w.mark}
-                  {w.name}
-                </span>
-              ))}
-            </Marquee>
-          </div>
-        </div>
-
-        {/* the phones */}
-        <Section id="product">
-          <BlurFade inView>
-            <h2 className="text-[40px] leading-[1.05] font-medium tracking-[-0.03em] sm:text-display-2xl">
-              Talk, delegate, approve.
-              <br />
-              <span className="text-muted-foreground">All in one place.</span>
-            </h2>
-          </BlurFade>
-          <div className="mt-12 sm:mt-16">
-            <PhoneScenes />
-          </div>
-        </Section>
-
-        {/* numbers */}
-        <div className="border-y border-border">
-          <div className="mx-auto grid max-w-[1200px] grid-cols-2 lg:grid-cols-4">
-            {[
-              { k: "Always on", v: 24, suffix: "/7", d: "Sleeps only when idle" },
-              { k: "Surfaces", v: 4, suffix: "", d: "Web · CLI · Telegram · Slack" },
-              { k: "Approval timeout", v: 10, suffix: "m", d: "Then it moves on" },
-              { k: "Naps taken", v: 0, suffix: "", d: "Since the first deploy" },
-            ].map((s, i) => (
-              <div key={s.k} className={`px-6 py-10 ${i % 2 ? "border-l border-border" : ""} ${i === 2 ? "lg:border-l" : ""} ${i > 1 ? "border-t border-border lg:border-t-0" : ""}`}>
-                <Eyebrow>{s.k}</Eyebrow>
-                <div className="mt-3 text-display-lg font-medium tabular-nums sm:text-display-xl">
-                  <NumberTicker value={s.v} startValue={s.v === 0 ? 3 : 0} direction={s.v === 0 ? "down" : "up"} />
-                  {s.suffix}
-                </div>
-                <div className="mt-2 text-[14px] text-muted-foreground">{s.d}</div>
+        <div className="px-4 md:px-8">
+          <div className="cf-col">
+            {/* the product: phones, then the four surfaces */}
+            <section id="product" className="scroll-mt-16">
+              <SectionHead title="Talk, delegate, approve." sub="One app server behind every surface, so a task started in Slack can be approved from Telegram and watched finish in your terminal." />
+              <div className="px-4 pb-16 sm:px-8">
+                <PhoneScenes />
               </div>
-            ))}
-          </div>
-        </div>
-
-        {/* schedule */}
-        <Section id="schedule" className="grid gap-12 lg:grid-cols-[0.85fr_1.15fr]">
-          <SectionHead eyebrow="The schedule" title="A Tuesday in the life of a bot that never sleeps." sub="Wakes come from everywhere. Most of them never reach you." />
-          <div className="divide-y divide-border rounded-xl bg-card">
-            {SCHEDULE.map((s) => (
-              <div key={s.t} className="grid grid-cols-[56px_1fr] gap-x-4 px-5 py-4 sm:grid-cols-[72px_1fr_auto] sm:px-6">
-                <div className="font-mono text-[13px] text-muted-foreground tabular-nums">{s.t}</div>
-                <div className="min-w-0">
-                  <div className="text-[15.5px] font-medium">{s.title}</div>
-                  <div className="mt-0.5 text-[14px] text-muted-foreground">
-                    <span className="text-foreground-2">{s.who}</span> · {s.note}
+              <Frame className="grid sm:grid-cols-2 lg:grid-cols-4">
+                {SURFACES.map((s, i) => (
+                  <div key={s.name} className={`p-6 sm:p-8 ${i ? "border-border max-sm:border-t sm:border-l" : ""} ${i === 2 ? "sm:max-lg:border-t sm:max-lg:border-l-0" : ""} ${i === 3 ? "sm:max-lg:border-t" : ""}`}>
+                    {s.icon}
+                    <h3 className="cf-h3 mt-3">{s.name}</h3>
+                    <p className="mt-1 text-[15px] text-foreground-2">{s.body}</p>
                   </div>
-                </div>
-                <div className="col-start-2 mt-2 sm:col-start-auto sm:mt-0">
-                  <span className={`inline-flex h-6 items-center rounded-full px-2.5 font-mono text-[11px] tracking-[0.04em] uppercase ${s.tag === "approval" ? "bg-brand-subtle text-brand" : "bg-muted text-foreground-2"}`}>{s.tag}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </Section>
-
-        {/* how it works */}
-        <Section id="how" className="pt-0 sm:pt-0">
-          <SectionHead eyebrow="How it works" title={<>Asleep when idle. <span className="text-muted-foreground">Relentless when there's work.</span></>} />
-          <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {STEPS.map((s, i) => (
-              <BlurFade key={s.n} inView delay={i * 0.05} className="rounded-xl bg-card p-6">
-                <div className="flex items-center justify-between text-muted-foreground">
-                  {s.icon}
-                  <span className="font-mono text-[13px] text-tertiary">{s.n}</span>
-                </div>
-                <h3 className="mt-8 text-[18px] font-medium">{s.title}</h3>
-                <p className="mt-2 text-[14.5px] leading-[1.6] text-muted-foreground">{s.body}</p>
-              </BlurFade>
-            ))}
-          </div>
-        </Section>
-
-        {/* features */}
-        <Section id="features" className="pt-0 sm:pt-0">
-          <SectionHead eyebrow="Features" title="Built like infrastructure. Feels like a teammate." />
-          <div className="mt-12 grid gap-4 md:grid-cols-3">
-            <Feature className="md:col-span-2" eyebrow="Computer" icon={<TerminalIcon size={16} />} title="A computer to work on" body="A persistent Linux machine per account, shared by your bots: terminal, files and browser. It sleeps when idle and wakes on the next task, right where it left off.">
-              <pre className="overflow-x-auto rounded-lg bg-background p-5 font-mono text-[13px] leading-relaxed text-foreground-2">
-                <span className="text-tertiary">$</span> git clone github.com/acme/api && cd api{"\n"}
-                <span className="text-tertiary">$</span> npm test{"\n"}
-                {"  "}<span className="text-success">✓ 214 passed</span> <span className="text-tertiary">(3.1s)</span>{"\n"}
-                <span className="text-tertiary">$</span> echo "all green" &gt; /workspace/report.md
-              </pre>
-            </Feature>
-            <Feature eyebrow="Safety" icon={<ShieldCheck size={16} />} title="Auto Review" body="An independent model checks every sensitive action. Unattended approvals expire in 10 minutes.">
-              <div className="flex flex-wrap gap-2 font-mono text-[12px] uppercase">
-                <span className="inline-flex items-center gap-1 rounded-full bg-success-subtle px-3 py-1 text-success"><Check size={12} strokeWidth={3} /> Allow</span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-brand-subtle px-3 py-1 text-brand">Ask</span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-destructive-subtle px-3 py-1 text-destructive"><X size={12} strokeWidth={3} /> Deny</span>
-              </div>
-            </Feature>
-            <Feature eyebrow="Memory" icon={<Brain size={16} />} title="Memory you can see" body="Core facts in every prompt, notes searched on demand, shared facts for the team. Every write shows up, and you can edit any of it.">
-              <div className="divide-y divide-border rounded-lg bg-background text-[14px]">
-                <div className="flex justify-between px-4 py-2.5">Prefers concise answers <span className="font-mono text-[11px] text-muted-foreground uppercase">core</span></div>
-                <div className="flex justify-between px-4 py-2.5">Staging is on Cloudflare <span className="font-mono text-[11px] text-muted-foreground uppercase">shared</span></div>
-              </div>
-            </Feature>
-            <Feature eyebrow="Routines" icon={<Clock size={16} />} title="Routines" body="Schedules in plain cron, in your timezone. Bots can set their own: “every weekday at 9, brief me.”">
-              <div className="flex flex-wrap gap-1.5 font-mono text-[13px]">
-                {["0 9 * * 1-5", "@daily", "*/30 * * * *"].map((c) => (
-                  <span key={c} className="chip h-7 bg-background px-3">{c}</span>
                 ))}
+              </Frame>
+            </section>
+
+            {/* works with, and what one sentence does */}
+            <section>
+              <SectionHead title="Plugged into the tools you already use" sub="Real connectors, not screenshots." />
+              <Frame>
+                <div className="flex items-center gap-2 overflow-hidden border-b border-border px-4 py-3">
+                  <span className="flex shrink-0 gap-1.5 pr-2" aria-hidden>
+                    {[0, 1, 2].map((d) => <span key={d} className="h-2.5 w-2.5 rounded-full border border-strong" />)}
+                  </span>
+                  <Marquee pauseOnHover className="[--duration:40s] [--gap:0.5rem] [mask-image:linear-gradient(90deg,transparent,black_6%,black_94%,transparent)]">
+                    {WORKS_WITH.map((w) => (
+                      <span key={w.name} className="flex items-center gap-2 rounded-md px-3 py-1.5 text-[14px] text-foreground-2">
+                        {w.mark}
+                        {w.name}
+                      </span>
+                    ))}
+                  </Marquee>
+                </div>
+                <div className="p-4 sm:p-10 lg:px-24 lg:py-14">
+                  <BlurFade inView className="grid grid-cols-1 items-center gap-10 rounded-xl border border-border bg-card p-6 sm:p-10 lg:grid-cols-[1.1fr_1fr]">
+                    <div>
+                      <p className="text-[24px] leading-[1.2] font-medium tracking-[-0.02em] sm:text-[30px]">
+                        <span className="text-brand">“Triage my inbox every weekday at 9.”</span> One sentence, and Primary writes its own routine, then reports back only when something needs you.
+                      </p>
+                      <p className="mt-6 text-[14px] text-muted-foreground">
+                        <span className="font-medium text-foreground">Primary</span>, your first bot, waiting the moment you sign up
+                      </p>
+                    </div>
+                    <Terminal className="w-full max-w-none min-w-0 border-border bg-background font-mono text-[12.5px]" startOnView>
+                      <TypingAnimation>{"$ shipwith login"}</TypingAnimation>
+                      <AnimatedSpan className="text-success">✓ Signed in as you@acme.io</AnimatedSpan>
+                      <TypingAnimation>{'$ shipwith send @primary "triage my inbox every weekday at 9"'}</TypingAnimation>
+                      <AnimatedSpan className="text-muted-foreground">↳ Primary scheduled a routine: 0 9 * * 1-5</AnimatedSpan>
+                      <TypingAnimation>{'$ shipwith send @builder "add workspaces to the db"'}</TypingAnimation>
+                      <AnimatedSpan className="text-brand">⚑ Builder needs your approval: supabase_apply_migration</AnimatedSpan>
+                      <AnimatedSpan className="text-success">✓ Applied in 9.9s · 4 tables</AnimatedSpan>
+                    </Terminal>
+                  </BlurFade>
+                </div>
+              </Frame>
+            </section>
+
+            {/* why */}
+            <section id="why" className="scroll-mt-16">
+              <SectionHead title="Why shipwith" sub="Everything an agent needs to keep working while you don't." />
+              <Why />
+            </section>
+
+            {/* how it works: tabs */}
+            <section id="how" className="scroll-mt-16">
+              <SectionHead large title="Asleep when idle. Relentless when there's work." sub="(Background wakes go to a cheap model first.)" />
+              <HowTabs />
+            </section>
+
+            {/* features */}
+            <section id="features" className="scroll-mt-16">
+              <SectionHead title="Built like infrastructure" sub="Feels like a teammate: a computer, a memory and a safety net for every bot." />
+              <Features />
+              <div className="h-24 sm:h-32" />
+            </section>
+          </div>
+        </div>
+
+        {/* closing block */}
+        <section className="bg-background px-1 pt-1 md:p-2">
+          <div className="cf-flare mx-auto max-w-[1480px]">
+            <span aria-hidden className="cf-sun bottom-[-48%]!" />
+            {FLOATS.map((f) => (
+              <span key={f.at} aria-hidden className={`cf-float ${f.at}`}>{f.icon}</span>
+            ))}
+            <BlurFade inView className="relative flex flex-col items-center px-6 pt-24 pb-28 text-center sm:pt-28 sm:pb-36">
+              <h2 className="cf-h2 cf-h2-lg text-on-brand">Give it a job. Close the laptop.</h2>
+              <p className="text-on-brand-2 mt-5 max-w-[60ch] text-[17px] leading-[1.45]">Primary is waiting the moment you sign up. It already knows how to use its computer, and it'll only ping you when something needs you.</p>
+              <div className="mt-9 flex flex-wrap justify-center gap-3">
+                <Link to={cta} className="cf-pill cf-pill-light">
+                  Get started <ArrowRight size={16} />
+                </Link>
+                <InstallPill />
               </div>
-            </Feature>
-            <Feature eyebrow="Teams" icon={<Users size={16} />} title="Teams of bots" body="Named bots with jobs, grouped into projects with a shared task board. They message each other and work together in group rooms.">
-              <div className="flex -space-x-2.5">
-                {["⛵", "🦉", "🦖", "🐝", "🦊"].map((e) => (
-                  <span key={e} className="rounded-full ring-4 ring-card">
-                    <Avatar emoji={e} size={44} />
+            </BlurFade>
+            <div className="cf-band relative py-3.5">
+              <Marquee className="[--duration:45s] [--gap:3rem]">
+                {BAND.map(([icon, label]) => (
+                  <span key={label} className="flex items-center gap-2 text-[14px]">
+                    {icon}
+                    {label}
                   </span>
                 ))}
-              </div>
-            </Feature>
-            <Feature eyebrow="Cost" icon={<Zap size={16} />} title="Cheapest step first" body="Prompts stay cache-stable, tools load only when needed, context compacts itself, and sub-agents start fresh. A background wake goes to a small model first." />
-            <Feature className="md:col-span-2" eyebrow="Durability" icon={<Repeat size={16} />} title="Durable by default" body="The same run plan runs on Temporal or Cloudflare Workflows. Every model call and tool call is a memoised step, so retries never send a message twice." />
+              </Marquee>
+            </div>
           </div>
-        </Section>
-
-        {/* surfaces */}
-        <Section id="surfaces" className="pt-0 sm:pt-0">
-          <SectionHead eyebrow="Surfaces" title="One brain. Four doors." sub="Every surface is a thin client to one central app server. Start a task in Slack, approve it from Telegram, watch it finish in your terminal." />
-          <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {[
-              { icon: <Globe size={20} />, name: "Web", body: "The full app: bots, projects, approvals, memory, routines, and the computer's files." },
-              { icon: <TerminalIcon size={20} />, name: "Terminal", body: "shipwith: an interactive TUI, plus scriptable send, approve and routine commands." },
-              { icon: <Send size={20} />, name: "Telegram", body: "Your own Telegram bot. Switch bots with /use, and approve actions with buttons." },
-              { icon: <SlackIcon size={19} />, name: "Slack", body: "Team bots in channels and DMs. Bind a bot to a channel, approve in the thread." },
-            ].map((s, i) => (
-              <BlurFade key={s.name} inView delay={i * 0.05} className="rounded-xl bg-card p-6">
-                <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-background text-foreground">{s.icon}</span>
-                <h3 className="mt-6 text-[18px] font-medium">{s.name}</h3>
-                <p className="mt-1.5 text-[14.5px] leading-[1.6] text-muted-foreground">{s.body}</p>
-              </BlurFade>
-            ))}
-          </div>
-        </Section>
-
-        {/* architecture */}
-        <Section id="architecture" className="grid gap-12 pt-0 sm:pt-0 lg:grid-cols-2">
-          <div>
-            <SectionHead eyebrow="Architecture" title={<>Thin clients. <span className="text-muted-foreground">A thick, durable server.</span></>} />
-            <ul className="mt-8 divide-y divide-border">
-              {[
-                "One Durable Object per bot holds its transcript, inbox, runs, memory and routines",
-                "Runs execute on Cloudflare Workflows or Temporal",
-                "One computer per account on Cloudflare Containers, shared by its bots, backed up to R2",
-                "Bring your own OpenRouter key: pick any model per bot, pay providers directly",
-                "D1 for accounts, skills and connectors · R2 for files",
-              ].map((t) => (
-                <li key={t} className="flex gap-3 py-3.5 text-[15px] text-foreground-2">
-                  <Check size={16} className="mt-0.5 shrink-0 text-success" /> {t}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <BlurFade inView className="self-center rounded-xl bg-card p-6 font-mono text-[12.5px] sm:p-8">
-            <div className="grid grid-cols-4 gap-2 text-center">
-              {["Web", "CLI", "Telegram", "Slack"].map((s) => (
-                <div key={s} className="rounded-full bg-background py-2">{s}</div>
-              ))}
-            </div>
-            <div className="my-3 text-center text-[11px] text-muted-foreground uppercase">↓ one tool: send message ↓</div>
-            <div className="rounded-lg bg-background p-4 text-center">
-              <div className="font-sans text-[15px] font-medium">App server · Worker</div>
-              <div className="mt-0.5 text-muted-foreground">auth · REST · realtime hub · connectors</div>
-            </div>
-            <div className="my-3 text-center text-muted-foreground">↓</div>
-            <div className="grid grid-cols-2 gap-2">
-              <div className="rounded-lg bg-primary p-4 text-primary-foreground">
-                <div className="font-sans text-[15px] font-medium">BotAgent DO</div>
-                <div className="mt-0.5 opacity-70">router · inbox · memory · routines</div>
-              </div>
-              <div className="rounded-lg bg-background p-4">
-                <div className="font-sans text-[15px] font-medium">Run engine</div>
-                <div className="mt-0.5 text-muted-foreground">Workflows | Temporal</div>
-              </div>
-            </div>
-            <div className="my-3 text-center text-[11px] text-muted-foreground uppercase">↓ harness: model ⇄ tools · Auto Review ↓</div>
-            <div className="grid grid-cols-3 gap-2 text-center">
-              {["Computer", "OpenRouter", "D1 · R2"].map((s) => (
-                <div key={s} className="rounded-full bg-background py-2">{s}</div>
-              ))}
-            </div>
-          </BlurFade>
-        </Section>
-
-        {/* wakes */}
-        <div className="border-y border-border">
-          <div className="mx-auto flex max-w-[1200px] flex-wrap items-center gap-2 px-6 py-8">
-            <Eyebrow className="mr-3">Wakes on</Eyebrow>
-            {[
-              [<MessageCircle size={14} key="a" />, "Your messages"],
-              [<Clock size={14} key="b" />, "Schedules"],
-              [<Webhook size={14} key="c" />, "Webhooks"],
-              [<Bot size={14} key="d" />, "Other bots"],
-              [<ShieldCheck size={14} key="e" />, "Your approvals"],
-            ].map(([icon, label]) => (
-              <span key={label as string} className="inline-flex h-9 items-center gap-2 rounded-full bg-card px-4 text-[14px] text-foreground-2">
-                {icon}
-                {label}
-              </span>
-            ))}
-          </div>
-        </div>
-
-        {/* CTA */}
-        <Section className="text-center">
-          <BlurFade inView className="mx-auto max-w-3xl">
-            <Eyebrow>Your first bot is ready</Eyebrow>
-            <h2 className="mt-5 text-[40px] leading-[1.05] font-medium tracking-[-0.03em] sm:text-display-2xl">
-              Give it a job. <span className="font-accent font-normal italic text-muted-foreground">Close the laptop.</span>
-            </h2>
-            <p className="mx-auto mt-5 max-w-xl text-[17px] text-muted-foreground">Primary is waiting the moment you sign up. It already knows how to use its computer.</p>
-            <div className="mt-9 flex flex-wrap justify-center gap-3">
-              <LiquidButton to={cta} className="btn-primary h-11 px-6 text-[15px]">
-                Get started <ArrowRight size={16} strokeWidth={2.4} />
-              </LiquidButton>
-              <InstallPill />
-            </div>
-          </BlurFade>
-        </Section>
+        </section>
 
         {/* footer */}
-        <footer className="border-t border-border">
-          <div className="mx-auto grid max-w-[1200px] gap-10 px-6 py-14 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
-            <div>
-              <div className="flex items-center gap-2.5">
-                <Logo size={22} />
-                <Wordmark className="text-[16px]" />
+        <footer className="bg-background">
+          <div className="mx-auto max-w-[1480px] px-4 pt-14 pb-10 md:px-8">
+            <div className="grid gap-10 lg:grid-cols-[1fr_4fr]">
+              <Link to="/" className="flex items-center gap-2.5 self-start">
+                <Logo size={24} />
+                <Wordmark className="text-[17px]" />
+              </Link>
+              <div className="grid grid-cols-2 gap-x-6 gap-y-10 sm:grid-cols-4">
+                {[
+                  ["Product", [["#product", "Overview"], ["#why", "Why shipwith"], ["#how", "How it works"], ["#features", "Features"]]],
+                  ["Surfaces", [["/app", "Web app"], ["#product", "Terminal"], ["#product", "Telegram"], ["#product", "Slack"]]],
+                  ["Resources", [["https://github.com/husam-07/drake", "Source"], ["/brand", "Brand"], ["/login", "Log in"], ["/signup", "Sign up"]]],
+                  ["Legal", [["/privacy", "Privacy"], ["/terms", "Terms"]]],
+                ].map(([head, links]) => (
+                  <div key={head as string}>
+                    <div className="text-[13px] text-muted-foreground">{head as string}</div>
+                    <ul className="mt-3 space-y-2 text-[15px]">
+                      {(links as string[][]).map(([href, label]) => (
+                        <li key={label}>
+                          <a href={href} className="inline-flex items-center gap-1 transition-colors hover:text-brand">
+                            {label}
+                            {href.startsWith("http") && <ArrowUpRight size={12} />}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
               </div>
-              <p className="mt-4 max-w-[30ch] text-[14px] text-muted-foreground">The always-on agent. It works while you don't.</p>
             </div>
-            {[
-              ["Product", [["#product", "Product"], ["#schedule", "Schedule"], ["#features", "Features"], ["#architecture", "Architecture"]]],
-              ["Surfaces", [["/app", "Web app"], ["#surfaces", "Terminal"], ["#surfaces", "Telegram"], ["#surfaces", "Slack"]]],
-              ["Resources", [["https://github.com/husam-07/drake", "Source"], ["/brand", "Brand"], ["/login", "Log in"], ["/privacy", "Privacy"], ["/terms", "Terms"]]],
-            ].map(([head, links]) => (
-              <div key={head as string}>
-                <Eyebrow>{head as string}</Eyebrow>
-                <ul className="mt-4 space-y-2.5 text-[14px] text-muted-foreground">
-                  {(links as string[][]).map(([href, label]) => (
-                    <li key={label}>
-                      <a href={href} className="inline-flex items-center gap-1 transition-colors hover:text-foreground">
-                        {label === "Source" && <GithubIcon size={13} />}
-                        {label}
-                        {href.startsWith("http") && <ArrowUpRight size={12} />}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
           </div>
-          <div className="mx-auto flex max-w-[1200px] flex-wrap items-center gap-x-6 gap-y-3 border-t border-border px-6 py-5 text-[13px] text-muted-foreground">
-            <span className="inline-flex items-center gap-2 text-foreground-2">
-              <span className="h-2 w-2 rounded-full bg-success" /> All bots always on
-            </span>
-            <span>© 2026 shipwith</span>
-            <button onClick={toggleTheme} className="btn btn-ghost btn-icon ml-auto h-8 w-8" aria-label="Toggle appearance" title="Toggle appearance">
-              {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
-            </button>
+          <div className="border-t border-dashed border-strong">
+            <div className="mx-auto flex max-w-[1480px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-4 text-[13px] text-muted-foreground md:px-8">
+              <span>© 2026 shipwith</span>
+              <span className="inline-flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-success" /> All bots always on
+              </span>
+              <span className="ml-auto inline-flex items-center gap-4">
+                <a href="/privacy" className="text-foreground hover:text-brand">Privacy</a>
+                <a href="/terms" className="hover:text-foreground">Terms</a>
+                <button onClick={toggleTheme} className="cf-pill h-8 w-8 p-0" aria-label="Toggle appearance" title="Toggle appearance">
+                  {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
+                </button>
+              </span>
+            </div>
           </div>
         </footer>
       </main>
