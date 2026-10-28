@@ -2,7 +2,7 @@
 // `tool_search` and appended to the run's tool list (append-only → prompt cache stays warm).
 import type { ToolSchema } from "../llm/openrouter";
 import { widgetCatalogPrompt, widgetNames, type WidgetData, type WidgetName } from "../widgets";
-import type { MemoryItem, MemoryScope, Routine, Skill } from "../types";
+import type { Attachment, MemoryItem, MemoryScope, Routine, Skill } from "../types";
 import type { ToolContext } from "./execute";
 
 export interface ExecResult {
@@ -35,7 +35,8 @@ export interface ToolRuntime {
   loadSkill(name: string): Promise<Skill | null>;
   sendToBot(handle: string, text: string): Promise<{ ok: boolean; detail: string }>;
   fetch: typeof fetch;
-  browser?: (url: string, actions: BrowserAction[]) => Promise<string>;
+  /** Text for the model, plus the screenshots it took for the chat (`data`). */
+  browser?: (url: string, actions: BrowserAction[]) => Promise<{ output: string; data?: BrowserResult }>;
   /** Gmail / Drive / Docs on the account's connected Google account. Returns text for the model. */
   google?: (tool: GoogleToolName, args: Record<string, unknown>) => Promise<string>;
   /** Put a task on a project's Delegate board. Returns text for the model. */
@@ -59,6 +60,14 @@ export type BrowserAction =
   | { type: "wait"; ms: number }
   | { type: "extract"; selector?: string }
   | { type: "screenshot" };
+
+/** What a `browser` call shows in the chat: where it ended up and what the page looked like. */
+export interface BrowserResult {
+  kind: "browser";
+  url: string;
+  title: string;
+  shots: Attachment[];
+}
 
 export interface ToolDef {
   name: string;
@@ -282,7 +291,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "browser",
     description:
-      "Open a URL in a real headless browser, optionally perform actions (click/type/wait/extract/screenshot), and return the page text. Use for JS-heavy sites or interacting with web apps.",
+      "Open a URL in a real headless browser, optionally perform actions (click/type/wait/extract/screenshot), and return the page text. Use for JS-heavy sites or interacting with web apps. The user sees a screenshot of the final page in the chat; add screenshot actions to show them steps along the way.",
     parameters: {
       type: "object",
       properties: {

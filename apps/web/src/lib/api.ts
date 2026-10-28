@@ -57,6 +57,18 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   return json as T;
 }
 
+/** Raw bytes from an authed GET (file previews). */
+async function bytes(path: string): Promise<ArrayBuffer> {
+  const token = getToken();
+  const res = await fetch(path, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+  if (!res.ok) {
+    const json = await res.json().catch(() => null);
+    if (res.status === 401) window.dispatchEvent(new Event("shipwith:unauthorized"));
+    throw new ApiError(res.status, json?.error ?? "error", json?.detail);
+  }
+  return res.arrayBuffer();
+}
+
 export type Entry = TranscriptEntry & { seq?: number };
 
 export interface Me {
@@ -222,7 +234,7 @@ export const api = {
 
   computer: () => req<{ provider: string; state: string; detail?: string }>("GET", "/api/computer"),
   files: (path: string) => req<{ name: string; type: "file" | "dir"; size?: number }[]>("GET", `/api/computer/files?path=${encodeURIComponent(path)}`),
-  file: (path: string) => req<{ path: string; content: string }>("GET", `/api/computer/file?path=${encodeURIComponent(path)}`),
+  rawFile: (path: string) => bytes(`/api/computer/raw?path=${encodeURIComponent(path)}`),
   sleepComputer: () => req("POST", "/api/computer/sleep"),
 
   google: () => req<GoogleStatus>("GET", "/api/connectors/google"),

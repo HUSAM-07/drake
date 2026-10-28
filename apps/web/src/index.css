@@ -227,6 +227,8 @@
   --device-bezel: var(--tone-1);
   /* Behind dialogs and sheets. */
   --overlay: rgb(0 0 0 / 0.32);
+  /* Under previewed web pages and PDFs: white in both themes, since documents assume a white page. */
+  --document: #ffffff;
 
   /* Charts and categorical marks (avatars, foreign-key dots, trace lanes). */
   --chart-1: var(--orange);
@@ -404,6 +406,7 @@
   --color-overlay: var(--overlay);
   --color-device: var(--device);
   --color-device-bezel: var(--device-bezel);
+  --color-document: var(--document);
   /* Context map: the colour of the kind a tile belongs to (set by .cm-tools, .cm-file…). */
   --color-kind: var(--k-fg);
   --color-kind-sub: var(--k-sub);

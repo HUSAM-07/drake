@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { MemoryItem, Skill } from "@shipwith/core";
 import { ApprovalCard, Composer, type Mention } from "../components/Chat";
+import { FilePreview } from "../components/files/FilePreview";
 import { NotificationPanel } from "../components/NotificationCenter";
 import { Markdown } from "../components/Markdown";
 import { Avatar, clock, Empty, Field, Thinking } from "../components/ui";
@@ -165,7 +166,7 @@ export function ComputerPage() {
   const [status, setStatus] = useState<{ provider: string; state: string; detail?: string } | null>(null);
   const [path, setPath] = useState("/workspace");
   const [items, setItems] = useState<{ name: string; type: "file" | "dir"; size?: number }[] | null>(null);
-  const [file, setFile] = useState<{ path: string; content: string } | null>(null);
+  const [file, setFile] = useState<string | null>(null);
   const [err, setErr] = useState("");
   const load = async (p = path) => {
     setErr("");
@@ -221,11 +222,10 @@ export function ComputerPage() {
           </div>
           {file ? (
             <div>
-              <div className="flex items-center gap-2 border-b border-border px-3 py-2 text-[12.5px]">
-                <button className="btn btn-ghost h-7 px-2" onClick={() => setFile(null)}><ArrowLeft size={13} /> Back</button>
-                <span className="font-mono text-muted-foreground">{file.path}</span>
+              <div className="border-b border-border px-3 py-2">
+                <button className="btn btn-ghost h-7 px-2 text-[12.5px]" onClick={() => setFile(null)}><ArrowLeft size={13} /> Back</button>
               </div>
-              <pre className="max-h-[60vh] overflow-auto p-4 font-mono text-[12.5px] whitespace-pre-wrap">{file.content}</pre>
+              <FilePreview path={file} />
             </div>
           ) : (
             <div className="divide-y divide-border">
@@ -238,10 +238,10 @@ export function ComputerPage() {
                 <button
                   key={it.name}
                   className="flex w-full items-center gap-2.5 px-4 py-2 text-left text-[13px] hover:bg-muted"
-                  onClick={async () => {
+                  onClick={() => {
                     const p = `${path === "/" ? "" : path}/${it.name}`;
                     if (it.type === "dir") setPath(p);
-                    else setFile(await api.file(p));
+                    else setFile(p);
                   }}
                 >
                   {it.type === "dir" ? <Folder size={15} className="text-primary" /> : <File size={15} className="text-muted-foreground" />}

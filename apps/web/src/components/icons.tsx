@@ -34,6 +34,7 @@ import {
   Database as PDatabase,
   DotsSixVertical as PDotsSixVertical,
   EnvelopeSimple as PEnvelopeSimple,
+  Eye as PEye,
   EyeSlash as PEyeSlash,
   File as PFile,
   FileText as PFileText,
@@ -171,6 +172,7 @@ export const Copy = icon(PCopy, "Copy");
 export const Cpu = icon(PCpu, "Cpu");
 export const Database = icon(PDatabase, "Database");
 export const ExternalLink = icon(PArrowSquareOut, "ExternalLink");
+export const Eye = icon(PEye, "Eye");
 export const EyeOff = icon(PEyeSlash, "EyeOff");
 export const File = icon(PFile, "File");
 export const FileText = icon(PFileText, "FileText");

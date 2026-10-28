@@ -58,6 +58,7 @@ The tokens come in three layers, and **components only use the third**:
 | `*-subtle` | the colour at 12–15% | same | Tinted backgrounds behind the colour |
 | `chart-1…7` | orange, green, blue, violet, amber, teal, rose | lighter in dark | Categories: trace lanes, context-map kinds, foreign-key dots |
 | `overlay`, `device`, `device-bezel` | | | Dialog backdrops; iPhone mockups |
+| `document` | `#ffffff` | `#ffffff` | Under previewed web pages and PDFs, which assume a white page |
 
 Rules:
 

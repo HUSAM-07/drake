@@ -304,6 +304,25 @@ export class Computer extends DurableObject<Env> {
     return r.stdout;
   }
 
+  /** A file's bytes, for previews (images, PDFs and the like that readFile's text would mangle). */
+  async readRaw(path: string, maxBytes: number): Promise<Uint8Array> {
+    const p = normalize(path);
+    if (!this.container) {
+      const bytes = enc.encode(await this.readFile(p));
+      if (bytes.byteLength > maxBytes) throw new Error(`${p} is too large to preview`);
+      return bytes;
+    }
+    await this.wake();
+    const f = shQuote(p);
+    const proc = await this.container!.exec(["bash", "-c", `[ -f ${f} ] || exit 2; [ "$(stat -c %s -- ${f})" -le ${maxBytes} ] || exit 3; cat -- ${f}`], { stdout: "pipe", stderr: "pipe" });
+    const out = await proc.output();
+    this.touch(false);
+    if (out.exitCode === 2) throw new Error(`No such file: ${p}`);
+    if (out.exitCode === 3) throw new Error(`${p} is too large to preview`);
+    if (out.exitCode !== 0) throw new Error(dec.decode(out.stderr).trim() || `cannot read ${p}`);
+    return new Uint8Array(out.stdout);
+  }
+
   async writeFile(path: string, content: string): Promise<void> {
     const p = normalize(path);
     if (!this.container) {
