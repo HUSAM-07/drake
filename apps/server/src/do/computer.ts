@@ -17,6 +17,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { claudeCodeDriver, defaultDrivers, runCodingJob, shq, splitLines, type CodingJob, type DriverStatus, type ExecResult, type ProcessHandle, type ProcessHost } from "@shipwith/core";
 import type { Env } from "../env";
+import { Terminals, type TerminalProcess } from "./terminal";
 
 const dec = new TextDecoder();
 const enc = new TextEncoder();
@@ -60,9 +61,23 @@ function normalize(path: string, cwd = "/workspace"): string {
 export class Computer extends DurableObject<Env> {
   private sql: SqlStorage;
 
+  /** The owner's terminals (Computer page → Terminal); see terminal.ts. */
+  private terminals: Terminals;
+  private lastTerminalTouch = 0;
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    this.terminals = new Terminals(
+      (size, onOutput, onExit) => (this.container ? this.containerTerminal(size, onOutput, onExit) : Promise.resolve(this.virtualTerminal(onOutput))),
+      () => {
+        // Typing keeps the computer awake; recording it once every half minute is enough.
+        if (Date.now() - this.lastTerminalTouch < 30_000) return;
+        this.lastTerminalTouch = Date.now();
+        this.touch(true);
+      },
+      () => this.sleepAfterMs,
+    );
     this.sql.exec(`CREATE TABLE IF NOT EXISTS vfs (path TEXT PRIMARY KEY, content TEXT NOT NULL, is_dir INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)`);
   }
@@ -169,6 +184,7 @@ export class Computer extends DurableObject<Env> {
   async sleep(): Promise<{ snapshot: string | null }> {
     const c = this.container;
     if (!c || !c.running) return { snapshot: this.kvGet("snapshot") };
+    this.terminals.closeAll("The computer went to sleep.");
     if (this.kvGet("dirty_since")) await this.backup().catch((err) => console.error("workspace backup failed", err));
     let id: string | null = null;
     try {
@@ -364,6 +380,82 @@ export class Computer extends DurableObject<Env> {
         const [t, size, name] = line.split("\t");
         return { name, type: t === "d" ? ("dir" as const) : ("file" as const), size: t === "d" ? undefined : Number(size) };
       });
+  }
+
+  // ------------------------------------------------------------- terminals
+
+  /** The Worker forwards terminal sockets here once it has checked the ticket (api.ts). */
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname === "/api/computer/terminal" && request.headers.get("upgrade") === "websocket") return this.terminals.connect(url);
+    return new Response("not found", { status: 404 });
+  }
+
+  /** A login shell in a real PTY, as the same user and in the same place as the agents' commands. */
+  private async containerTerminal(size: { cols: number; rows: number }, onOutput: (bytes: Uint8Array) => void, onExit: (code: number) => void): Promise<TerminalProcess> {
+    await this.wake();
+    const proc = await this.container!.exec(["bash", "-lc", "export TERM=xterm-256color COLORTERM=truecolor; exec bash -l"], { cwd: "/workspace", pty: size, stdin: "pipe", stdout: "pipe" });
+    const stdin = proc.stdin!.getWriter();
+    void (async () => {
+      const reader = proc.stdout!.getReader();
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        onOutput(value);
+      }
+    })().catch(() => {});
+    proc.exitCode.then(onExit, () => onExit(-1));
+    // Resizing or signalling a process that has already exited throws; a throw in a socket
+    // listener would close the socket, so swallow it.
+    const quietly = (fn: () => void) => {
+      try {
+        fn();
+      } catch {
+        // exited
+      }
+    };
+    return {
+      input: (data) => void stdin.write(enc.encode(data)).catch(() => {}),
+      resize: (cols, rows) => quietly(() => proc.resize(cols, rows)),
+      close: () => quietly(() => proc.kill()),
+    };
+  }
+
+  /** Local dev without a container: a line-at-a-time prompt over the built-in commands. */
+  private virtualTerminal(onOutput: (bytes: Uint8Array) => void): TerminalProcess {
+    const out = (text: string) => onOutput(enc.encode(text.replace(/\r?\n/g, "\r\n")));
+    const prompt = () => out("\x1b[1m/workspace\x1b[0m $ ");
+    let line = "";
+    out("Virtual computer: built-in commands only (ls, cat, echo, pwd, mkdir, rm, wc, date, touch, head, tail).\n");
+    prompt();
+    return {
+      input: (data) => {
+        for (const ch of data) {
+          if (ch === "\r" || ch === "\n") {
+            out("\n");
+            if (line.trim()) {
+              const r = this.virtualExec(line, "/workspace");
+              const text = r.stdout + r.stderr;
+              out(text && !text.endsWith("\n") ? `${text}\n` : text);
+            }
+            line = "";
+            prompt();
+          } else if (ch === "\x7f" || ch === "\b") {
+            if (line) out("\b \b");
+            line = line.slice(0, -1);
+          } else if (ch === "\x03") {
+            line = "";
+            out("^C\n");
+            prompt();
+          } else if (ch >= " ") {
+            line += ch;
+            out(ch);
+          }
+        }
+      },
+      resize: () => {},
+      close: () => {},
+    };
   }
 
   // ------------------------------------------------------------- virtual mode
