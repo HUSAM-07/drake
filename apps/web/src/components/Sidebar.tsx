@@ -290,7 +290,7 @@ export function Sidebar({ onNewGroup, onNewProject, onLogout, onNavigate }: { on
             <NotificationBell className="h-9 flex-1 bg-muted text-foreground-2 hover:bg-secondary" />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <button type="button" className="flex h-9 flex-1 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary-hover data-[state=open]:bg-primary-hover" aria-label="New">
+                <button type="button" className="flex h-9 flex-1 items-center justify-center rounded-full bg-brand text-brand-foreground transition-colors hover:bg-brand-hover data-[state=open]:bg-primary-hover" aria-label="New">
                   <Plus size={17} weight="bold" />
                 </button>
               </DropdownMenuTrigger>

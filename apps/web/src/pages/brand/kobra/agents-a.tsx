@@ -151,7 +151,7 @@ function Composer() {
         Opus 5.5 <ChevronDown size={12} weight="bold" />
       </span>
       <ChatHistoryTrigger />
-      <button type={text ? "submit" : "button"} aria-label={text ? "Send" : "Start voice mode"} className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-ring outline-none">
+      <button type={text ? "submit" : "button"} aria-label={text ? "Send" : "Start voice mode"} className="grid size-9 shrink-0 place-items-center rounded-full bg-brand text-brand-foreground hover:bg-brand-hover focus-visible:ring-2 focus-visible:ring-ring outline-none">
         {text ? <ArrowUp size={16} weight="bold" /> : <Mic size={16} />}
       </button>
     </form>

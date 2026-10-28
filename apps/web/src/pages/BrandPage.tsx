@@ -27,15 +27,15 @@ const SEMANTIC: { group: string; tokens: [string, string][] }[] = [
 ];
 
 const TYPE: [string, string, string][] = [
-  ["font-display text-display-2xl font-medium", "Display 2xl", "PP Lettra Mono 72 / 1.1: the landing hero"],
-  ["font-display text-display-xl font-medium", "Display xl", "PP Lettra Mono 52 / 1.15: section heads"],
-  ["font-display text-display-lg font-medium", "Display lg", "PP Lettra Mono 36 / 1.2: page titles"],
-  ["font-display text-display-md font-medium", "Display md", "PP Lettra Mono 26 / 1.25: card titles"],
-  ["font-display text-display-md font-light", "Ultralight", "PP Lettra Mono Ultralight: the contrast weight"],
-  ["text-[17px]", "Body large", "Switzer 17 / 1.6: intros"],
-  ["text-[15px]", "Body", "Switzer 15 / 1.5: the app's default"],
-  ["text-[13px] text-muted-foreground", "Small", "Switzer 13: meta, captions"],
-  ["eyebrow", "Eyebrow", "JetBrains Mono 12, uppercase, +0.04em"],
+  ["font-display text-display-2xl font-medium", "Display 2xl", "Hanken Grotesk 500, 72 / 1.1: display"],
+  ["font-display text-display-xl font-medium", "Display xl", "Hanken Grotesk 500, 52 / 1.15: section heads"],
+  ["font-display text-display-lg font-medium", "Display lg", "Hanken Grotesk 500, 36 / 1.2: page titles"],
+  ["font-display text-display-md font-medium", "Display md", "Hanken Grotesk 500, 26 / 1.25: card titles"],
+  ["font-brand text-display-md font-medium", "Wordmark face", "PP Lettra Mono Medium: the wordmark only"],
+  ["text-[17px]", "Body large", "Hanken Grotesk 17 / 1.6: intros"],
+  ["text-[15px]", "Body", "Hanken Grotesk 15 / 1.5: the app's default"],
+  ["text-[13px] text-muted-foreground", "Small", "Hanken Grotesk 13: meta, captions"],
+  ["eyebrow", "Eyebrow", "Hanken Grotesk 13, muted, as typed"],
 ];
 
 function Swatch({ token, note }: { token: string; note: string }) {
@@ -135,7 +135,7 @@ export function BrandPage() {
           <div className="eyebrow">Design system</div>
           <h1 className="mt-4 text-display-lg font-medium sm:text-display-xl">shipwith brand guidelines</h1>
           <p className="mt-4 max-w-[62ch] text-[17px] leading-[1.6] text-muted-foreground">
-            Warm paper and ink, one orange used sparingly, Switzer for words and JetBrains Mono for machines, Phosphor icons, and flat surfaces stepped by tone. Everything on this page renders from the live tokens and components ({theme} theme). The rules are in docs/DESIGN.md.
+            White and neutral ink after cloudflare.com, one orange for the one action, Hanken Grotesk for words and Fragment Mono for machines, Phosphor icons, and flat surfaces stepped by tone. Everything on this page renders from the live tokens and components ({theme} theme). The rules are in docs/DESIGN.md.
           </p>
         </div>
 
@@ -166,7 +166,7 @@ export function BrandPage() {
           </div>
         </Block>
 
-        <Block id="type" title="Type" sub="PP Lettra Mono (Pangram Pangram) is the brand face: the wordmark, headings and the odd accent word, Medium with Ultralight for contrast. Switzer (Indian Type Foundry) for body text and UI, JetBrains Mono for code, times, IDs and eyebrows. Weights: 400 body, 500 headings, labels and the wordmark.">
+        <Block id="type" title="Type" sub="Matched to cloudflare.com with open fonts. Hanken Grotesk for body, UI and headings (500, -0.025em), the closest free match to Cloudflare's STK Bureau Sans. Fragment Mono for code, times and IDs, after Apercu Mono. PP Lettra Mono (Pangram Pangram) stays as the wordmark face. Weights: 400 body, 500 headings, labels and the wordmark.">
           <div className="divide-y divide-border rounded-xl bg-card">
             {TYPE.map(([cls, name, spec]) => (
               <div key={name} className="flex flex-col gap-1 px-6 py-5 sm:flex-row sm:items-baseline sm:gap-6">

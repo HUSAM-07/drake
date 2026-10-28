@@ -23,7 +23,7 @@ function apply() {
   document.documentElement.dataset.theme = theme;
   // The status bar and the installed app's title bar follow the page.
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (meta) meta.content = theme === "dark" ? "#14120b" : "#f7f7f4";
+  if (meta) meta.content = theme === "dark" ? "#121212" : "#ffffff";
   for (const l of listeners) l();
 }
 

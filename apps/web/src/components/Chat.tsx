@@ -1117,7 +1117,7 @@ export function Composer({
             <div className="flex-1" />
             {tools?.right}
             <motion.span animate={{ scale: ready ? 1 : 0.9, opacity: ready ? 1 : 0.35 }} transition={liquidSpring} className="relative ml-0.5 shrink-0">
-              <button type="button" className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary-hover disabled:pointer-events-none" disabled={!ready} onClick={submit} aria-label="Send">
+              <button type="button" className="flex h-9 w-9 items-center justify-center rounded-full bg-brand text-brand-foreground transition-colors hover:bg-brand-hover disabled:pointer-events-none" disabled={!ready} onClick={submit} aria-label="Send">
                 <ArrowUp size={18} weight="bold" />
               </button>
             </motion.span>

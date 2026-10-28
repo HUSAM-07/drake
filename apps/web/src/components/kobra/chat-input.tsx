@@ -588,7 +588,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
               disabled={disabled || (primary === "send" && !canSend)}
               data-sound={primary === "send" ? "swoosh" : "tap"}
               onClick={primary === "send" ? undefined : primary === "stop" ? onStop : primary === "listening" ? stopListening : startVoice}
-              className="inline-grid size-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground k-raise outline-none transition-[background-color,transform,opacity] duration-150 hover:bg-primary-hover focus-visible:ring-3 focus-visible:ring-ring/30 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40 motion-reduce:active:scale-100"
+              className="inline-grid size-9 shrink-0 place-items-center rounded-full bg-brand text-brand-foreground k-raise outline-none transition-[background-color,transform,opacity] duration-150 hover:bg-brand-hover focus-visible:ring-3 focus-visible:ring-ring/30 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40 motion-reduce:active:scale-100"
             >
               <AnimatePresence initial={false} mode="popLayout">
                 <motion.span key={primary} className="grid place-items-center" {...morph} transition={{ duration: DUR.fast, ease: EASE }}>
