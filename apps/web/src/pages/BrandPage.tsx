@@ -31,7 +31,7 @@ const TYPE: [string, string, string][] = [
   ["font-display text-display-xl font-medium", "Display xl", "Hanken Grotesk 500, 52 / 1.15: section heads"],
   ["font-display text-display-lg font-medium", "Display lg", "Hanken Grotesk 500, 36 / 1.2: page titles"],
   ["font-display text-display-md font-medium", "Display md", "Hanken Grotesk 500, 26 / 1.25: card titles"],
-  ["font-brand text-display-md font-medium", "Wordmark face", "PP Lettra Mono Medium: the wordmark only"],
+  ["font-brand text-display-md", "Wordmark face", "PP Frama Text Regular: the wordmark only"],
   ["text-[17px]", "Body large", "Hanken Grotesk 17 / 1.6: intros"],
   ["text-[15px]", "Body", "Hanken Grotesk 15 / 1.5: the app's default"],
   ["text-[13px] text-muted-foreground", "Small", "Hanken Grotesk 13: meta, captions"],
@@ -139,7 +139,7 @@ export function BrandPage() {
           </p>
         </div>
 
-        <Block id="logo" title="Logo" sub="Sail: a hull and a stepped sail on the type's grid, with the flare pennant, in the brand orange, as the one accent. On its Night tile in light mode; the tile inverts in dark mode. Keep clear space of half the tile around it, and don't recolour, stretch or put it on busy imagery.">
+        <Block id="logo" title="Logo" sub="Sail: a hull and a stepped sail on a 64-unit grid, with the flare pennant, in the brand orange, as the one accent. On its Night tile in light mode; the tile inverts in dark mode. Keep clear space of half the tile around it, and don't recolour, stretch or put it on busy imagery.">
           <div className="flex flex-wrap items-center gap-8 rounded-xl bg-card p-8">
             <Logo size={64} />
             <Logo size={44} tile={false} />
@@ -147,7 +147,7 @@ export function BrandPage() {
               <Logo size={36} />
               <Wordmark className="text-[30px]" />
             </span>
-            <span className="text-[13px] text-muted-foreground">Wordmark: PP Lettra Mono Medium, lowercase, -0.03em. The mark is the height of two lines of the wordmark when they stack.</span>
+            <span className="text-[13px] text-muted-foreground">Wordmark: PP Frama Text Regular, lowercase, -0.03em. The mark is the height of two lines of the wordmark when they stack.</span>
           </div>
         </Block>
 
@@ -166,7 +166,7 @@ export function BrandPage() {
           </div>
         </Block>
 
-        <Block id="type" title="Type" sub="Matched to cloudflare.com with open fonts. Hanken Grotesk for body, UI and headings (500, -0.025em), the closest free match to Cloudflare's STK Bureau Sans. Fragment Mono for code, times and IDs, after Apercu Mono. PP Lettra Mono (Pangram Pangram) stays as the wordmark face. Weights: 400 body, 500 headings, labels and the wordmark.">
+        <Block id="type" title="Type" sub="Matched to cloudflare.com with open fonts. Hanken Grotesk for body, UI and headings (500, -0.025em), the closest free match to Cloudflare's STK Bureau Sans. Fragment Mono for code, times and IDs, after Apercu Mono. PP Frama Text (Pangram Pangram) is the wordmark face. Weights: 400 body and the wordmark, 500 headings and labels.">
           <div className="divide-y divide-border rounded-xl bg-card">
             {TYPE.map(([cls, name, spec]) => (
               <div key={name} className="flex flex-col gap-1 px-6 py-5 sm:flex-row sm:items-baseline sm:gap-6">
@@ -175,9 +175,6 @@ export function BrandPage() {
                 <span className="shrink-0 text-[12.5px] text-tertiary">{spec}</span>
               </div>
             ))}
-            <div className="px-6 py-5">
-              <span className="font-accent text-[32px] italic">PP Lettra Mono italic, for one word at a time.</span>
-            </div>
           </div>
         </Block>
 
