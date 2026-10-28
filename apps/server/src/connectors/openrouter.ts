@@ -8,7 +8,24 @@ export interface OpenRouterKeyInfo {
   label: string | null;
   limit: number | null;
   usage: number | null;
+  /** What the key has spent (USD) and the caps on it, for the agent limits card. */
+  spend: OpenRouterSpend;
 }
+
+export interface OpenRouterSpend {
+  daily: number | null;
+  weekly: number | null;
+  monthly: number | null;
+  limitRemaining: number | null;
+  /** "daily" | "weekly" | "monthly", or null when the key's limit never resets. */
+  limitReset: string | null;
+  /** Every budget OpenRouter enforces on the key, in the order it checks them. */
+  budgets: { scope: string; limit: number; spend: number; resetInterval: string | null; resetsAt: string | null }[];
+  /** Free models: requests today against the daily allowance. */
+  freeRequests: { used: number; limit: number } | null;
+}
+
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
 export interface OpenRouterKeyPublic {
   last4: string;
@@ -26,8 +43,25 @@ export async function checkOpenRouterKey(env: Env, key: string): Promise<OpenRou
   const res = await fetch(`${base(env)}/key`, { signal: AbortSignal.timeout(30_000), headers: { authorization: `Bearer ${key}` } });
   if (res.status === 401 || res.status === 403) return null;
   if (!res.ok) throw new Error(`OpenRouter key check failed (${res.status})`);
-  const { data } = (await res.json()) as { data?: Partial<OpenRouterKeyInfo> };
-  return { label: data?.label ?? null, limit: data?.limit ?? null, usage: data?.usage ?? null };
+  const { data } = (await res.json()) as { data?: Record<string, any> };
+  const budgets = Array.isArray(data?.budgets) ? data.budgets : [];
+  const free = data?.free_model_daily_requests;
+  return {
+    label: data?.label ?? null,
+    limit: num(data?.limit),
+    usage: num(data?.usage),
+    spend: {
+      daily: num(data?.usage_daily),
+      weekly: num(data?.usage_weekly),
+      monthly: num(data?.usage_monthly),
+      limitRemaining: num(data?.limit_remaining),
+      limitReset: typeof data?.limit_reset === "string" ? data.limit_reset : null,
+      budgets: budgets
+        .filter((b: any) => num(b?.limit_usd) != null)
+        .map((b: any) => ({ scope: String(b.scope ?? ""), limit: b.limit_usd, spend: num(b.spend_usd) ?? 0, resetInterval: b.reset_interval ?? null, resetsAt: b.resets_at ?? null })),
+      freeRequests: num(free?.limit) != null ? { used: num(free.used) ?? 0, limit: free.limit } : null,
+    },
+  };
 }
 
 /** Second half of OpenRouter's OAuth PKCE flow: trades the callback code for a user-owned key. */

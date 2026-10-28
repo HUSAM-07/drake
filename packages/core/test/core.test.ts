@@ -108,6 +108,19 @@ describe("context", () => {
     expect(msgs.at(-1)).toMatchObject({ role: "tool", tool_call_id: "c1" });
   });
 
+  it("lists every attachment with its link but sends only images as image parts", () => {
+    const img = { id: "img_1", kind: "image" as const, name: "cat.png", mime: "image/png", size: 2048, url: "https://x/f/img_1/s" };
+    const doc = { id: "fil_1", kind: "file" as const, name: "notes.pdf", mime: "application/pdf", size: 3 * 1024 * 1024, url: "https://x/f/fil_1/s" };
+    const [withBoth] = transcriptToMessages([mk("user", "look", { attachments: [img, doc] })], "UTC");
+    const parts = withBoth.content as { type: string; text?: string }[];
+    expect(parts.filter((p) => p.type === "image_url")).toHaveLength(1);
+    expect(parts[0].text).toContain("notes.pdf (application/pdf, 3.0 MB): https://x/f/fil_1/s");
+    expect(parts[0].text).toContain("download it onto your computer");
+    const [fileOnly] = transcriptToMessages([mk("user", "read this", { attachments: [doc] })], "UTC");
+    expect(typeof fileOnly.content).toBe("string");
+    expect(fileOnly.content).toContain("https://x/f/fil_1/s");
+  });
+
   it("keeps the system prompt stable and puts time in the wake envelope", () => {
     const sys1 = buildSystemPrompt({ bot, coreMemory: [], skills: [], team: [] });
     const sys2 = buildSystemPrompt({ bot, coreMemory: [], skills: [], team: [] });

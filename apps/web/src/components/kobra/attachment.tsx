@@ -33,9 +33,9 @@ export function fileKind(name: string): FileKind {
   return KIND_BY_EXT[ext] ?? "other";
 }
 
-const KIND_ICON: Record<FileKind, IconComponent> = { image: FileImage, pdf: FilePdf, doc: FileDoc, xls: FileXls, ppt: FilePpt, zip: FileZip, code: FileCode, other: File };
+export const KIND_ICON: Record<FileKind, IconComponent> = { image: FileImage, pdf: FilePdf, doc: FileDoc, xls: FileXls, ppt: FilePpt, zip: FileZip, code: FileCode, other: File };
 /** Each type gets a chart hue so a row of files reads at a glance. */
-const KIND_TINT: Record<FileKind, string> = {
+export const KIND_TINT: Record<FileKind, string> = {
   image: "bg-chart-6/12 text-chart-6",
   pdf: "bg-chart-7/12 text-chart-7",
   doc: "bg-chart-3/12 text-chart-3",

@@ -142,7 +142,7 @@ glyph. Swapping a glyph is a one-line change, and the guard rejects any other ic
 | **Magic UI** | iphone (with live children), marquee, number-ticker, blur-fade, terminal | MIT |
 | **AffectUI** (free components only) | email-draft-clean (the Gmail approval card), thinking-loader (the "working" pill) | MIT |
 | **Spectrum UI** | Reference for agent blocks (approval card, status tracker, agent steps) | Apache-2.0 |
-| **BoardUI** | Mostly reference: its React Aria base would duplicate shadcn. The settings modal, Marketplace, notification center and multi-agent chat follow its structure, rebuilt with our primitives (its multi-agent chat template is Pro, so nothing is copied). One exception is installed: **Tree View** (`npx boardui add tree-view`, now `components/ui/tree-view.tsx`), for the chat panel's Files tab. It brings `react-aria-components` (Apache-2.0), loaded only with that tab | MIT |
+| **BoardUI** | Mostly reference: its React Aria base would duplicate shadcn. The settings modal, Marketplace, notification center and multi-agent chat follow its structure, rebuilt with our primitives (its multi-agent chat template is Pro, so nothing is copied). One exception is installed: **Tree View** (`npx boardui add tree-view`, now `components/ui/tree-view.tsx`), for the chat panel's Files tab. It brings `react-aria-components` (Apache-2.0), loaded only with that tab. The Agent Limits Card, the composer's status tab and the attachment tiles follow BoardUI Pro components' public behaviour and are our own builds; nothing is copied | MIT |
 | **Kobra** ([kobra.systems](https://kobra.systems/components)) | All 84 components, rebuilt in `components/kobra/` (one file per component, shared bits in `_shared.tsx`) and shown on /brand. The ten free ones were read for behaviour and rewritten; the paid ones are original implementations from their observed behaviour and public props, nothing copied | Free tier: Kobra's licence; Pro: not used |
 
 They install through the registries in `apps/web/components.json`:
@@ -175,7 +175,11 @@ context map, so ours stay our own designs.
   a name chip under each reply, and the reply actions (Copy, Helpful, Unhelpful, Read aloud) that
   show on hover and stay visible on touch screens; wake chips, tool chips and run receipts;
 - the composer: the input on top, then a toolbar of Add (files, goal, plan mode, connectors),
-  Permission, Model (a provider rail plus search), the mic and Send; `@` mentions and the project chip;
+  Permission, Model (a provider rail plus search), the mic and Send; `@` mentions; a status tab
+  tucked behind its top edge (the project's git branch and folder, and a context-window ring);
+  and attachment tiles (56px, any file type, a ring that traces the upload);
+- the agent limits card, from the context ring: the context window split by bucket (expands to
+  each bucket and its members) and the plan's usage limits;
 - the agent editor: the character (expression wheel, shape arc, colours), Name / Label /
   Description rows, Language, Notifications and Voice;
 - the settings modal: a left nav (an icon rail on phones) and the Marketplace (teammates row,

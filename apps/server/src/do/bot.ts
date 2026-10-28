@@ -497,7 +497,7 @@ export class BotAgent extends DurableObject<Env> {
     const r = await this.wake({
       kind: "user_message",
       // The inbox text feeds the router and coalescing; mention images so an image-only message isn't empty.
-      text: input.text || `(sent ${input.attachments?.length ?? 0} image${input.attachments?.length === 1 ? "" : "s"})`,
+      text: input.text || `(sent ${input.attachments?.length ?? 0} attachment${input.attachments?.length === 1 ? "" : "s"})`,
       surface: input.surface,
       author: input.author,
       thread,

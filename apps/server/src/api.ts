@@ -60,9 +60,10 @@ import { listModels, providerCredentials, providerStatuses, proxyProblem, remove
 import { getConnector, once, putConnector } from "./connectors/store";
 import { saveSupabase, SupabaseError, type SupabaseProject } from "./connectors/supabase";
 import { boardTasks, getProject, listProjects, migrateSections, toProject, uniqueSlug, type ProjectRow } from "./board";
-import { IMAGE_TYPES, loadAttachments, MAX_PREVIEW_BYTES, MAX_UPLOAD_BYTES, storeImage, verifyFileSig } from "./files";
+import { IMAGE_TYPES, loadAttachments, MAX_FILE_UPLOAD_BYTES, MAX_PREVIEW_BYTES, MAX_UPLOAD_BYTES, storeUpload, UPLOAD_ID, verifyFileSig } from "./files";
 import { createLinkCode, handleTelegramUpdate, setupTelegram, type TelegramConfig } from "./connectors/telegram";
 import type { AccountRow, AccountSettings, BotRow, Env } from "./env";
+import { entitlements } from "./plans";
 import { codingApi, codingPublic } from "./coding-api";
 import { mcpPublic } from "./mcp";
 import { listNotifications, markNotificationsRead, pruneNotifications } from "./notifications";
@@ -232,16 +233,22 @@ export async function createBot(env: Env, accountId: string, input: Partial<{ na
 app.get("/api/health", (c) => c.json({ ok: true, name: "shipwith", engine: c.env.RUN_ENGINE, llm: "byok", at: Date.now() }));
 
 // Signed file links (see files.ts): fetched by <img> tags, the model provider and the bots' computers.
+// Only images are served as what they are. Any other file is an opaque download with a sandbox
+// CSP, so an uploaded page or script can never run on this origin (the session token lives here).
 app.get("/f/:id/:sig", async (c) => {
   const { id, sig } = c.req.param();
-  if (!/^img_[a-z0-9]+$/.test(id) || !(await verifyFileSig(c.env, id, sig))) return c.text("not found", 404);
+  if (!UPLOAD_ID.test(id) || !(await verifyFileSig(c.env, id, sig))) return c.text("not found", 404);
   const obj = await c.env.FILES.get(`uploads/${id}`);
   if (!obj) return c.text("not found", 404);
+  const mime = obj.httpMetadata?.contentType ?? "application/octet-stream";
+  const image = id.startsWith("img_") && IMAGE_TYPES.has(mime);
+  const name = obj.customMetadata?.name || id;
   return new Response(obj.body, {
     headers: {
-      "content-type": obj.httpMetadata?.contentType ?? "application/octet-stream",
+      "content-type": image ? mime : "application/octet-stream",
       "cache-control": "private, max-age=31536000, immutable",
       "x-content-type-options": "nosniff",
+      ...(image ? {} : { "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`, "content-security-policy": "default-src 'none'; sandbox" }),
     },
   });
 });
@@ -469,7 +476,8 @@ api.get("/me", async (c) => {
   const a = c.get("account");
   const providers = await allProviders(c.env, a);
   const openrouter = { connected: providers.openrouter.connected, last4: providers.openrouter.last4 ?? null };
-  return c.json({ id: a.id, email: a.email, name: a.name, settings: JSON.parse(a.settings || "{}"), openrouter, providers });
+  const { plan } = await entitlements(c.env, a.id);
+  return c.json({ id: a.id, email: a.email, name: a.name, plan, settings: JSON.parse(a.settings || "{}"), openrouter, providers });
 });
 
 api.post("/auth/logout", async (c) => {
@@ -549,9 +557,13 @@ api.get("/keys/openrouter", async (c) => {
   const key = await getOpenRouterKey(c.env, a.id);
   const sharedKey = sharedKeyAllowed(c.env, a.email);
   const authUrl = c.env.OPENROUTER_AUTH_URL ?? "https://openrouter.ai/auth";
-  if (!key) return c.json({ connected: sharedKey, sharedKey, authUrl });
+  if (!key) {
+    // On the server's key: its owner sees what it has spent.
+    const info = sharedKey && c.env.OPENROUTER_API_KEY ? await checkOpenRouterKey(c.env, c.env.OPENROUTER_API_KEY).catch(() => null) : null;
+    return c.json({ connected: sharedKey, sharedKey, authUrl, usage: info?.usage ?? null, limit: info?.limit ?? null, spend: info?.spend ?? null });
+  }
   const info = await checkOpenRouterKey(c.env, key.key).catch(() => null);
-  return c.json({ connected: true, sharedKey, authUrl, ...key.public, valid: !!info, usage: info?.usage ?? null, limit: info?.limit ?? null });
+  return c.json({ connected: true, sharedKey, authUrl, ...key.public, valid: !!info, usage: info?.usage ?? null, limit: info?.limit ?? null, spend: info?.spend ?? null });
 });
 
 api.put("/keys/openrouter", async (c) => {
@@ -892,16 +904,20 @@ api.post("/bots/:id/messages", async (c) => {
 });
 
 // Raw image body; name and pixel size ride in headers (the web app measures them while resizing).
+// Attachments: images (PNG, JPEG, WebP, GIF up to 10 MB) go to the model's vision as well; any
+// other file (up to 25 MB) is listed for the bot to download onto its computer.
 api.post("/uploads", async (c) => {
-  const mime = (c.req.header("content-type") ?? "").split(";")[0].trim().toLowerCase();
-  if (!IMAGE_TYPES.has(mime)) return c.json({ error: "unsupported_type", detail: "Upload a PNG, JPEG, WebP or GIF image." }, 415);
-  if (Number(c.req.header("content-length") ?? 0) > MAX_UPLOAD_BYTES) return c.json({ error: "too_large", detail: "Images can be up to 10 MB." }, 413);
+  const mime = (c.req.header("content-type") ?? "").split(";")[0].trim().toLowerCase() || "application/octet-stream";
+  const image = IMAGE_TYPES.has(mime);
+  const max = image ? MAX_UPLOAD_BYTES : MAX_FILE_UPLOAD_BYTES;
+  const tooLarge = () => c.json({ error: "too_large", detail: image ? "Images can be up to 10 MB." : "Files can be up to 25 MB." }, 413);
+  if (Number(c.req.header("content-length") ?? 0) > max) return tooLarge();
   const bytes = await c.req.arrayBuffer();
   if (bytes.byteLength === 0) return c.json({ error: "empty_upload" }, 400);
-  if (bytes.byteLength > MAX_UPLOAD_BYTES) return c.json({ error: "too_large", detail: "Images can be up to 10 MB." }, 413);
+  if (bytes.byteLength > max) return tooLarge();
   const dim = (h: string) => Math.max(0, Math.min(100_000, Number(c.req.header(h)) || 0)) || undefined;
-  const name = decodeURIComponent(c.req.header("x-file-name") ?? "").replace(/[^\w.\- ]+/g, "_").slice(0, 120) || "image";
-  return c.json(await storeImage(c.env, c.get("account").id, bytes, { mime, name, width: dim("x-image-width"), height: dim("x-image-height") }), 201);
+  const name = decodeURIComponent(c.req.header("x-file-name") ?? "").replace(/[^\w.\- ]+/g, "_").slice(0, 120) || (image ? "image" : "file");
+  return c.json(await storeUpload(c.env, c.get("account").id, bytes, { mime, name, width: image ? dim("x-image-width") : undefined, height: image ? dim("x-image-height") : undefined }), 201);
 });
 
 api.post("/bots/:id/read", async (c) => {
