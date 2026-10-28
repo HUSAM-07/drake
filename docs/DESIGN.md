@@ -80,7 +80,7 @@ Rules:
 | **Hanken Grotesk** (variable, 100–900, and italic) | SIL OFL 1.1, via Fontsource (latin, latin-ext) | Body, UI and every heading (`font-sans`, `font-display`). The closest open match to cloudflare.com's STK Bureau Sans |
 | **Fragment Mono** (400, and italic) | SIL OFL 1.1, via Fontsource (latin, latin-ext) | Code, SQL, times, IDs, the terminal (`font-mono`). Closest to Cloudflare's Apercu Mono |
 | **JetBrains Mono** | JetBrains, SIL OFL 1.1 | The mono fallback for symbols Fragment's subsets lack (arrows, box drawing) |
-| **PP Frama Text** (Regular) | Pangram Pangram, [EULA](https://pangrampangram.com/pages/eula): needs a Web and a Logo licence | The wordmark only (`font-brand`) |
+| **PP Frama Text** (Regular) | Pangram Pangram, [EULA](https://pangrampangram.com/pages/eula): Web and Logo licences (bought) | The wordmark only (`font-brand`) |
 
 - **Weights:** 400 for body and the wordmark; 500 for headings (−0.025em) and labels.
 - **Scale:** on a 15px root that becomes 16px from 900px wide. The landing page sets its own
@@ -101,8 +101,9 @@ licences beside them.
 - **Hanken Grotesk, Fragment Mono, JetBrains Mono (OFL):** free to self-host, subset and ship;
   keep the licence files with them. Cloudflare's own faces (STK Bureau Sans, FT Kunst Grotesk,
   Apercu Mono Pro) are licensed to Cloudflare and must not be copied from their site.
-- **PP Frama (Pangram Pangram):** a paid licence. Web embedding needs a Web licence per domain
-  (priced by monthly pageviews), and the wordmark needs a Logo licence. Only the one face the site
+- **PP Frama (Pangram Pangram):** paid licences, bought: a Web licence for app.shipwith.si
+  (per domain, priced by monthly pageviews; a new domain needs its own) and a Logo licence for
+  the wordmark. Only the one face the site
   uses ships: PP Frama Text Regular, the foundry's OTF converted to WOFF2 losslessly (the EULA
   allows format conversion). It isn't subset: the EULA forbids modifying the font files and
   doesn't mention subsetting. If the foundry supplies WOFF2 files with the web licence, use those
