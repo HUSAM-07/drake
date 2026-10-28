@@ -71,6 +71,17 @@ async function bytes(path: string): Promise<ArrayBuffer> {
 
 export type Entry = TranscriptEntry & { seq?: number };
 
+/** The Queue view: each agent's active run, waiting wakes and its runs over the last day. */
+export interface QueueSnapshot {
+  at: number;
+  agents: {
+    botId: string;
+    active: { id: string; status: string; steps: number; startedAt: number } | null;
+    waiting: { id: string; kind: string; text: string; receivedAt: number }[];
+    runs: { id: string; status: string; startedAt: number; endedAt: number | null; waitedFrom: number }[];
+  }[];
+}
+
 /** A message of yours waiting for a running agent's next step. */
 export interface PendingNote {
   id: string;
@@ -228,6 +239,7 @@ export const api = {
   read: (id: string) => req("POST", `/api/bots/${id}/read`),
   runs: (id: string, limit = 30) => req<RunRecord[]>("GET", `/api/bots/${id}/runs?limit=${limit}`),
   cancelRun: (id: string, runId: string) => req<RunRecord>("POST", `/api/bots/${id}/runs/${runId}/cancel`),
+  queue: () => req<QueueSnapshot>("GET", "/api/queue"),
   /** Steering: notes waiting for a running agent's next step, and taking one back. */
   pendingNotes: (id: string) => req<PendingNote[]>("GET", `/api/bots/${id}/inbox`),
   retractNote: (id: string, eventId: string) => req("DELETE", `/api/bots/${id}/inbox/${eventId}`),

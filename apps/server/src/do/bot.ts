@@ -539,6 +539,36 @@ export class BotAgent extends DurableObject<Env> {
     return { eventId: evId, runId, queued: false, duplicate: false };
   }
 
+  // ================================================================ queue
+
+  /**
+   * For the account's Queue view: the active run, what's waiting, and the runs since `since`, each
+   * with when its first wake arrived (so the page can work out waits, throughput and depth).
+   */
+  queueSnapshot(since: number): {
+    active: { id: string; status: string; steps: number; startedAt: number } | null;
+    waiting: { id: string; kind: string; text: string; receivedAt: number }[];
+    runs: { id: string; status: string; startedAt: number; endedAt: number | null; waitedFrom: number }[];
+  } {
+    const active = this.activeRun();
+    const waiting = this.sql
+      .exec<InboxRow>(`SELECT * FROM inbox WHERE status = 'pending' ORDER BY received_at`)
+      .toArray()
+      .map((r) => ({ id: r.id, kind: r.kind, text: r.text.replace(/\s+/g, " ").slice(0, 160), receivedAt: r.received_at }));
+    const firstWake = new Map(
+      this.sql
+        .exec<{ run_id: string; first: number }>(`SELECT run_id, MIN(received_at) AS first FROM inbox WHERE run_id IS NOT NULL AND received_at >= ? GROUP BY run_id`, since - 3_600_000)
+        .toArray()
+        .map((r) => [r.run_id, r.first]),
+    );
+    const runs = this.sql
+      .exec<{ data: string }>(`SELECT data FROM runs WHERE started_at >= ? ORDER BY started_at`, since)
+      .toArray()
+      .map((r) => JSON.parse(r.data) as RunRecord)
+      .map((r) => ({ id: r.id, status: r.status, startedAt: r.startedAt, endedAt: r.endedAt ?? null, waitedFrom: Math.min(firstWake.get(r.id) ?? r.startedAt, r.startedAt) }));
+    return { active: active && { id: active.id, status: active.status, steps: active.steps, startedAt: active.startedAt }, waiting, runs };
+  }
+
   // ================================================================ steering
 
   /** Your messages waiting for the running agent's next step (the steering card's queue). */

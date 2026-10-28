@@ -184,6 +184,10 @@ context map, so ours stay our own designs.
 - the steering card, above the composer while an agent works (after AffectUI's Agent Steering,
   rebuilt, nothing copied): what it's doing now, Stop, and your notes queued for its next step,
   each with Now (interrupt) and ×; Enter joins the next step, ⌘/Ctrl+Enter interrupts;
+- the Queue page (account menu → Queue; after AffectUI's Agent Queue, rebuilt, read-only):
+  waiting, running (agents busy of all), throughput and wait p95; the waiting wakes; each
+  agent as a lane whose current run grows as a bar; done and failed today; a 30-minute depth
+  chart;
 - the agent limits card, from the context ring: the context window split by bucket (expands to
   each bucket and its members) and the plan's usage limits;
 - the agent editor: the character (expression wheel, shape arc, colours), Name / Label /

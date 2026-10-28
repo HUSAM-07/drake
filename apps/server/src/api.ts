@@ -961,6 +961,16 @@ api.get("/bots/:id/runs/:runId/trace", async (c) => {
   return t ? send(t) : notFound(c);
 });
 
+// The Queue view: every agent's active run, waiting wakes and the last day's runs, read-only.
+api.get("/queue", async (c) => {
+  const rows = await c.env.DB.prepare(`SELECT id FROM bots WHERE account_id = ?`).bind(c.get("account").id).all<{ id: string }>();
+  const since = Date.now() - 86_400_000;
+  const agents = await Promise.all(
+    (rows.results ?? []).map(async (r) => ({ botId: r.id, ...(await botStub(c.env, r.id).queueSnapshot(since)) })),
+  );
+  return c.json({ at: Date.now(), agents });
+});
+
 // Steering: notes waiting for a running agent's next step, and taking one back.
 api.get("/bots/:id/inbox", async (c) => {
   const r = await ownBot(c);
