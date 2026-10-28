@@ -14,6 +14,10 @@ import type { CodingEvent } from "./coding";
 export type ServerEvent =
   | { type: "hello"; accountId: string; at: number }
   | { type: "message"; botId: string; entry: TranscriptEntry }
+  /** A message left the transcript (a queued note taken back before the agent read it). */
+  | { type: "message.removed"; botId: string; entryId: string }
+  /** Messages waiting for a running agent's next step changed; clients refetch them. */
+  | { type: "inbox.updated"; botId: string }
   | { type: "run.status"; botId: string; run: RunRecord }
   | { type: "run.step"; botId: string; runId: string; step: string; detail?: string }
   /** Live state of a long tool call (the whole state each time, so a missed event loses nothing). */

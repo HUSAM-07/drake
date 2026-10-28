@@ -961,6 +961,17 @@ api.get("/bots/:id/runs/:runId/trace", async (c) => {
   return t ? send(t) : notFound(c);
 });
 
+// Steering: notes waiting for a running agent's next step, and taking one back.
+api.get("/bots/:id/inbox", async (c) => {
+  const r = await ownBot(c);
+  return r ? c.json(await botStub(c.env, r.id).pendingNotes()) : notFound(c);
+});
+api.delete("/bots/:id/inbox/:eventId", async (c) => {
+  const r = await ownBot(c);
+  if (!r) return notFound(c);
+  return (await botStub(c.env, r.id).retractNote(c.req.param("eventId"))) ? c.json({ ok: true }) : c.json({ error: "not_pending", detail: "The agent already read that note." }, 409);
+});
+
 api.post("/bots/:id/runs/:runId/cancel", async (c) => {
   const r = await ownBot(c);
   return r ? c.json(await botStub(c.env, r.id).cancelRun(c.req.param("runId"))) : notFound(c);

@@ -37,6 +37,7 @@ import { MessageActions } from "./chat/MessageActions";
 import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 import { AttachmentStrip, SentAttachments, type PendingAttachment } from "./chat/ComposerAttachments";
 import { ComposerStatus } from "./chat/ComposerStatus";
+import { SteeringCard } from "./chat/SteeringCard";
 import { isWidgetData, type Approval, type Attachment, type BotSummary, type BrowserResult, type MigrationView, type RunRecord, type SupabaseStatus, type ToolCall, type WidgetData } from "@shipwith/core";
 import type { Entry } from "../lib/api";
 import { api } from "../lib/api";
@@ -770,7 +771,9 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
         allowAttachments
         mentions={mentions}
         commands={commands}
-        placeholder={mentions.length ? "Ask anything, @ for connectors, / for views" : `Message ${bot.name}, or / for views`}
+        placeholder={working ? `Steer ${bot.name}…` : mentions.length ? "Ask anything, @ for connectors, / for views" : `Message ${bot.name}, or / for views`}
+        above={<SteeringCard bot={bot} />}
+        onInterrupt={() => actions.interrupt(bot.id)}
         status={<ComposerStatus bot={bot} project={project} busy={working} />}
         onSend={(t, attachments) => actions.send(bot.id, t, attachments)}
         toolbar={(c) => ({
@@ -787,7 +790,6 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
             </>
           ),
         })}
-        hint={working ? "Working — new messages join the current run" : undefined}
         notice={
           needsKey &&
           (provider === "claude-code" ? (
@@ -866,6 +868,8 @@ export function Composer({
   commands = [],
   chip,
   status,
+  above,
+  onInterrupt,
   toolbar,
 }: {
   placeholder: string;
@@ -883,6 +887,10 @@ export function Composer({
   chip?: ReactNode;
   /** A strip tucked behind the composer's top edge (branch, project, context). */
   status?: ReactNode;
+  /** A card above the composer (steering a running agent). */
+  above?: ReactNode;
+  /** ⌘/Ctrl+Enter: send, then interrupt the current run so the message acts now. */
+  onInterrupt?: () => void;
   /** Controls under the input (Add, Permission, Model, mic), given a handle on the composer. */
   toolbar?: (c: ComposerControls) => { left?: ReactNode; right?: ReactNode };
 }) {
@@ -1005,6 +1013,7 @@ export function Composer({
           )}
         </AnimatePresence>
         {notice && <div className="mb-2">{notice}</div>}
+        {above}
         <AnimatePresence>
           {open && (
             <motion.div
@@ -1112,6 +1121,12 @@ export function Composer({
                 if (open && e.key === "Escape") {
                   e.preventDefault();
                   setDismissed(text);
+                  return;
+                }
+                if (onInterrupt && e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  submit();
+                  onInterrupt();
                   return;
                 }
                 // Touch keyboards have no Shift+Enter: there Return is a new line and Send sends.

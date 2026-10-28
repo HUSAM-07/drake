@@ -532,10 +532,35 @@ export class BotAgent extends DurableObject<Env> {
     const active = this.activeRun();
     if (active) {
       // Coalesce: the active run folds this event in at its next model step.
+      this.emitNow({ type: "inbox.updated", botId: this.config().id });
       return { eventId: evId, runId: active.id, queued: true, duplicate: false };
     }
     const runId = await this.kick();
     return { eventId: evId, runId, queued: false, duplicate: false };
+  }
+
+  // ================================================================ steering
+
+  /** Your messages waiting for the running agent's next step (the steering card's queue). */
+  pendingNotes(): { id: string; entryId: string | null; text: string; receivedAt: number }[] {
+    return this.sql
+      .exec<InboxRow>(`SELECT * FROM inbox WHERE status = 'pending' AND kind = 'user_message' ORDER BY received_at`)
+      .toArray()
+      .map((r) => ({ id: r.id, entryId: (r.meta ? (JSON.parse(r.meta) as { entryId?: string }).entryId : null) ?? null, text: r.text, receivedAt: r.received_at }));
+  }
+
+  /** Takes back a note the agent hasn't read yet: out of the queue and out of the transcript. */
+  retractNote(eventId: string): boolean {
+    const row = this.sql.exec<InboxRow>(`SELECT * FROM inbox WHERE id = ? AND status = 'pending' AND kind = 'user_message'`, eventId).toArray()[0];
+    if (!row) return false;
+    this.sql.exec(`UPDATE inbox SET status = 'skipped' WHERE id = ?`, eventId);
+    const entryId = row.meta ? (JSON.parse(row.meta) as { entryId?: string }).entryId : undefined;
+    if (entryId) {
+      this.sql.exec(`DELETE FROM transcript WHERE id = ? AND kind = 'user'`, entryId);
+      this.emitNow({ type: "message.removed", botId: this.config().id, entryId });
+    }
+    this.emitNow({ type: "inbox.updated", botId: this.config().id });
+    return true;
   }
 
   private rowToEvent(r: InboxRow): WakeEvent {
@@ -1118,6 +1143,7 @@ export class BotAgent extends DurableObject<Env> {
       takeNewEvents(runId, thread) {
         const rows = self.sql.exec<InboxRow>(`SELECT * FROM inbox WHERE status = 'pending' AND thread = ? ORDER BY received_at`, thread).toArray();
         for (const r of rows) self.sql.exec(`UPDATE inbox SET status = 'running', run_id = ? WHERE id = ?`, runId, r.id);
+        if (rows.length) self.emitNow({ type: "inbox.updated", botId: self.config().id });
         return rows.map((r) => ({ ...self.rowToEvent(r), runId, status: "running" as const }));
       },
       markEvents(runId, status) {

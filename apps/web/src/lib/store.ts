@@ -3,7 +3,7 @@ import { useRef, useSyncExternalStore } from "react";
 import { toast as sonner } from "sonner";
 import type { Approval, Attachment, BotSummary, Group, MemoryItem, Notification, Project, RunRecord, ServerEvent, Span, Task } from "@shipwith/core";
 import { getToastCategories } from "./notifyPrefs";
-import { api, getToken, type Board, type Entry, type Me, type ProjectInput, type SupabaseStatus } from "./api";
+import { api, getToken, type Board, type Entry, type Me, type PendingNote, type ProjectInput, type SupabaseStatus } from "./api";
 
 export interface Activity {
   step: string;
@@ -23,6 +23,8 @@ export interface State {
   projects: Project[];
   /** Live state of long tool calls (the migration card), by tool call id. */
   progress: Record<string, unknown>;
+  /** Your notes waiting for a running agent's next step (the steering card), by bot id. */
+  notes: Record<string, PendingNote[]>;
   /** Trace spans pushed live, by run id then span id (the trace page merges them over its load). */
   spans: Record<string, Record<string, Span>>;
   supabase: SupabaseStatus | null;
@@ -46,6 +48,7 @@ let state: State = {
   groupMessages: {},
   projects: [],
   progress: {},
+  notes: {},
   spans: {},
   supabase: null,
   boards: {},
@@ -262,6 +265,22 @@ export const board = {
 // ---------------------------------------------------------------- actions
 
 export const actions = {
+  /** Reload a bot's queued notes (on open, and whenever the server says they changed). */
+  async loadNotes(botId: string) {
+    const notes = await api.pendingNotes(botId).catch(() => null);
+    if (notes) set((s) => ({ notes: { ...s.notes, [botId]: notes } }));
+  },
+  /** Take back a note the agent hasn't read yet. */
+  async retractNote(botId: string, eventId: string) {
+    set((s) => ({ notes: { ...s.notes, [botId]: (s.notes[botId] ?? []).filter((n) => n.id !== eventId) } }));
+    await api.retractNote(botId, eventId).catch((err) => toast((err as Error).message, "err"));
+    void actions.loadNotes(botId);
+  },
+  /** Interrupt now: stop the current run; the queued notes start the next one straight away. */
+  async interrupt(botId: string) {
+    const run = state.runs[botId];
+    if (run && ["queued", "running", "waiting_approval"].includes(run.status)) await api.cancelRun(botId, run.id).catch((err) => toast((err as Error).message, "err"));
+  },
   async boot() {
     // Projects first: loading them turns any old sidebar sections into projects before bots are read.
     const projects = await api.projects();
@@ -453,6 +472,12 @@ function handle(e: ServerEvent) {
       break;
     case "group.message":
       set((s) => ({ groupMessages: s.groupMessages[e.groupId] ? { ...s.groupMessages, [e.groupId]: upsertEntry(s.groupMessages[e.groupId], e.entry)! } : s.groupMessages }));
+      break;
+    case "message.removed":
+      set((s) => ({ messages: s.messages[e.botId] ? { ...s.messages, [e.botId]: s.messages[e.botId].filter((m) => m.id !== e.entryId) } : s.messages }));
+      break;
+    case "inbox.updated":
+      void actions.loadNotes(e.botId);
       break;
     case "tool.progress":
       set((s) => ({ progress: { ...s.progress, [e.toolCallId]: e.data } }));
