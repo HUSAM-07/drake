@@ -234,7 +234,7 @@ export function DocumentAgentComposer({
           aria-label="Send"
           data-sound="tap"
           disabled={disabled || !text.trim()}
-          className="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground outline-none transition-opacity hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-35"
+          className="grid size-8 shrink-0 place-items-center rounded-full bg-brand text-brand-foreground outline-none transition-opacity hover:bg-brand-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-35"
         >
           <ArrowUp size={15} weight="bold" />
         </button>
@@ -431,7 +431,7 @@ export function DocumentAgentDocument({ children, className, ...props }: HTMLAtt
                 type="submit"
                 aria-label="Send the change"
                 disabled={!instruction.trim()}
-                className="grid size-7 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground outline-none hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-35"
+                className="grid size-7 shrink-0 place-items-center rounded-full bg-brand text-brand-foreground outline-none hover:bg-brand-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-35"
               >
                 <ArrowUp size={13} weight="bold" />
               </button>

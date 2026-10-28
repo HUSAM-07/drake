@@ -177,7 +177,7 @@ function SelectionMenu({ editor, onAsk }: { editor: Editor; onAsk: (instruction:
             <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => rejectSuggestion(editor, s.suggestion!)} className="flex h-7 items-center gap-1 rounded-md px-2 text-muted-foreground hover:bg-accent hover:text-foreground">
               <X size={13} /> Reject
             </button>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => acceptSuggestion(editor, s.suggestion!)} className="flex h-7 items-center gap-1 rounded-md bg-primary px-2 text-primary-foreground hover:bg-primary-hover">
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => acceptSuggestion(editor, s.suggestion!)} className="flex h-7 items-center gap-1 rounded-md bg-brand px-2 text-brand-foreground hover:bg-brand-hover">
               <Check size={13} /> Accept
             </button>
           </>

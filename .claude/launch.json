@@ -6,6 +6,12 @@
       "runtimeExecutable": "npx",
       "runtimeArgs": ["-y", "pnpm@10.28.0", "--filter", "@shipwith/web", "dev"],
       "port": 5173
+    },
+    {
+      "name": "server",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["-y", "pnpm@10.28.0", "--filter", "@shipwith/server", "dev"],
+      "port": 8787
     }
   ]
 }
