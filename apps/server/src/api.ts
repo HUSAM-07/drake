@@ -156,7 +156,7 @@ function parseVoice(raw: string | null | undefined): BotVoice | null {
 
 async function summarise(env: Env, r: BotRow): Promise<BotSummary> {
   const s = await botStub(env, r.id)
-    .summary()
+    .summary(!!r.hidden)
     .catch(() => ({ status: "idle" as const, unread: 0, attention: 0, lastMessage: null }));
   return { ...rowToConfig(r), ...s, section: r.section, projectId: r.project_id ?? null, pinned: !!r.pinned, hidden: !!r.hidden };
 }
@@ -860,6 +860,14 @@ api.patch("/bots/:id", async (c) => {
   return c.json(s);
 });
 
+// Clear the chat with an agent (it keeps its memory, skills and routines). 409 while it's working.
+api.delete("/bots/:id/messages", async (c) => {
+  const r = await ownBot(c);
+  if (!r) return notFound(c);
+  const res = await botStub(c.env, r.id).clearConversation();
+  return res.ok ? c.json({ ok: true }) : c.json({ error: "busy", detail: "Stop the current run before clearing the chat." }, 409);
+});
+
 api.delete("/bots/:id", async (c) => {
   const r = await ownBot(c);
   if (!r) return notFound(c);
@@ -1065,7 +1073,9 @@ api.delete("/bots/:id/routines/:rid", async (c) => {
 
 api.post("/bots/:id/routines/:rid/run", async (c) => {
   const r = await ownBot(c);
-  return r ? c.json(await botStub(c.env, r.id).runRoutineNow(c.req.param("rid"))) : notFound(c);
+  if (!r) return notFound(c);
+  if (r.hidden) return c.json({ error: "archived", detail: "This agent is archived, so its routines are paused. Unarchive it to run them." }, 409);
+  return c.json(await botStub(c.env, r.id).runRoutineNow(c.req.param("rid")));
 });
 
 // ---------------------------------------------------------------- memory & skills
@@ -1345,6 +1355,8 @@ app.post("/hooks/wake/:botId/:secret", async (c) => {
     author: source,
     dedupeKey: (c.req.header("x-shipwith-event-id") ?? c.req.header("x-drake-event-id")) ? `wh:${c.req.header("x-shipwith-event-id") ?? c.req.header("x-drake-event-id")}` : undefined,
   });
+  // Archived agents are paused: say so rather than accept work that will never run.
+  if (res.paused) return c.json({ accepted: false, error: "archived", detail: "This agent is archived. Unarchive it in shipwith to receive webhooks." }, 409);
   return c.json({ accepted: !res.duplicate, runId: res.runId }, 202);
 });
 

@@ -14,6 +14,8 @@ import type { CodingEvent } from "./coding";
 export type ServerEvent =
   | { type: "hello"; accountId: string; at: number }
   | { type: "message"; botId: string; entry: TranscriptEntry }
+  /** The chat with you was cleared: drop every message you have for this bot. */
+  | { type: "messages.cleared"; botId: string }
   /** A message left the transcript (a queued note taken back before the agent read it). */
   | { type: "message.removed"; botId: string; entryId: string }
   /** Messages waiting for a running agent's next step changed; clients refetch them. */

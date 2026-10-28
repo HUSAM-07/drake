@@ -267,7 +267,12 @@ export class BotAgent extends DurableObject<Env> {
     return last?.status === "failed" ? "error" : "idle";
   }
 
-  async summary(): Promise<Pick<BotSummary, "status" | "unread" | "attention" | "lastMessage" | "costPerMin">> {
+  /**
+   * The sidebar's view of the bot. `archived` is the D1 flag (the source of truth); passing it keeps
+   * this object's copy in step, which is what pauses an archived bot's routines and heartbeat.
+   */
+  async summary(archived?: boolean): Promise<Pick<BotSummary, "status" | "unread" | "attention" | "lastMessage" | "costPerMin">> {
+    if (archived !== undefined && archived !== this.archived) this.kvSet("archived", archived);
     const last = this.sql
       .exec<TranscriptRow>(`SELECT * FROM transcript WHERE thread = 'dm' AND visible = 1 ORDER BY seq DESC LIMIT 1`)
       .toArray()[0];
@@ -480,6 +485,8 @@ export class BotAgent extends DurableObject<Env> {
   // ================================================================ inbox / router
 
   async postUserMessage(input: { text: string; attachments?: Attachment[]; surface: Surface; author?: string; replyTo?: ReplyTarget | null; thread?: string; dedupeKey?: string }) {
+    // Messaging an archived agent brings it back.
+    if (this.archived) await this.unarchive();
     const thread = input.thread ?? "dm";
     const entry = this.appendEntry({
       runId: null,
@@ -509,7 +516,9 @@ export class BotAgent extends DurableObject<Env> {
   }
 
   /** Every wake goes through here: dedupe → inbox → (maybe) start a run. */
-  async wake(input: WakeInput): Promise<{ eventId: string | null; runId: string | null; queued: boolean; duplicate: boolean }> {
+  async wake(input: WakeInput): Promise<{ eventId: string | null; runId: string | null; queued: boolean; duplicate: boolean; paused?: boolean }> {
+    // Archived: paused. Only a message from a person gets through (and postUserMessage unarchives first).
+    if (this.archived && input.kind !== "user_message") return { eventId: null, runId: null, queued: false, duplicate: false, paused: true };
     const evId = newId("evt");
     const dedupeKey = input.dedupeKey ?? `${input.kind}:${evId}`;
     const dup = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM inbox WHERE dedupe_key = ?`, dedupeKey).one().n > 0;
@@ -537,6 +546,34 @@ export class BotAgent extends DurableObject<Env> {
     }
     const runId = await this.kick();
     return { eventId: evId, runId, queued: false, duplicate: false };
+  }
+
+  // ================================================================ archive & clear
+
+  private get archived(): boolean {
+    return this.kvGet("archived", false);
+  }
+
+  /** Back in the sidebar and awake: clears the D1 flag too, and tells every open client. */
+  private async unarchive(): Promise<void> {
+    this.kvSet("archived", false);
+    await this.env.DB.prepare(`UPDATE bots SET hidden = 0 WHERE id = ?`).bind(this.config().id).run();
+    this.emitNow({ type: "bot.updated", bot: { id: this.config().id, hidden: false } });
+    this.scheduleAlarm();
+  }
+
+  /**
+   * Clears the chat with you (the transcript and its compaction summary); memory, skills, routines and
+   * run history stay. Refused while a run is going, so nothing half-written lands in an empty chat.
+   */
+  clearConversation(): { ok: true } | { ok: false; error: "busy" } {
+    if (this.activeRun()) return { ok: false, error: "busy" };
+    this.sql.exec(`DELETE FROM transcript WHERE thread = 'dm'`);
+    this.sql.exec(`DELETE FROM compaction WHERE thread = 'dm'`);
+    this.kvSet("unread", 0);
+    this.emitNow({ type: "messages.cleared", botId: this.config().id });
+    this.emitNow({ type: "bot.updated", bot: { id: this.config().id, unread: 0, lastMessage: null } });
+    return { ok: true };
   }
 
   // ================================================================ queue
@@ -1312,6 +1349,7 @@ export class BotAgent extends DurableObject<Env> {
           replyTo: isGroup ? { kind: "group", groupId: fresh.thread } : null,
           dedupeKey: `bot:${run.id}:${handle}:${text.length}:${text.slice(0, 40)}`,
         });
+        if (r.paused) return { ok: false, detail: `@${handle} is archived, so it's paused. Ask the user to unarchive it.` };
         return { ok: true, detail: r.duplicate ? "Already delivered." : `Delivered to @${handle}${r.queued ? " (queued behind its current work)" : ""}.` };
       },
       fetch: (input, init) => fetch(input, init),
@@ -1444,6 +1482,7 @@ export class BotAgent extends DurableObject<Env> {
   async runRoutineNow(rid: string) {
     const r = (await this.routines()).find((x) => x.id === rid);
     if (!r) throw new Error("routine not found");
+    if (this.archived) throw new Error("This agent is archived, so its routines are paused. Unarchive it to run them.");
     return this.fireRoutine(r, Date.now(), true);
   }
 
@@ -1467,7 +1506,8 @@ export class BotAgent extends DurableObject<Env> {
       dedupeKey: manual ? `routine:${r.id}:manual:${at}` : `routine:${r.id}:${at}`,
       meta: { routineId: r.id },
     });
-    r.lastRunAt = at;
+    // Paused (archived): it didn't run, but it still moves on to its next time.
+    if (!res.paused) r.lastRunAt = at;
     if (!manual) r.nextRunAt = nextCronRun(r.cron, at, r.tz);
     this.saveRoutine(r);
     return res;

@@ -34,6 +34,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AddMenu, GoalChip, MicButton, ModelMenu, PermissionMenu, type ComposerControls } from "./chat/ComposerTools";
 import { MessageActions } from "./chat/MessageActions";
+import { useBotActions } from "./BotActions";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 import { AttachmentStrip, SentAttachments, type PendingAttachment } from "./chat/ComposerAttachments";
@@ -235,6 +236,7 @@ export function ApprovalCard({ approval, compact }: { approval: Approval; compac
 }
 
 function BotHeader({ bot, onTogglePanel, panelOpen, onStartGroup, rows }: { bot: BotSummary; onTogglePanel: () => void; panelOpen: boolean; onStartGroup: () => void; rows: Row[] }) {
+  const botActions = useBotActions(bot);
   const run = useStore((s) => s.runs[bot.id]);
   const active = run && ["queued", "running", "waiting_approval"].includes(run.status);
   const navigate = useNavigate();
@@ -308,8 +310,11 @@ function BotHeader({ bot, onTogglePanel, panelOpen, onStartGroup, rows }: { bot:
               {run.usage?.cost ? <span className="ml-auto font-mono text-[11px] text-muted-foreground">${run.usage.cost.toFixed(3)}</span> : null}
             </DropdownMenuItem>
           )}
+          <DropdownMenuSeparator />
+          {botActions.items}
         </DropdownMenuContent>
       </DropdownMenu>
+      {botActions.dialogs}
     </header>
   );
 }
@@ -802,6 +807,15 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
           ),
         })}
         notice={
+          bot.hidden ? (
+            // Archived: paused until you write to it (sending brings it back) or unarchive it here.
+            <div className="flex items-center justify-between gap-3 rounded-2xl bg-card px-4 py-2.5 text-[13px] ring-1 ring-border">
+              <span className="text-foreground-2">{bot.name} is archived, so its routines and heartbeat are paused. Sending a message brings it back.</span>
+              <button type="button" className="shrink-0 font-medium hover:text-foreground" onClick={async () => actions.upsertBot(await api.updateBot(bot.id, { hidden: false }))}>
+                Unarchive
+              </button>
+            </div>
+          ) :
           needsKey &&
           (provider === "claude-code" ? (
             <div className="flex items-center justify-between gap-3 rounded-2xl bg-card px-4 py-2.5 text-[13px] ring-1 ring-border">

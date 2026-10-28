@@ -473,6 +473,9 @@ function handle(e: ServerEvent) {
     case "group.message":
       set((s) => ({ groupMessages: s.groupMessages[e.groupId] ? { ...s.groupMessages, [e.groupId]: upsertEntry(s.groupMessages[e.groupId], e.entry)! } : s.groupMessages }));
       break;
+    case "messages.cleared":
+      set((s) => ({ messages: { ...s.messages, [e.botId]: [] }, notes: { ...s.notes, [e.botId]: [] } }));
+      break;
     case "message.removed":
       set((s) => ({ messages: s.messages[e.botId] ? { ...s.messages, [e.botId]: s.messages[e.botId].filter((m) => m.id !== e.entryId) } : s.messages }));
       break;

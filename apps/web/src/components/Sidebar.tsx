@@ -2,7 +2,7 @@
 // rail at its edge, or ⌘/Ctrl+B, remembered across visits) and is a sheet on phones. Collapsed, it
 // keeps what you jump to most: the quick actions, every agent's avatar, project emojis, group chats
 // and your account, each named in a tooltip.
-import { Activity, Bell, ChevronDown, ChevronRight, ChevronsUpDown, Cpu, EyeOff, Hash, Keyboard, LifeBuoy, LogOut, Monitor, Moon, Palette, Plus, Search, Settings, Sparkles, Storefront, Sun, User, Users, X } from "@/components/icons";
+import { Activity, Archive, Bell, ChevronDown, ChevronRight, ChevronsUpDown, Cpu, Hash, Keyboard, LifeBuoy, LogOut, Monitor, Moon, MoreHorizontal, Palette, Plus, Search, Settings, SlidersHorizontal, Sparkles, Storefront, Sun, User, Users, X } from "@/components/icons";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -31,7 +31,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { CharacterAvatar } from "./avatar/CharacterAvatar";
 import { Modal } from "./controls";
 import { NotificationBell } from "./NotificationCenter";
-import type { BotSummary, Project } from "@shipwith/core";
+import { matchesFilter, matchesQuery, orderBots, SIDEBAR_FILTERS, type BotSummary, type Project, type SidebarFilter } from "@shipwith/core";
+import { useBotActions } from "./BotActions";
 import { api } from "../lib/api";
 import { actions, toast, useStore } from "../lib/store";
 import { useTheme, type ThemePref } from "../lib/theme";
@@ -92,10 +93,32 @@ function botSub(bot: BotSummary, detail?: string): string {
   return bot.lastMessage?.text?.replace(/\s+/g, " ") || `@${bot.handle}`;
 }
 
+/** Approvals or unread count. On desktop it steps aside on hover and focus for the row's ⋯ menu. */
 function BotCount({ bot }: { bot: BotSummary }) {
-  if (bot.attention > 0) return <SidebarMenuBadge className="orb-pulse rounded-full bg-primary text-primary-foreground">{bot.attention}</SidebarMenuBadge>;
-  if (bot.unread > 0) return <SidebarMenuBadge className="rounded-full bg-secondary" aria-label={`${bot.unread} unread`}>{bot.unread}</SidebarMenuBadge>;
+  const away = "md:group-hover/menu-item:opacity-0 md:group-focus-within/menu-item:opacity-0 md:group-has-data-[state=open]/menu-item:opacity-0";
+  if (bot.attention > 0) return <SidebarMenuBadge className={`orb-pulse rounded-full bg-primary text-primary-foreground ${away}`}>{bot.attention}</SidebarMenuBadge>;
+  if (bot.unread > 0) return <SidebarMenuBadge className={`rounded-full bg-secondary ${away}`} aria-label={`${bot.unread} unread`}>{bot.unread}</SidebarMenuBadge>;
   return null;
+}
+
+/** The row's ⋯ menu (desktop; on phones the chat header's menu has the same actions). */
+function BotRowMenu({ bot }: { bot: BotSummary }) {
+  const { items, dialogs } = useBotActions(bot);
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <SidebarMenuAction showOnHover className="top-3.5 max-md:hidden" aria-label={`Options for ${bot.name}`}>
+            <MoreHorizontal />
+          </SidebarMenuAction>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="right" align="start" collisionPadding={12} className="w-[220px] rounded-2xl p-1.5">
+          {items}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {dialogs}
+    </>
+  );
 }
 
 function BotRow({ bot }: { bot: BotSummary }) {
@@ -126,6 +149,7 @@ function BotRow({ bot }: { bot: BotSummary }) {
         </NavLink>
       </SidebarMenuButton>
       <BotCount bot={bot} />
+      <BotRowMenu bot={bot} />
     </SidebarMenuItem>
   );
 }
@@ -196,10 +220,22 @@ function ProjectGroup({ project, bots }: { project: Project; bots: BotSummary[] 
   );
 }
 
-/** Matches a search box value against a bot (name, handle, label, last message). */
-function botMatches(b: BotSummary, q: string): boolean {
-  return !q || `${b.name} ${b.handle} ${b.label ?? ""} ${b.lastMessage?.text ?? ""}`.toLowerCase().includes(q);
+const FILTER_KEY = "shipwith.sidebarFilter";
+function readFilter(): SidebarFilter {
+  try {
+    const v = localStorage.getItem(FILTER_KEY);
+    return SIDEBAR_FILTERS.some((f) => f.id === v) ? (v as SidebarFilter) : "all";
+  } catch {
+    return "all";
+  }
 }
+
+const EMPTY: Record<Exclude<SidebarFilter, "all">, string> = {
+  "needs-you": "Nothing needs you right now.",
+  unread: "You're all caught up.",
+  working: "No agent is working right now.",
+  archived: "No archived agents.",
+};
 
 /** A dashed row inviting the first project or group chat (hidden when collapsed). */
 function EmptyRow({ icon, children, onClick }: { icon: ReactNode; children: ReactNode; onClick: () => void }) {
@@ -220,7 +256,15 @@ export function Sidebar({ onNewGroup, onNewProject, onLogout }: { onNewGroup: ()
   const groups = useStore((s) => s.groups);
   const me = useStore((s) => s.me);
   const connected = useStore((s) => s.connected);
-  const [showHidden, setShowHidden] = useState(false);
+  const [filter, setFilterState] = useState<SidebarFilter>(readFilter);
+  const setFilter = (f: SidebarFilter) => {
+    setFilterState(f);
+    try {
+      localStorage.setItem(FILTER_KEY, f);
+    } catch {
+      // storage unavailable: the filter lasts for this visit
+    }
+  };
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const [help, setHelp] = useState(false);
@@ -247,11 +291,10 @@ export function Sidebar({ onNewGroup, onNewProject, onLogout }: { onNewGroup: ()
     setSearching(true);
   };
 
-  const { pinned, byProject, loose, hidden } = useMemo(() => {
-    const list = Object.values(bots)
-      .filter((b) => botMatches(b, q))
-      .sort((a, b) => (b.lastMessage?.at ?? b.createdAt) - (a.lastMessage?.at ?? a.createdAt));
-    const visible = list.filter((b) => !b.hidden);
+  // Needs you first, then the latest activity (packages/core/src/sidebar.ts holds the rules).
+  const { pinned, byProject, loose, filtered, counts } = useMemo(() => {
+    const all = Object.values(bots);
+    const visible = orderBots(all, "all", q);
     const known = new Set(projects.map((p) => p.id));
     const groups = new Map<string, BotSummary[]>(projects.map((p) => [p.id, []]));
     for (const b of visible) if (!b.pinned && b.projectId && known.has(b.projectId)) groups.get(b.projectId)!.push(b);
@@ -259,12 +302,13 @@ export function Sidebar({ onNewGroup, onNewProject, onLogout }: { onNewGroup: ()
       pinned: visible.filter((b) => b.pinned),
       byProject: groups,
       loose: visible.filter((b) => !b.pinned && !(b.projectId && known.has(b.projectId))),
-      hidden: list.filter((b) => b.hidden),
+      filtered: filter === "all" ? [] : orderBots(all, filter, q),
+      counts: Object.fromEntries(SIDEBAR_FILTERS.map((f) => [f.id, all.filter((b) => matchesFilter(b, f.id)).length])) as Record<SidebarFilter, number>,
     };
-  }, [bots, projects, q]);
+  }, [bots, projects, q, filter]);
   const shownProjects = q ? projects.filter((p) => p.name.toLowerCase().includes(q) || (byProject.get(p.id)?.length ?? 0) > 0) : projects;
-  const shownGroups = q ? groups.filter((g) => g.name.toLowerCase().includes(q) || g.botIds.some((id) => bots[id] && botMatches(bots[id], q))) : groups;
-  const nothing = q && !pinned.length && !loose.length && !shownProjects.length && !shownGroups.length && !hidden.length;
+  const shownGroups = q ? groups.filter((g) => g.name.toLowerCase().includes(q) || g.botIds.some((id) => bots[id] && matchesQuery(bots[id], q))) : groups;
+  const nothing = filter === "all" && q && !pinned.length && !loose.length && !shownProjects.length && !shownGroups.length;
 
   const settings = (section: string) => {
     done();
@@ -365,6 +409,47 @@ export function Sidebar({ onNewGroup, onNewProject, onLogout }: { onNewGroup: ()
       </SidebarHeader>
 
       <SidebarContent className="gap-0">
+        <SidebarGroup className="pb-0 group-data-[collapsible=icon]:hidden">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" className="flex h-8 w-fit items-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground data-[state=open]:bg-sidebar-accent" aria-label={`Show: ${SIDEBAR_FILTERS.find((f) => f.id === filter)!.label}`}>
+                <SlidersHorizontal size={13} />
+                {SIDEBAR_FILTERS.find((f) => f.id === filter)!.label}
+                {filter === "all" && counts["needs-you"] > 0 && <span className="rounded-full bg-primary px-1.5 text-[11px] text-primary-foreground tabular-nums">{counts["needs-you"]} need you</span>}
+                <ChevronDown size={12} />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" sideOffset={6} className="w-[220px] rounded-2xl p-1.5">
+              <DropdownMenuLabel className="text-[12px] font-normal text-muted-foreground">Show</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={filter} onValueChange={(v) => setFilter(v as SidebarFilter)}>
+                {SIDEBAR_FILTERS.map((f) => (
+                  <DropdownMenuRadioItem key={f.id} value={f.id} className="rounded-lg text-[14px]">
+                    {f.label}
+                    <span className="ml-auto text-[12px] text-muted-foreground tabular-nums">{counts[f.id]}</span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </SidebarGroup>
+        {filter !== "all" && (
+          <SidebarGroup>
+            <SidebarGroupLabel>
+              {SIDEBAR_FILTERS.find((f) => f.id === filter)!.label} · {filtered.length}
+            </SidebarGroupLabel>
+            <SidebarMenu>
+              {filtered.map((b) => (
+                <BotRow key={b.id} bot={b} />
+              ))}
+            </SidebarMenu>
+            {filtered.length === 0 && <p className="px-2 py-6 text-center text-[13px] text-muted-foreground">{q ? `No agents match "${query}".` : EMPTY[filter]}</p>}
+            <button type="button" onClick={() => setFilter("all")} className="mx-2 mt-1 h-8 w-fit rounded-md px-2 text-[12.5px] text-muted-foreground hover:bg-sidebar-accent hover:text-foreground group-data-[collapsible=icon]:hidden">
+              Show all agents
+            </button>
+          </SidebarGroup>
+        )}
+        {filter === "all" && (
+        <>
         {nothing && <p className="px-4 py-6 text-center text-[13px] text-muted-foreground">No conversations match "{query}".</p>}
         {pinned.length > 0 && (
           <SidebarGroup>
@@ -452,19 +537,14 @@ export function Sidebar({ onNewGroup, onNewProject, onLogout }: { onNewGroup: ()
           </SidebarGroup>
         )}
 
-        {hidden.length > 0 && (
+        {counts.archived > 0 && (
           <SidebarGroup className="group-data-[collapsible=icon]:hidden">
-            <button className="flex h-8 w-full items-center gap-1.5 rounded-md px-2 text-[12px] font-medium text-muted-foreground hover:text-foreground" onClick={() => setShowHidden((v) => !v)} aria-expanded={showHidden || !!q}>
-              <EyeOff size={13} /> Hidden ({hidden.length}) <ChevronDown size={13} className={`transition-transform ${showHidden || q ? "rotate-180" : ""}`} />
+            <button type="button" className="flex h-8 w-full items-center gap-1.5 rounded-md px-2 text-[12.5px] font-medium text-muted-foreground hover:bg-sidebar-accent hover:text-foreground" onClick={() => setFilter("archived")}>
+              <Archive size={13} /> Archived ({counts.archived})
             </button>
-            {(showHidden || q) && (
-              <SidebarMenu>
-                {hidden.map((b) => (
-                  <BotRow key={b.id} bot={b} />
-                ))}
-              </SidebarMenu>
-            )}
           </SidebarGroup>
+        )}
+        </>
         )}
       </SidebarContent>
 
@@ -518,8 +598,11 @@ export function Sidebar({ onNewGroup, onNewProject, onLogout }: { onNewGroup: ()
   );
 }
 
-/** An icon button's name, on hover and keyboard focus. */
+/** An icon button's name, on hover and keyboard focus. Not on phones: no hover there, and the sheet's
+ * opening focus would pop it up uninvited (the button keeps its aria-label). */
 function Tip({ label, side, children }: { label: string; side: "right" | "bottom"; children: ReactNode }) {
+  const { isMobile } = useSidebar();
+  if (isMobile) return <>{children}</>;
   return (
     <Tooltip>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
