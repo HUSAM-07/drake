@@ -190,7 +190,7 @@ const TABS: Tab[] = [
         </div>
         <div className="my-2 text-center text-muted-foreground">↓</div>
         <div className="grid grid-cols-2 gap-2 text-center">
-          <div className="rounded-md bg-brand p-3 text-on-brand">
+          <div className="rounded-md bg-brand p-3 text-ink-on-brand">
             <span className="font-sans text-[14px] font-medium">BotAgent DO</span>
           </div>
           <div className="rounded-md border border-border bg-card p-3">
@@ -308,7 +308,7 @@ function Why() {
       <div className="cf-flare rounded-none! flex min-h-[380px] flex-col items-center justify-center gap-10 px-6 py-16 text-center sm:min-h-[500px]">
         <span aria-hidden className="cf-sun bottom-[-60%]! opacity-70" />
         <h3 className="cf-h2 text-on-brand">Shipping with shipwith</h3>
-        <span className="inline-flex items-center gap-2 rounded-md border bg-glass-on-brand px-4 py-2.5 text-[15px] text-on-brand">
+        <span className="inline-flex items-center gap-2 rounded-md border bg-glass-on-brand px-4 py-2.5 text-[15px] text-ink-on-brand">
           <Check size={16} strokeWidth={2.4} /> 6 wakes handled overnight · 1 needed you
         </span>
       </div>
@@ -354,9 +354,9 @@ function Features() {
         {/* the computer: the orange cell */}
         <div className="cf-flare rounded-none! flex flex-col gap-3 p-6 sm:p-8">
           <TerminalIcon size={22} />
-          <h3 className="cf-h3 mt-2 text-on-brand">A computer to work on</h3>
-          <p className="text-on-brand-2">A persistent Linux machine per account, shared by your bots: terminal, files and browser. It sleeps when idle and wakes on the next task, right where it left off.</p>
-          <pre className="mt-auto overflow-x-auto rounded-md border bg-glass-on-brand p-4 font-mono text-[12.5px] leading-relaxed text-on-brand">
+          <h3 className="cf-h3 mt-2">A computer to work on</h3>
+          <p>A persistent Linux machine per account, shared by your bots: terminal, files and browser. It sleeps when idle and wakes on the next task, right where it left off.</p>
+          <pre className="mt-auto overflow-x-auto rounded-md border bg-glass-on-brand p-4 font-mono text-[12.5px] leading-relaxed">
             $ git clone github.com/acme/api{"\n"}$ npm test{"\n"}  ✓ 214 passed (3.1s)
           </pre>
         </div>
@@ -403,7 +403,7 @@ function Features() {
             </div>
             <div className="flex items-center justify-between rounded-md border border-border bg-background py-2 pr-2 pl-4 font-mono text-[13px] lg:rounded-r-none">
               <span className="text-muted-foreground">&gt; brief me at 9</span>
-              <span className="rounded-md bg-brand px-3 py-1 font-sans text-[13px] text-on-brand">Enter ↵</span>
+              <span className="rounded-md bg-brand px-3 py-1 font-sans text-[13px] text-ink-on-brand">Enter ↵</span>
             </div>
           </div>
         </div>
@@ -513,7 +513,7 @@ export function Landing() {
                     </h1>
                   </BlurFade>
                   <BlurFade delay={0.16}>
-                    <p className="text-on-brand-2 max-w-[56ch] text-[17px] leading-[1.45] md:max-w-none">
+                    <p className="text-ink-on-brand max-w-[56ch] text-[17px] leading-[1.45] md:max-w-none">
                       Named AI teammates with a shared cloud computer, memory and a schedule.
                       <br className="max-md:hidden" /> Give one a job, close the laptop, and hear back wherever you are.
                     </p>
@@ -619,7 +619,7 @@ export function Landing() {
               ))}
               <BlurFade inView className="relative flex flex-col items-center px-6 pt-24 pb-28 text-center sm:pt-28 sm:pb-36">
                 <h2 className="cf-h2 cf-h2-lg text-on-brand">Give it a job. Close the laptop.</h2>
-                <p className="text-on-brand-2 mt-5 max-w-[60ch] text-[17px] leading-[1.45]">Primary is waiting the moment you sign up. It already knows how to use its computer, and it'll only ping you when something needs you.</p>
+                <p className="text-ink-on-brand mt-5 max-w-[60ch] text-[17px] leading-[1.45]">Primary is waiting the moment you sign up. It already knows how to use its computer, and it'll only ping you when something needs you.</p>
                 <div className="mt-9 flex flex-wrap justify-center gap-3">
                   <Link to={cta} className="cf-pill cf-pill-light">
                     Get started <ArrowRight size={16} />

@@ -219,6 +219,11 @@ Settings → Notifications (Needs you is on by default).
   closing blocks are `.cf-flare`: orange, with a dot screen and a sunrise glow (`.cf-sun`).
   Buttons are `.cf-pill` (hairline), `-brand`, `-light` and `-glass`. Once you scroll, the nav
   folds down to the mark and one orange pill.
+- **Contrast on orange:** white on `#ff5e1f` is 3.06:1. That's enough for display type (24px and
+  up) and icons, but not for reading. So only headlines use white (`text-on-brand`); body text,
+  buttons, selected tabs and labels on orange use near-black `#1f1f1f` (`--cf-ink-on-brand`,
+  5.2:1). Orange as text on a light ground uses `text-brand-ink`, the deep orange `#d63c01`
+  (4.66:1).
 
 ## 6. Motion
 

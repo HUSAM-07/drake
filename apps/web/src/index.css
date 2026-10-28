@@ -761,8 +761,10 @@
     --cf-dot: #e8e8e8;
     /* Orange as text on light grounds: the brand orange is 3:1 on white, the deep one 4.7:1 (AA). */
     --cf-brand-ink: var(--orange-deep);
+    /* On the orange: white reaches only 3.06:1, enough for display type (24px+) and icons, not for
+       reading. Body text, buttons and labels on orange take near-black (5.2:1, AA) instead. */
     --cf-on-brand: #ffffff;
-    --cf-on-brand-2: rgb(255 255 255 / 0.86);
+    --cf-ink-on-brand: #1f1f1f;
     background-color: var(--background);
     background-image: radial-gradient(var(--cf-dot) 1px, transparent 1.25px);
     background-size: 16px 16px;
@@ -879,7 +881,7 @@
   .cf-pill-brand {
     background: var(--brand);
     border-color: var(--brand);
-    color: var(--cf-on-brand);
+    color: var(--cf-ink-on-brand);
   }
   .cf-pill-light {
     height: 2.75rem;
@@ -893,7 +895,7 @@
     padding: 0 1.25rem;
     background: rgb(255 255 255 / 0.12);
     border-color: rgb(255 255 255 / 0.22);
-    color: var(--cf-on-brand);
+    color: var(--cf-ink-on-brand);
     backdrop-filter: blur(12px);
   }
   .cf-tag {
@@ -934,7 +936,7 @@
   }
   .cf-tab[aria-selected="true"] {
     background: var(--brand);
-    color: var(--cf-on-brand);
+    color: var(--cf-ink-on-brand);
   }
 
   /* The orange blocks: a raised tile with a fine dot screen and a sunrise glowing at the bottom. */
@@ -944,7 +946,7 @@
     overflow: hidden;
     border-radius: 12px;
     background: var(--brand);
-    color: var(--cf-on-brand);
+    color: var(--cf-ink-on-brand);
     box-shadow:
       inset 1px 6px 6px rgb(255 255 255 / 0.2),
       inset -1px -4px 6px rgb(160 40 0 / 0.18);
@@ -997,15 +999,15 @@
     color: var(--cf-on-brand);
   }
   .cf-band {
-    border-top: 1px solid rgb(255 255 255 / 0.2);
-    background: rgb(160 40 0 / 0.12);
-    color: var(--cf-on-brand-2);
+    border-top: 1px solid rgb(255 255 255 / 0.25);
+    background: rgb(255 255 255 / 0.1);
+    color: var(--cf-ink-on-brand);
   }
   .text-on-brand {
     color: var(--cf-on-brand);
   }
-  .text-on-brand-2 {
-    color: var(--cf-on-brand-2);
+  .text-ink-on-brand {
+    color: var(--cf-ink-on-brand);
   }
   .bg-glass-on-brand {
     background: rgb(255 255 255 / 0.12);
