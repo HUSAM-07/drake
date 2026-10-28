@@ -426,6 +426,15 @@ app.get("/api/realtime", async (c) => {
   return hubStub(c.env, accountId).fetch(req);
 });
 
+// The owner's terminal on their computer: same single-use web ticket, then the account's Computer
+// takes the socket (do/terminal.ts).
+app.get("/api/computer/terminal", async (c) => {
+  if (c.req.header("upgrade") !== "websocket") return c.text("expected a websocket", 426);
+  const t = await redeemSocketTicket(c.env, c.req.query("ticket"), ["web"]);
+  if (!t) return c.text("unauthorized", 401);
+  return c.env.COMPUTER.get(c.env.COMPUTER.idFromName(t.accountId)).fetch(c.req.raw);
+});
+
 // Coding agents: the runner socket, GitHub's install callback and webhooks.
 app.route("/", codingPublic);
 // shipwith's MCP server, for bot turns in the user's own agent (run-token auth).

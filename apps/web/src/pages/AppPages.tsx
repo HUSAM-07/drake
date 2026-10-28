@@ -1,12 +1,12 @@
 import { ArrowLeft, File, Folder, Hash, Moon, Plus, RefreshCw, Sparkles, Terminal, Trash2 } from "@/components/icons";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { MemoryItem, Skill } from "@shipwith/core";
 import { ApprovalCard, Composer, type Mention } from "../components/Chat";
 import { FilePreview } from "../components/files/FilePreview";
 import { NotificationPanel } from "../components/NotificationCenter";
 import { Markdown } from "../components/Markdown";
-import { Avatar, clock, Empty, Field, Thinking } from "../components/ui";
+import { Avatar, clock, Empty, Field, Segmented, Thinking } from "../components/ui";
 import { api } from "../lib/api";
 import { takeOpenRouterVerifier } from "../lib/openrouter";
 import { actions, toast, useStore } from "../lib/store";
@@ -162,12 +162,15 @@ export function GroupPage() {
 
 // ---------------------------------------------------------------- computer
 
+const TerminalView = lazy(() => import("../components/computer/TerminalView"));
+
 export function ComputerPage() {
   const [status, setStatus] = useState<{ provider: string; state: string; detail?: string } | null>(null);
   const [path, setPath] = useState("/workspace");
   const [items, setItems] = useState<{ name: string; type: "file" | "dir"; size?: number }[] | null>(null);
   const [file, setFile] = useState<string | null>(null);
   const [err, setErr] = useState("");
+  const [view, setView] = useState<"Files" | "Terminal">("Files");
   const load = async (p = path) => {
     setErr("");
     setFile(null);
@@ -210,49 +213,67 @@ export function ComputerPage() {
             </button>
           )}
         </div>
-        <div className="rounded-xl bg-card shadow-card overflow-hidden">
-          <div className="flex items-center gap-1 border-b border-border px-3 py-2 font-mono text-[12.5px]">
-            <button className="rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => setPath("/")}>/</button>
-            {crumbs.map((c, i) => (
-              <span key={i} className="flex items-center gap-1">
-                <button className="rounded px-1.5 py-0.5 hover:bg-muted" onClick={() => setPath(`/${crumbs.slice(0, i + 1).join("/")}`)}>{c}</button>
-                {i < crumbs.length - 1 && <span className="text-muted-foreground">/</span>}
-              </span>
-            ))}
+        <Segmented
+          className="mb-3 w-56"
+          value={view}
+          options={["Files", "Terminal"] as const}
+          onChange={(v) => {
+            setView(v);
+            // The terminal may have changed files.
+            if (v === "Files") load();
+          }}
+        />
+        {view === "Terminal" ? (
+          <div className="rounded-xl bg-card shadow-card overflow-hidden">
+            <Suspense fallback={<div className="px-4 py-10 text-center text-sm text-muted-foreground">Loading the terminal…</div>}>
+              <TerminalView />
+            </Suspense>
           </div>
-          {file ? (
-            <div>
-              <div className="border-b border-border px-3 py-2">
-                <button className="btn btn-ghost h-7 px-2 text-[12.5px]" onClick={() => setFile(null)}><ArrowLeft size={13} /> Back</button>
-              </div>
-              <FilePreview path={file} />
-            </div>
-          ) : (
-            <div className="divide-y divide-border">
-              {path !== "/" && (
-                <button className="flex w-full items-center gap-2.5 px-4 py-2 text-left text-[13px] text-muted-foreground hover:bg-muted" onClick={() => setPath(path.split("/").slice(0, -1).join("/") || "/")}>
-                  <ArrowLeft size={14} /> ..
-                </button>
-              )}
-              {items?.map((it) => (
-                <button
-                  key={it.name}
-                  className="flex w-full items-center gap-2.5 px-4 py-2 text-left text-[13px] hover:bg-muted"
-                  onClick={() => {
-                    const p = `${path === "/" ? "" : path}/${it.name}`;
-                    if (it.type === "dir") setPath(p);
-                    else setFile(p);
-                  }}
-                >
-                  {it.type === "dir" ? <Folder size={15} className="text-primary" /> : <File size={15} className="text-muted-foreground" />}
-                  <span className="flex-1 font-mono text-[12.5px]">{it.name}</span>
-                  {it.size != null && <span className="text-[11.5px] text-muted-foreground">{it.size < 1024 ? `${it.size} B` : `${(it.size / 1024).toFixed(1)} KB`}</span>}
-                </button>
+        ) : (
+          <div className="rounded-xl bg-card shadow-card overflow-hidden">
+            <div className="flex items-center gap-1 border-b border-border px-3 py-2 font-mono text-[12.5px]">
+              <button className="rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => setPath("/")}>/</button>
+              {crumbs.map((c, i) => (
+                <span key={i} className="flex items-center gap-1">
+                  <button className="rounded px-1.5 py-0.5 hover:bg-muted" onClick={() => setPath(`/${crumbs.slice(0, i + 1).join("/")}`)}>{c}</button>
+                  {i < crumbs.length - 1 && <span className="text-muted-foreground">/</span>}
+                </span>
               ))}
-              {items?.length === 0 && <div className="px-4 py-8 text-center text-sm text-muted-foreground">{err || "Empty. Ask a bot to make something."}</div>}
             </div>
-          )}
-        </div>
+            {file ? (
+              <div>
+                <div className="border-b border-border px-3 py-2">
+                  <button className="btn btn-ghost h-7 px-2 text-[12.5px]" onClick={() => setFile(null)}><ArrowLeft size={13} /> Back</button>
+                </div>
+                <FilePreview path={file} />
+              </div>
+            ) : (
+              <div className="divide-y divide-border">
+                {path !== "/" && (
+                  <button className="flex w-full items-center gap-2.5 px-4 py-2 text-left text-[13px] text-muted-foreground hover:bg-muted" onClick={() => setPath(path.split("/").slice(0, -1).join("/") || "/")}>
+                    <ArrowLeft size={14} /> ..
+                  </button>
+                )}
+                {items?.map((it) => (
+                  <button
+                    key={it.name}
+                    className="flex w-full items-center gap-2.5 px-4 py-2 text-left text-[13px] hover:bg-muted"
+                    onClick={() => {
+                      const p = `${path === "/" ? "" : path}/${it.name}`;
+                      if (it.type === "dir") setPath(p);
+                      else setFile(p);
+                    }}
+                  >
+                    {it.type === "dir" ? <Folder size={15} className="text-primary" /> : <File size={15} className="text-muted-foreground" />}
+                    <span className="flex-1 font-mono text-[12.5px]">{it.name}</span>
+                    {it.size != null && <span className="text-[11.5px] text-muted-foreground">{it.size < 1024 ? `${it.size} B` : `${(it.size / 1024).toFixed(1)} KB`}</span>}
+                  </button>
+                ))}
+                {items?.length === 0 && <div className="px-4 py-8 text-center text-sm text-muted-foreground">{err || "Empty. Ask a bot to make something."}</div>}
+              </div>
+            )}
+          </div>
+        )}
       </Page>
     </div>
   );
