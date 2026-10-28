@@ -186,9 +186,12 @@ context map, so ours stay our own designs.
   row's ⋯ menu (desktop) and the chat header's menu offer Pin, Mark as read, Archive (hide and
   pause routines and heartbeat; a message from you brings it back), Clear chat… and Delete
   agent…, the last two behind a confirm dialog (shadcn AlertDialog, focus on Cancel);
-- the steering card, above the composer while an agent works (after AffectUI's Agent Steering,
-  rebuilt, nothing copied): what it's doing now, Stop, and your notes queued for its next step,
-  each with Now (interrupt) and ×; Enter joins the next step, ⌘/Ctrl+Enter interrupts;
+- the run status, inline as the last thing in the chat while an agent works (after AffectUI's
+  Agent Steering, rebuilt, nothing copied): what it's doing now, the step and time (Stop is the
+  header's), and your notes queued for its next step, each with Now (interrupt) and ×; Enter
+  joins the next step, ⌘/Ctrl+Enter interrupts. Nothing persistent floats over the messages: the
+  composer sits in the layout under them, and only transient things (the @ and / menu, hints)
+  float above it;
 - the Queue page (account menu → Queue; after AffectUI's Agent Queue, rebuilt, read-only):
   waiting, running (agents busy of all), throughput and wait p95; the waiting wakes; each
   agent as a lane whose current run grows as a bar; done and failed today; a 30-minute depth

@@ -105,7 +105,7 @@ export function GroupPage() {
         </button>
       </header>
       <div className="scroll-edge flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[760px] space-y-5 px-4 pt-20 pb-44 sm:px-6">
+        <div className="mx-auto max-w-[760px] space-y-5 px-4 pt-20 pb-6 sm:px-6">
           {messages?.length === 0 && (
             <div className="flex flex-col items-center pt-[8vh] text-center">
               <span className="flex -space-x-3">
