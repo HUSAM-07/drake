@@ -8,7 +8,6 @@ import {
   Brain,
   CalendarClock,
   Check,
-  ChevronRight,
   Clock,
   Eye,
   FileText,
@@ -35,6 +34,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AddMenu, GoalChip, MicButton, ModelMenu, PermissionMenu, type ComposerControls } from "./chat/ComposerTools";
 import { MessageActions } from "./chat/MessageActions";
+import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 import { AttachmentStrip, SentAttachments, type PendingAttachment } from "./chat/ComposerAttachments";
 import { ComposerStatus } from "./chat/ComposerStatus";
 import { isWidgetData, type Approval, type Attachment, type BotSummary, type BrowserResult, type MigrationView, type RunRecord, type SupabaseStatus, type ToolCall, type WidgetData } from "@shipwith/core";
@@ -141,42 +141,41 @@ function browserResult(call: ToolCall, result?: Entry): BrowserResult | null {
   return call.function.name === "browser" && data?.kind === "browser" && data.shots.length > 0 ? data : null;
 }
 
-function ToolChip({ call, result }: { call: ToolCall; result?: Entry }) {
-  const [open, setOpen] = useState(false);
+/**
+ * One tool call as a Trace line (shadcn Trace, AI Elements' Tool pattern): icon, what it did and a
+ * one-line summary; it shimmers while running and opens to its input and result. Files it read or
+ * wrote get an Open button, and the browser's screenshots show beneath.
+ */
+function ToolStep({ call, result }: { call: ToolCall; result?: Entry }) {
   const [previewing, setPreviewing] = useState(false);
   const meta = toolMeta(call.function.name);
-  const pending = !result;
   const path = previewPath(call, result);
   const browsed = browserResult(call, result);
+  const summary = toolSummary(call);
   return (
-    <div>
-      <div className="flex max-w-full items-center gap-1.5">
-        <button onClick={() => setOpen((v) => !v)} className="group inline-flex min-w-0 items-center gap-2 rounded-full bg-muted py-1 pr-2.5 pl-1 text-left text-[13px] inset-ring inset-ring-border transition-colors hover:bg-secondary">
-          <span className={`flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full ${pending ? "bg-secondary text-foreground" : "bg-primary text-primary-foreground"}`}>
-            {pending ? <span className="spin block h-2.5 w-2.5 rounded-full border-[1.5px] border-foreground border-t-transparent" /> : meta.icon}
-          </span>
-          <span className="shrink-0 font-medium tracking-[-0.015em]">{meta.label}</span>
-          <span className="truncate font-mono text-[12px] text-muted-foreground">{toolSummary(call)}</span>
-          <ChevronRight size={14} className={`shrink-0 text-tertiary transition-transform duration-300 ${open ? "rotate-90" : ""}`} />
-        </button>
+    <div className="min-w-0">
+      <div className="flex min-w-0 items-center gap-2">
+        <TraceCollapsible className="w-auto min-w-0">
+          <TraceCollapsibleTrigger className="max-w-full">
+            <TraceLine status={result ? undefined : "running"}>
+              <TraceIcon>{meta.icon}</TraceIcon>
+              <TraceTitle className="shrink-0">{result ? meta.label : `${meta.verb[0].toUpperCase()}${meta.verb.slice(1)}…`}</TraceTitle>
+              {summary && <TraceDescription className="min-w-0 shrink truncate font-mono text-[12.5px]">{summary}</TraceDescription>}
+            </TraceLine>
+          </TraceCollapsibleTrigger>
+          <TraceCollapsibleContent className="space-y-2 text-[12.5px]">
+            <pre className="max-h-48 overflow-auto rounded-lg bg-muted p-3 font-mono text-[12px] whitespace-pre-wrap text-foreground-2">{JSON.stringify(args(call), null, 2)}</pre>
+            {result && <pre className="max-h-64 overflow-auto rounded-lg bg-muted p-3 font-mono text-[12px] whitespace-pre-wrap">{result.text}</pre>}
+          </TraceCollapsibleContent>
+        </TraceCollapsible>
         {path && (
-          <button onClick={() => setPreviewing(true)} className="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium inset-ring inset-ring-border transition-colors hover:bg-muted">
+          <button onClick={() => setPreviewing(true)} className="inline-flex h-7 shrink-0 items-center gap-1 self-start rounded-full px-2.5 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
             <Eye size={13} /> Open
           </button>
         )}
       </div>
       {browsed && <ScreenshotStrip shots={browsed.shots} url={browsed.url} />}
       <FilePreviewModal path={previewing ? path : null} onClose={() => setPreviewing(false)} />
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
-            <div className="grouped mt-2 mb-1 ml-1">
-              <pre className="max-h-48 overflow-auto p-3 font-mono text-[12px] whitespace-pre-wrap text-foreground-2">{JSON.stringify(args(call), null, 2)}</pre>
-              {result && <pre className="max-h-64 overflow-auto p-3 font-mono text-[12px] whitespace-pre-wrap text-muted-foreground">{result.text}</pre>}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   );
 }
@@ -195,7 +194,7 @@ export function ApprovalCard({ approval, compact }: { approval: Approval; compac
   };
   const meta = toolMeta(approval.tool);
   return (
-    <motion.div layout initial={{ opacity: 0, scale: 0.97, y: 6 }} animate={{ opacity: 1, scale: 1, y: 0 }} transition={spring} className="overflow-hidden rounded-xl bg-card shadow-flyout">
+    <motion.div layout initial={{ opacity: 0, scale: 0.97, y: 6 }} animate={{ opacity: 1, scale: 1, y: 0 }} transition={spring} className="overflow-hidden rounded-xl bg-card ring-1 ring-border">
       <div className="flex items-start gap-3 p-4 pb-3">
         {compact || !bot ? (
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
@@ -417,7 +416,7 @@ function MigrationRow({ call, result, approval }: { call: ToolCall; result?: Ent
   const live = useRef(!result).current;
   const view = (result?.data as MigrationView | undefined) ?? progress;
   if (approval) return <ApprovalCard approval={approval} compact />;
-  if (!view) return result ? <ToolChip call={call} result={result} /> : <SupabaseStatusLine status={null} pending="Preparing the migration" />;
+  if (!view) return result ? <Trace><ToolStep call={call} result={result} /></Trace> : <SupabaseStatusLine status={null} pending="Preparing the migration" />;
   return <MigrationCard view={view} live={live} />;
 }
 
@@ -518,7 +517,8 @@ function RowView({ row }: { row: Row }) {
               <Send size={9} strokeWidth={2.6} /> Sent to you
             </span>
           )}
-          <div className={`bubble-them max-w-[min(88%,640px)] px-4 py-2.5 ${!row.entry.visible && row.kind === "assistant" ? "opacity-60" : ""}`}>
+          {/* Replies are plain prose (AI Elements' Message): only your messages sit in bubbles. */}
+          <div className={`max-w-[min(100%,680px)] text-[16px] leading-[1.55] ${!row.entry.visible && row.kind === "assistant" ? "opacity-60" : ""}`}>
             {row.kind === "send" ? <Markdown text={row.text} /> : <RevealMarkdown text={row.entry.text} reveal={freshIds.has(row.entry.id)} />}
           </div>
           <div className="mt-1 flex min-h-7 flex-wrap items-center gap-x-2 pl-1">
@@ -534,10 +534,10 @@ function RowView({ row }: { row: Row }) {
     }
     case "tools":
       return (
-        <div className="space-y-1.5">
+        <Trace className="gap-1.5">
           {row.calls.map((c) => (
-            <div key={c.call.id}>
-              <ToolChip call={c.call} result={c.result} />
+            <div key={c.call.id} className="min-w-0">
+              <ToolStep call={c.call} result={c.result} />
               {c.approval && (
                 <div className="my-3 max-w-[560px]">
                   <ApprovalCard approval={c.approval} compact />
@@ -545,7 +545,7 @@ function RowView({ row }: { row: Row }) {
               )}
             </div>
           ))}
-        </div>
+        </Trace>
       );
     case "supabase":
       return (
@@ -707,21 +707,18 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
               </motion.span>
               <h2 className="mt-5 text-[22px] leading-tight font-medium tracking-[-0.02em]">Say hello to {bot.name}</h2>
               <p className="mt-2 max-w-md text-[15px] leading-snug text-muted-foreground">{bot.label || bot.role.split("\n")[0] || "Your always-on teammate. Give it a job and it keeps working after you close the tab."}</p>
-              <div className="mt-9 grid w-full max-w-xl gap-2.5 sm:grid-cols-2">
+              {/* One-tap prompts (AI Elements' Suggestion): quiet pills that send straight away. */}
+              <div className="mt-8 flex w-full max-w-xl flex-wrap justify-center gap-2">
                 {SUGGESTIONS.map((s) => (
-                  <motion.button
+                  <button
                     key={s.text}
-                    whileHover={{ y: -2 }}
-                    whileTap={{ scale: 0.97 }}
-                    transition={spring}
+                    type="button"
                     onClick={() => actions.send(bot.id, s.text)}
-                    className="flex items-start gap-3 rounded-2xl bg-card p-3.5 text-left text-[15px] leading-snug tracking-[-0.015em] transition-colors hover:bg-muted"
+                    className="inline-flex min-h-9 items-center gap-2 rounded-full px-3.5 py-1.5 text-left text-[14px] leading-snug text-foreground-2 ring-1 ring-border transition-colors hover:bg-muted hover:text-foreground active:scale-[0.98]"
                   >
-                    <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
-                      {s.icon}
-                    </span>
-                    <span className="relative pt-1">{s.text}</span>
-                  </motion.button>
+                    <span className="shrink-0 text-muted-foreground">{s.icon}</span>
+                    {s.text}
+                  </button>
                 ))}
               </div>
             </motion.div>
