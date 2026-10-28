@@ -3,7 +3,8 @@
 // headlines, orange hero and closing blocks, pill buttons. Its live demos are the product's own
 // components: the iPhone scenes (components/marketing/PhoneScenes.tsx) and the CLI terminal.
 import { ArrowRight, ArrowUpRight, Bell, Bot, Brain, Check, Clock, Copy, Cpu, Globe, Loader2, MessageCircle, Moon, Repeat, Send, ShieldCheck, Sun, Terminal as TerminalIcon, TriangleAlert, Users, Webhook, Zap } from "@/components/icons";
-import { useEffect, useState, type ReactNode } from "react";
+import { MotionConfig } from "motion/react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { GithubIcon, ServiceIcon, SlackIcon, Sparkle } from "@/components/Brand";
 import { PhoneScenes } from "@/components/marketing/PhoneScenes";
@@ -124,7 +125,7 @@ const TABS: Tab[] = [
       <>
         <div className="flex items-center justify-between text-[13px]">
           <span className="text-muted-foreground">Inbox</span>
-          <span className="text-brand">Your bot</span>
+          <span className="text-brand-ink">Your bot</span>
         </div>
         <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-5">
           {WAKES.map(([icon, label]) => (
@@ -158,7 +159,7 @@ const TABS: Tab[] = [
             <span className="min-w-0 truncate">
               {s.title} <span className="text-muted-foreground max-sm:hidden">· {s.who}</span>
             </span>
-            <span className={`font-mono text-[11px] uppercase ${s.tag === "approval" ? "text-brand" : "text-muted-foreground"}`}>{s.tag}</span>
+            <span className={`font-mono text-[11px] uppercase ${s.tag === "approval" ? "text-brand-ink" : "text-muted-foreground"}`}>{s.tag}</span>
           </div>
         ))}
       </div>
@@ -207,15 +208,35 @@ const TABS: Tab[] = [
   },
 ];
 
+/** WAI-ARIA tabs: one tab stop, arrows (and Home/End) move between tabs and select them. */
 function HowTabs() {
-  const [active, setActive] = useState(TABS[0].id);
-  const tab = TABS.find((t) => t.id === active) ?? TABS[0];
+  const [active, setActive] = useState(0);
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const tab = TABS[active];
+  const onKey = (e: KeyboardEvent) => {
+    const last = TABS.length - 1;
+    const next = { ArrowRight: active === last ? 0 : active + 1, ArrowLeft: active === 0 ? last : active - 1, Home: 0, End: last }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    setActive(next);
+    refs.current[next]?.focus();
+  };
   return (
     <>
       <div className="flex justify-center px-4 pb-10">
-        <div role="tablist" aria-label="How it works" className="cf-tabs max-w-full overflow-x-auto">
-          {TABS.map((t) => (
-            <button key={t.id} role="tab" aria-selected={t.id === active} onClick={() => setActive(t.id)} className="cf-tab">
+        <div role="tablist" aria-label="How it works" onKeyDown={onKey} className="cf-tabs max-w-full overflow-x-auto">
+          {TABS.map((t, i) => (
+            <button
+              key={t.id}
+              ref={(el) => { refs.current[i] = el; }}
+              id={`how-tab-${t.id}`}
+              role="tab"
+              aria-selected={i === active}
+              aria-controls="how-panel"
+              tabIndex={i === active ? 0 : -1}
+              onClick={() => setActive(i)}
+              className="cf-tab"
+            >
               {t.icon}
               {t.label}
             </button>
@@ -223,7 +244,7 @@ function HowTabs() {
         </div>
       </div>
       <Frame>
-        <div role="tabpanel" className="grid items-center gap-8 p-6 sm:p-10 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16 lg:px-12">
+        <div id="how-panel" role="tabpanel" aria-labelledby={`how-tab-${tab.id}`} className="grid items-center gap-8 p-6 sm:p-10 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16 lg:px-12">
           <div>
             <h3 className="cf-h3">{tab.title}</h3>
             <p className="mt-2 max-w-[44ch] text-foreground-2">{tab.body}</p>
@@ -256,6 +277,9 @@ function HowTabs() {
 }
 
 /** The noisy half of "Why shipwith": what running an agent in a chat tab feels like. */
+// The faint waveform behind "Babysitting a chat window": fixed heights, so it never shifts between renders.
+const BARS = Array.from({ length: 64 }, (_, i) => `${18 + Math.abs(Math.sin(i * 1.7) * 70 + Math.cos(i * 0.6) * 30)}%`);
+
 const CHAOS = [
   { at: "left-[6%] top-[12%]", icon: <TriangleAlert size={14} />, text: "Tab closed. The run went with it." },
   { at: "right-[8%] top-[24%] max-sm:hidden", icon: <Clock size={14} />, text: "Waiting for you to say “continue”…" },
@@ -269,8 +293,8 @@ function Why() {
     <Frame className="grid lg:grid-cols-2">
       <div className="relative min-h-[380px] overflow-hidden bg-card/40 sm:min-h-[500px]">
         <div aria-hidden className="absolute inset-x-0 top-1/2 flex h-40 -translate-y-1/2 items-center justify-between gap-[3px] px-2 opacity-60">
-          {Array.from({ length: 64 }, (_, i) => (
-            <span key={i} className="w-[3px] rounded-full bg-brand-subtle" style={{ height: `${18 + Math.abs(Math.sin(i * 1.7) * 70 + Math.cos(i * 0.6) * 30)}%` }} />
+          {BARS.map((h, i) => (
+            <span key={i} className="w-[3px] rounded-full bg-brand-subtle" style={{ height: h }} />
           ))}
         </div>
         <h3 className="cf-h2 absolute inset-x-0 top-[38%] z-10 px-6 text-center">Babysitting a chat window</h3>
@@ -311,9 +335,9 @@ function Features() {
             <div className="min-w-0 flex-1 divide-y divide-border rounded-md bg-brand-wash text-[14px]">
               {RUNS.map((r, i) => (
                 <div key={r.name} className={`grid grid-cols-[1fr_auto] items-center gap-4 px-4 py-3 sm:grid-cols-[1fr_1fr_auto] ${i === 2 ? "opacity-50" : ""}`}>
-                  <span className="truncate text-brand">{r.name}</span>
-                  <span className="font-mono text-[12px] text-brand max-sm:hidden">{r.when}</span>
-                  <span className="inline-flex items-center gap-1.5 text-brand">
+                  <span className="truncate text-brand-ink">{r.name}</span>
+                  <span className="font-mono text-[12px] text-brand-ink max-sm:hidden">{r.when}</span>
+                  <span className="inline-flex items-center gap-1.5 text-brand-ink">
                     {r.state}
                     {r.state === "Done" && <Check size={14} strokeWidth={3} />}
                     {r.state === "Running" && <Loader2 size={14} className="animate-spin" />}
@@ -360,7 +384,7 @@ function Features() {
           <div className="flex min-w-0 flex-col gap-3 lg:-mr-px">
             <div className="overflow-hidden rounded-md border border-border bg-background p-4 text-[13px] lg:rounded-r-none">
               <div className="text-foreground-2">Research brief, three threads in parallel…</div>
-              <div className="mt-2 flex items-center gap-2 text-brand">
+              <div className="mt-2 flex items-center gap-2 text-brand-ink">
                 <span className="h-1.5 w-1.5 rounded-full bg-brand" /> 3 sub-agents launched
               </div>
               <div className="mt-3 space-y-2 font-mono text-[12px]">
@@ -371,7 +395,7 @@ function Features() {
                 ].map(([who, what]) => (
                   <div key={who} className="flex items-center gap-2 whitespace-nowrap">
                     <span className="text-tertiary">↳</span>
-                    <span className="rounded bg-brand-subtle px-1.5 py-0.5 text-brand">{who}</span>
+                    <span className="rounded bg-brand-subtle px-1.5 py-0.5 text-brand-ink">{who}</span>
                     <span className="text-muted-foreground">→ {what}</span>
                   </div>
                 ))}
@@ -422,245 +446,250 @@ export function Landing() {
   const authed = !!getToken();
   const { theme, toggle: toggleTheme } = useTheme();
   const cta = authed ? "/app" : "/signup";
-  // Like cloudflare.com, the bar folds to the mark and one orange pill once the page scrolls.
+  // Like cloudflare.com, the bar folds to the mark and one orange pill once the page scrolls. A
+  // sentinel at the top flips it, so nothing runs per scroll event. Folded items are inert: hidden
+  // things can't keep the keyboard's focus.
+  const top = useRef<HTMLDivElement>(null);
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
-    const on = () => setScrolled(window.scrollY > 24);
-    on();
-    window.addEventListener("scroll", on, { passive: true });
-    return () => window.removeEventListener("scroll", on);
+    const io = new IntersectionObserver(([e]) => setScrolled(!e.isIntersecting));
+    if (top.current) io.observe(top.current);
+    return () => io.disconnect();
   }, []);
-  const fold = `transition-opacity duration-300 ${scrolled ? "pointer-events-none opacity-0" : ""}`;
+  const fold = `transition-opacity duration-200 ease-out ${scrolled ? "pointer-events-none opacity-0" : ""}`;
 
   return (
-    <div className="cf min-h-full overflow-x-clip">
-      {/* nav */}
-      <header className="pointer-events-none fixed inset-x-0 top-0 z-50 pt-[env(safe-area-inset-top)]">
-        <nav className="mx-auto flex h-[72px] max-w-[1480px] items-center gap-2 px-4 md:px-6">
-          <Link to="/" className="pointer-events-auto flex items-center gap-2.5 rounded-md py-2" aria-label="shipwith home">
-            <Logo size={28} />
-            <Wordmark className={`text-[19px] ${fold}`} />
-          </Link>
-          <div className={`pointer-events-auto mx-auto hidden items-center lg:flex ${fold}`}>
-            {NAV.map(([href, label]) => (
-              <a key={href} href={href} className="rounded-md px-3 py-1.5 font-medium transition-colors hover:bg-muted">
-                {label}
-              </a>
-            ))}
-          </div>
-          <div className="pointer-events-auto ml-auto flex items-center gap-2 lg:ml-0">
-            {authed ? (
-              <Link to="/app" className="cf-pill cf-pill-brand">Open shipwith</Link>
-            ) : (
-              <>
-                <a href="https://github.com/husam-07/drake" className={`cf-pill max-sm:hidden ${fold}`}>
-                  <GithubIcon size={15} /> Source
+    <MotionConfig reducedMotion="user">
+      <div className="cf relative min-h-full overflow-x-clip">
+        <div ref={top} aria-hidden className="absolute inset-x-0 top-0 h-6" />
+        {/* nav */}
+        <header className="pointer-events-none fixed inset-x-0 top-0 z-50 pt-[env(safe-area-inset-top)]">
+          <nav className="mx-auto flex h-[72px] max-w-[1480px] items-center gap-2 px-4 md:px-6">
+            <Link to="/" className="pointer-events-auto flex items-center gap-2.5 rounded-md py-2" aria-label="shipwith home">
+              <Logo size={28} />
+              <Wordmark className={`text-[19px] ${fold}`} />
+            </Link>
+            <div inert={scrolled} className={`pointer-events-auto mx-auto hidden items-center lg:flex ${fold}`}>
+              {NAV.map(([href, label]) => (
+                <a key={href} href={href} className="rounded-md px-3 py-1.5 font-medium transition-colors hover:bg-muted">
+                  {label}
                 </a>
-                <Link to="/login" className={`cf-pill max-sm:hidden ${fold}`}>Log in</Link>
-                <Link to="/signup" className={`cf-pill ${scrolled ? "cf-pill-brand" : ""}`}>Sign up</Link>
-              </>
-            )}
-          </div>
-        </nav>
-      </header>
-
-      <main>
-        {/* hero: the orange block, inset from the page edge */}
-        <section className="bg-background px-1 pt-[72px] md:px-2">
-          <div className="mx-auto max-w-[1480px] md:pt-2 md:pb-3">
-            <div className="cf-flare flex min-h-[560px] items-center justify-center md:h-[720px]">
-              <span aria-hidden className="cf-sun" />
-              <div className="flex max-w-[1080px] flex-col items-start gap-10 px-6 py-16 text-left md:items-center md:text-center">
-                <BlurFade delay={0.05}>
-                  <a href="#product" className="inline-flex items-center gap-2 rounded-full border bg-glass-on-brand py-1.5 pr-3 pl-2.5 text-[14px] text-on-brand transition-colors">
-                    <span className="h-2 w-2 rounded-full bg-background" />
-                    Always on · Web, CLI, Telegram, Slack
-                    <ArrowRight size={14} />
-                  </a>
-                </BlurFade>
-                <BlurFade delay={0.1}>
-                  <h1 className="cf-h1 text-on-brand">
-                    Agents that never clock out,
-                    <br className="max-md:hidden" /> and only wake you when it matters
-                  </h1>
-                </BlurFade>
-                <BlurFade delay={0.16}>
-                  <p className="text-on-brand-2 max-w-[56ch] text-[17px] leading-[1.45] md:max-w-none">
-                    Named AI teammates with a shared cloud computer, memory and a schedule.
-                    <br className="max-md:hidden" /> Give one a job, close the laptop, and hear back wherever you are.
-                  </p>
-                </BlurFade>
-                <BlurFade delay={0.22} className="flex flex-wrap items-center gap-3">
-                  <Link to={cta} className="cf-pill cf-pill-light">
-                    {authed ? "Open shipwith" : "Start shipping"}
-                  </Link>
-                  <InstallPill />
-                </BlurFade>
-              </div>
+              ))}
             </div>
-          </div>
-        </section>
+            <div className="pointer-events-auto ml-auto flex items-center gap-2 lg:ml-0">
+              {authed ? (
+                <Link to="/app" className="cf-pill cf-pill-brand">Open shipwith</Link>
+              ) : (
+                <>
+                  <a href="https://github.com/husam-07/drake" inert={scrolled} className={`cf-pill max-sm:hidden ${fold}`}>
+                    <GithubIcon size={15} /> Source
+                  </a>
+                  <Link to="/login" inert={scrolled} className={`cf-pill max-sm:hidden ${fold}`}>Log in</Link>
+                  <Link to="/signup" className={`cf-pill ${scrolled ? "cf-pill-brand" : ""}`}>Sign up</Link>
+                </>
+              )}
+            </div>
+          </nav>
+        </header>
 
-        <div className="px-4 md:px-8">
-          <div className="cf-col">
-            {/* the product: phones, then the four surfaces */}
-            <section id="product" className="scroll-mt-16">
-              <SectionHead title="Talk, delegate, approve." sub="One app server behind every surface, so a task started in Slack can be approved from Telegram and watched finish in your terminal." />
-              <div className="px-4 pb-16 sm:px-8">
-                <PhoneScenes />
-              </div>
-              <Frame className="grid sm:grid-cols-2 lg:grid-cols-4">
-                {SURFACES.map((s, i) => (
-                  <div key={s.name} className={`p-6 sm:p-8 ${i ? "border-border max-sm:border-t sm:border-l" : ""} ${i === 2 ? "sm:max-lg:border-t sm:max-lg:border-l-0" : ""} ${i === 3 ? "sm:max-lg:border-t" : ""}`}>
-                    {s.icon}
-                    <h3 className="cf-h3 mt-3">{s.name}</h3>
-                    <p className="mt-1 text-[15px] text-foreground-2">{s.body}</p>
-                  </div>
-                ))}
-              </Frame>
-            </section>
-
-            {/* works with, and what one sentence does */}
-            <section>
-              <SectionHead title="Plugged into the tools you already use" sub="Real connectors, not screenshots." />
-              <Frame>
-                <div className="flex items-center gap-2 overflow-hidden border-b border-border px-4 py-3">
-                  <span className="flex shrink-0 gap-1.5 pr-2" aria-hidden>
-                    {[0, 1, 2].map((d) => <span key={d} className="h-2.5 w-2.5 rounded-full border border-strong" />)}
-                  </span>
-                  <Marquee pauseOnHover className="[--duration:40s] [--gap:0.5rem] [mask-image:linear-gradient(90deg,transparent,black_6%,black_94%,transparent)]">
-                    {WORKS_WITH.map((w) => (
-                      <span key={w.name} className="flex items-center gap-2 rounded-md px-3 py-1.5 text-[14px] text-foreground-2">
-                        {w.mark}
-                        {w.name}
-                      </span>
-                    ))}
-                  </Marquee>
-                </div>
-                <div className="p-4 sm:p-10 lg:px-24 lg:py-14">
-                  <BlurFade inView className="grid grid-cols-1 items-center gap-10 rounded-xl border border-border bg-card p-6 sm:p-10 lg:grid-cols-[1.1fr_1fr]">
-                    <div>
-                      <p className="text-[24px] leading-[1.2] font-medium tracking-[-0.02em] sm:text-[30px]">
-                        <span className="text-brand">“Triage my inbox every weekday at 9.”</span> One sentence, and Primary writes its own routine, then reports back only when something needs you.
-                      </p>
-                      <p className="mt-6 text-[14px] text-muted-foreground">
-                        <span className="font-medium text-foreground">Primary</span>, your first bot, waiting the moment you sign up
-                      </p>
-                    </div>
-                    <Terminal className="w-full max-w-none min-w-0 border-border bg-background font-mono text-[12.5px]" startOnView>
-                      <TypingAnimation>{"$ shipwith login"}</TypingAnimation>
-                      <AnimatedSpan className="text-success">✓ Signed in as you@acme.io</AnimatedSpan>
-                      <TypingAnimation>{'$ shipwith send @primary "triage my inbox every weekday at 9"'}</TypingAnimation>
-                      <AnimatedSpan className="text-muted-foreground">↳ Primary scheduled a routine: 0 9 * * 1-5</AnimatedSpan>
-                      <TypingAnimation>{'$ shipwith send @builder "add workspaces to the db"'}</TypingAnimation>
-                      <AnimatedSpan className="text-brand">⚑ Builder needs your approval: supabase_apply_migration</AnimatedSpan>
-                      <AnimatedSpan className="text-success">✓ Applied in 9.9s · 4 tables</AnimatedSpan>
-                    </Terminal>
+        <main>
+          {/* hero: the orange block, inset from the page edge */}
+          <section className="bg-background px-1 pt-[72px] md:px-2">
+            <div className="mx-auto max-w-[1480px] md:pt-2 md:pb-3">
+              <div className="cf-flare flex min-h-[560px] items-center justify-center md:h-[720px]">
+                <span aria-hidden className="cf-sun" />
+                <div className="flex max-w-[1080px] flex-col items-start gap-10 px-6 py-16 text-left md:items-center md:text-center">
+                  <BlurFade delay={0.05}>
+                    <a href="#product" className="cf-pill cf-pill-glass h-auto! py-1.5 pr-3 pl-2.5 text-[14px]">
+                      <span className="h-2 w-2 rounded-full bg-background" />
+                      Always on · Web, CLI, Telegram, Slack
+                      <ArrowRight size={14} />
+                    </a>
+                  </BlurFade>
+                  <BlurFade delay={0.1}>
+                    <h1 className="cf-h1 text-on-brand">
+                      Agents that never clock out,
+                      <br className="max-md:hidden" /> and only wake you when it matters
+                    </h1>
+                  </BlurFade>
+                  <BlurFade delay={0.16}>
+                    <p className="text-on-brand-2 max-w-[56ch] text-[17px] leading-[1.45] md:max-w-none">
+                      Named AI teammates with a shared cloud computer, memory and a schedule.
+                      <br className="max-md:hidden" /> Give one a job, close the laptop, and hear back wherever you are.
+                    </p>
+                  </BlurFade>
+                  <BlurFade delay={0.22} className="flex flex-wrap items-center gap-3">
+                    <Link to={cta} className="cf-pill cf-pill-light">
+                      {authed ? "Open shipwith" : "Start shipping"}
+                    </Link>
+                    <InstallPill />
                   </BlurFade>
                 </div>
-              </Frame>
-            </section>
-
-            {/* why */}
-            <section id="why" className="scroll-mt-16">
-              <SectionHead title="Why shipwith" sub="Everything an agent needs to keep working while you don't." />
-              <Why />
-            </section>
-
-            {/* how it works: tabs */}
-            <section id="how" className="scroll-mt-16">
-              <SectionHead large title="Asleep when idle. Relentless when there's work." sub="(Background wakes go to a cheap model first.)" />
-              <HowTabs />
-            </section>
-
-            {/* features */}
-            <section id="features" className="scroll-mt-16">
-              <SectionHead title="Built like infrastructure" sub="Feels like a teammate: a computer, a memory and a safety net for every bot." />
-              <Features />
-              <div className="h-24 sm:h-32" />
-            </section>
-          </div>
-        </div>
-
-        {/* closing block */}
-        <section className="bg-background px-1 pt-1 md:p-2">
-          <div className="cf-flare mx-auto max-w-[1480px]">
-            <span aria-hidden className="cf-sun bottom-[-48%]!" />
-            {FLOATS.map((f) => (
-              <span key={f.at} aria-hidden className={`cf-float ${f.at}`}>{f.icon}</span>
-            ))}
-            <BlurFade inView className="relative flex flex-col items-center px-6 pt-24 pb-28 text-center sm:pt-28 sm:pb-36">
-              <h2 className="cf-h2 cf-h2-lg text-on-brand">Give it a job. Close the laptop.</h2>
-              <p className="text-on-brand-2 mt-5 max-w-[60ch] text-[17px] leading-[1.45]">Primary is waiting the moment you sign up. It already knows how to use its computer, and it'll only ping you when something needs you.</p>
-              <div className="mt-9 flex flex-wrap justify-center gap-3">
-                <Link to={cta} className="cf-pill cf-pill-light">
-                  Get started <ArrowRight size={16} />
-                </Link>
-                <InstallPill />
               </div>
-            </BlurFade>
-            <div className="cf-band relative py-3.5">
-              <Marquee className="[--duration:45s] [--gap:3rem]">
-                {BAND.map(([icon, label]) => (
-                  <span key={label} className="flex items-center gap-2 text-[14px]">
-                    {icon}
-                    {label}
-                  </span>
-                ))}
-              </Marquee>
             </div>
-          </div>
-        </section>
+          </section>
 
-        {/* footer */}
-        <footer className="bg-background">
-          <div className="mx-auto max-w-[1480px] px-4 pt-14 pb-10 md:px-8">
-            <div className="grid gap-10 lg:grid-cols-[1fr_4fr]">
-              <Link to="/" className="flex items-center gap-2.5 self-start">
-                <Logo size={24} />
-                <Wordmark className="text-[17px]" />
-              </Link>
-              <div className="grid grid-cols-2 gap-x-6 gap-y-10 sm:grid-cols-4">
-                {[
-                  ["Product", [["#product", "Overview"], ["#why", "Why shipwith"], ["#how", "How it works"], ["#features", "Features"]]],
-                  ["Surfaces", [["/app", "Web app"], ["#product", "Terminal"], ["#product", "Telegram"], ["#product", "Slack"]]],
-                  ["Resources", [["https://github.com/husam-07/drake", "Source"], ["/brand", "Brand"], ["/login", "Log in"], ["/signup", "Sign up"]]],
-                  ["Legal", [["/privacy", "Privacy"], ["/terms", "Terms"]]],
-                ].map(([head, links]) => (
-                  <div key={head as string}>
-                    <div className="text-[13px] text-muted-foreground">{head as string}</div>
-                    <ul className="mt-3 space-y-2 text-[15px]">
-                      {(links as string[][]).map(([href, label]) => (
-                        <li key={label}>
-                          <a href={href} className="inline-flex items-center gap-1 transition-colors hover:text-brand">
-                            {label}
-                            {href.startsWith("http") && <ArrowUpRight size={12} />}
-                          </a>
-                        </li>
+          <div className="px-4 md:px-8">
+            <div className="cf-col">
+              {/* the product: phones, then the four surfaces */}
+              <section id="product" className="scroll-mt-16">
+                <SectionHead title="Talk, delegate, approve." sub="One app server behind every surface, so a task started in Slack can be approved from Telegram and watched finish in your terminal." />
+                <div className="px-4 pb-16 sm:px-8">
+                  <PhoneScenes />
+                </div>
+                <Frame className="grid sm:grid-cols-2 lg:grid-cols-4">
+                  {SURFACES.map((s, i) => (
+                    <div key={s.name} className={`p-6 sm:p-8 ${i ? "border-border max-sm:border-t sm:border-l" : ""} ${i === 2 ? "sm:max-lg:border-t sm:max-lg:border-l-0" : ""} ${i === 3 ? "sm:max-lg:border-t" : ""}`}>
+                      {s.icon}
+                      <h3 className="cf-h3 mt-3">{s.name}</h3>
+                      <p className="mt-1 text-[15px] text-foreground-2">{s.body}</p>
+                    </div>
+                  ))}
+                </Frame>
+              </section>
+
+              {/* works with, and what one sentence does */}
+              <section>
+                <SectionHead title="Plugged into the tools you already use" sub="Real connectors, not screenshots." />
+                <Frame>
+                  <div className="flex items-center gap-2 overflow-hidden border-b border-border px-4 py-3">
+                    <span className="flex shrink-0 gap-1.5 pr-2" aria-hidden>
+                      {[0, 1, 2].map((d) => <span key={d} className="h-2.5 w-2.5 rounded-full border border-strong" />)}
+                    </span>
+                    <Marquee pauseOnHover className="[--duration:40s] [--gap:0.5rem] [mask-image:linear-gradient(90deg,transparent,black_6%,black_94%,transparent)]">
+                      {WORKS_WITH.map((w) => (
+                        <span key={w.name} className="flex items-center gap-2 rounded-md px-3 py-1.5 text-[14px] text-foreground-2">
+                          {w.mark}
+                          {w.name}
+                        </span>
                       ))}
-                    </ul>
+                    </Marquee>
                   </div>
-                ))}
+                  <div className="p-4 sm:p-10 lg:px-24 lg:py-14">
+                    <BlurFade inView className="grid grid-cols-1 items-center gap-10 rounded-xl border border-border bg-card p-6 sm:p-10 lg:grid-cols-[1.1fr_1fr]">
+                      <div>
+                        <p className="text-[24px] leading-[1.2] font-medium tracking-[-0.02em] sm:text-[30px]">
+                          <span className="text-brand-ink">“Triage my inbox every weekday at 9.”</span> One sentence, and Primary writes its own routine, then reports back only when something needs you.
+                        </p>
+                        <p className="mt-6 text-[14px] text-muted-foreground">
+                          <span className="font-medium text-foreground">Primary</span>, your first bot, waiting the moment you sign up
+                        </p>
+                      </div>
+                      <Terminal className="w-full max-w-none min-w-0 border-border bg-background font-mono text-[12.5px]" startOnView>
+                        <TypingAnimation>{"$ shipwith login"}</TypingAnimation>
+                        <AnimatedSpan className="text-success">✓ Signed in as you@acme.io</AnimatedSpan>
+                        <TypingAnimation>{'$ shipwith send @primary "triage my inbox every weekday at 9"'}</TypingAnimation>
+                        <AnimatedSpan className="text-muted-foreground">↳ Primary scheduled a routine: 0 9 * * 1-5</AnimatedSpan>
+                        <TypingAnimation>{'$ shipwith send @builder "add workspaces to the db"'}</TypingAnimation>
+                        <AnimatedSpan className="text-brand-ink">⚑ Builder needs your approval: supabase_apply_migration</AnimatedSpan>
+                        <AnimatedSpan className="text-success">✓ Applied in 9.9s · 4 tables</AnimatedSpan>
+                      </Terminal>
+                    </BlurFade>
+                  </div>
+                </Frame>
+              </section>
+
+              {/* why */}
+              <section id="why" className="scroll-mt-16">
+                <SectionHead title="Why shipwith" sub="Everything an agent needs to keep working while you don't." />
+                <Why />
+              </section>
+
+              {/* how it works: tabs */}
+              <section id="how" className="scroll-mt-16">
+                <SectionHead large title="Asleep when idle. Relentless when there's work." sub="(Background wakes go to a cheap model first.)" />
+                <HowTabs />
+              </section>
+
+              {/* features */}
+              <section id="features" className="scroll-mt-16">
+                <SectionHead title="Built like infrastructure" sub="Feels like a teammate: a computer, a memory and a safety net for every bot." />
+                <Features />
+                <div className="h-24 sm:h-32" />
+              </section>
+            </div>
+          </div>
+
+          {/* closing block */}
+          <section className="bg-background px-1 pt-1 md:p-2">
+            <div className="cf-flare mx-auto max-w-[1480px]">
+              <span aria-hidden className="cf-sun bottom-[-48%]!" />
+              {FLOATS.map((f) => (
+                <span key={f.at} aria-hidden className={`cf-float ${f.at}`}>{f.icon}</span>
+              ))}
+              <BlurFade inView className="relative flex flex-col items-center px-6 pt-24 pb-28 text-center sm:pt-28 sm:pb-36">
+                <h2 className="cf-h2 cf-h2-lg text-on-brand">Give it a job. Close the laptop.</h2>
+                <p className="text-on-brand-2 mt-5 max-w-[60ch] text-[17px] leading-[1.45]">Primary is waiting the moment you sign up. It already knows how to use its computer, and it'll only ping you when something needs you.</p>
+                <div className="mt-9 flex flex-wrap justify-center gap-3">
+                  <Link to={cta} className="cf-pill cf-pill-light">
+                    Get started <ArrowRight size={16} />
+                  </Link>
+                  <InstallPill />
+                </div>
+              </BlurFade>
+              <div className="cf-band relative py-3.5">
+                <Marquee className="[--duration:45s] [--gap:3rem]">
+                  {BAND.map(([icon, label]) => (
+                    <span key={label} className="flex items-center gap-2 text-[14px]">
+                      {icon}
+                      {label}
+                    </span>
+                  ))}
+                </Marquee>
               </div>
             </div>
-          </div>
-          <div className="border-t border-dashed border-strong">
-            <div className="mx-auto flex max-w-[1480px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-4 text-[13px] text-muted-foreground md:px-8">
-              <span>© 2026 shipwith</span>
-              <span className="inline-flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full bg-success" /> All bots always on
-              </span>
-              <span className="ml-auto inline-flex items-center gap-4">
-                <a href="/privacy" className="text-foreground hover:text-brand">Privacy</a>
-                <a href="/terms" className="hover:text-foreground">Terms</a>
-                <button onClick={toggleTheme} className="cf-pill h-8 w-8 p-0" aria-label="Toggle appearance" title="Toggle appearance">
-                  {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
-                </button>
-              </span>
+          </section>
+
+          {/* footer */}
+          <footer className="bg-background">
+            <div className="mx-auto max-w-[1480px] px-4 pt-14 pb-10 md:px-8">
+              <div className="grid gap-10 lg:grid-cols-[1fr_4fr]">
+                <Link to="/" className="flex items-center gap-2.5 self-start">
+                  <Logo size={24} />
+                  <Wordmark className="text-[17px]" />
+                </Link>
+                <div className="grid grid-cols-2 gap-x-6 gap-y-10 sm:grid-cols-4">
+                  {[
+                    ["Product", [["#product", "Overview"], ["#why", "Why shipwith"], ["#how", "How it works"], ["#features", "Features"]]],
+                    ["Surfaces", [["/app", "Web app"], ["#product", "Terminal"], ["#product", "Telegram"], ["#product", "Slack"]]],
+                    ["Resources", [["https://github.com/husam-07/drake", "Source"], ["/brand", "Brand"], ["/login", "Log in"], ["/signup", "Sign up"]]],
+                    ["Legal", [["/privacy", "Privacy"], ["/terms", "Terms"]]],
+                  ].map(([head, links]) => (
+                    <div key={head as string}>
+                      <div className="text-[13px] text-muted-foreground">{head as string}</div>
+                      <ul className="mt-3 space-y-2 text-[15px]">
+                        {(links as string[][]).map(([href, label]) => (
+                          <li key={label}>
+                            <a href={href} className="inline-flex items-center gap-1 transition-colors hover:text-brand-ink">
+                              {label}
+                              {href.startsWith("http") && <ArrowUpRight size={12} />}
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
-          </div>
-        </footer>
-      </main>
-    </div>
+            <div className="border-t border-dashed border-strong">
+              <div className="mx-auto flex max-w-[1480px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-4 text-[13px] text-muted-foreground md:px-8">
+                <span>© 2026 shipwith</span>
+                <span className="inline-flex items-center gap-2">
+                  <span className="h-2 w-2 rounded-full bg-success" /> All bots always on
+                </span>
+                <span className="ml-auto inline-flex items-center gap-4">
+                  <a href="/privacy" className="text-foreground transition-colors hover:text-brand-ink">Privacy</a>
+                  <a href="/terms" className="transition-colors hover:text-foreground">Terms</a>
+                  <button onClick={toggleTheme} className="cf-pill h-9 w-9 p-0" aria-label="Toggle appearance" title="Toggle appearance">
+                    {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
+                  </button>
+                </span>
+              </div>
+            </div>
+          </footer>
+        </main>
+      </div>
+    </MotionConfig>
   );
 }

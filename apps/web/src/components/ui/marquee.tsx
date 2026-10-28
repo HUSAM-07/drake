@@ -59,6 +59,8 @@ export function Marquee({
         .map((_, i) => (
           <div
             key={i}
+            // The copies only fill the loop; screen readers hear the content once.
+            aria-hidden={i > 0 || undefined}
             className={cn("flex shrink-0 justify-around gap-(--gap)", {
               "animate-marquee flex-row": !vertical,
               "animate-marquee-vertical flex-col": vertical,

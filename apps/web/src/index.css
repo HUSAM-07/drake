@@ -759,6 +759,8 @@
     --primary-foreground: #ffffff;
     --brand-foreground: #ffffff;
     --cf-dot: #e8e8e8;
+    /* Orange as text on light grounds: the brand orange is 3:1 on white, the deep one 4.7:1 (AA). */
+    --cf-brand-ink: var(--orange-deep);
     --cf-on-brand: #ffffff;
     --cf-on-brand-2: rgb(255 255 255 / 0.86);
     background-color: var(--background);
@@ -782,6 +784,7 @@
     --primary: #f5f5f5;
     --primary-foreground: #121212;
     --cf-dot: #262626;
+    --cf-brand-ink: var(--orange);
   }
   .cf h1,
   .cf h2,
@@ -870,9 +873,6 @@
       border-color var(--duration-fast) var(--ease-out),
       scale var(--duration-fast) var(--ease-out);
   }
-  .cf-pill:hover {
-    background: var(--muted);
-  }
   .cf-pill:active {
     scale: 0.97;
   }
@@ -881,19 +881,12 @@
     border-color: var(--brand);
     color: var(--cf-on-brand);
   }
-  .cf-pill-brand:hover {
-    background: var(--orange-hover);
-    border-color: var(--orange-hover);
-  }
   .cf-pill-light {
     height: 2.75rem;
     padding: 0 1.25rem;
     background: #ffffff;
     border-color: #ffffff;
     color: #262626;
-  }
-  .cf-pill-light:hover {
-    background: #f5f5f5;
   }
   .cf-pill-glass {
     height: 2.75rem;
@@ -902,9 +895,6 @@
     border-color: rgb(255 255 255 / 0.22);
     color: var(--cf-on-brand);
     backdrop-filter: blur(12px);
-  }
-  .cf-pill-glass:hover {
-    background: rgb(255 255 255 / 0.2);
   }
   .cf-tag {
     display: inline-flex;
@@ -935,11 +925,12 @@
     letter-spacing: -0.01em;
     color: var(--foreground);
     transition:
-      background-color 300ms var(--ease-out),
-      color 300ms var(--ease-out);
+      background-color var(--duration-fast) ease,
+      color var(--duration-fast) ease,
+      scale var(--duration-fast) var(--ease-out);
   }
-  .cf-tab:hover {
-    background: var(--muted);
+  .cf-tab:active {
+    scale: 0.97;
   }
   .cf-tab[aria-selected="true"] {
     background: var(--brand);
@@ -1024,9 +1015,35 @@
   .bg-brand-wash {
     background: color-mix(in oklab, var(--brand) 7%, var(--background));
   }
+  .text-brand-ink {
+    color: var(--cf-brand-ink);
+  }
+  /* Hover only where there's a real pointer: a tap on a phone would leave the hover stuck on. */
+  @media (hover: hover) and (pointer: fine) {
+    .cf-pill:hover {
+      background: var(--muted);
+    }
+    .cf-pill-brand:hover {
+      background: var(--orange-hover);
+      border-color: var(--orange-hover);
+    }
+    .cf-pill-light:hover {
+      background: #f5f5f5;
+    }
+    .cf-pill-glass:hover {
+      background: rgb(255 255 255 / 0.2);
+    }
+    .cf-tab:not([aria-selected="true"]):hover {
+      background: var(--muted);
+    }
+  }
+  /* Reduced motion: no rising sun, and the marquees hold still (they stay readable). */
   @media (prefers-reduced-motion: reduce) {
     .cf-sun {
       animation: none;
+    }
+    .cf .animate-marquee {
+      animation-play-state: paused;
     }
   }
 
