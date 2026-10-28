@@ -171,9 +171,12 @@ context map, so ours stay our own designs.
 
 **Product components**, each shown on /brand:
 
-- the chat: day chips, your ink bubbles on the right, the agent's tone bubbles on the left with
-  a name chip under each reply, and the reply actions (Copy, Helpful, Unhelpful, Read aloud) that
-  show on hover and stay visible on touch screens; wake chips, tool chips and run receipts;
+- the chat, after AI Elements' patterns: day chips; your ink bubbles on the right; the agent's
+  replies as plain prose (no bubble) with its name and the reply actions (Copy, Helpful,
+  Unhelpful, Read aloud) under each, shown on hover and always on touch screens; tool calls as
+  shadcn **Trace** lines (icon, what it did, a mono summary; a shimmer while running; open for the
+  input and result); approvals as a flat confirmation card; empty-chat suggestions as one-tap
+  pills; wake chips and run receipts;
 - the composer: the input on top, then a toolbar of Add (files, goal, plan mode, connectors),
   Permission, Model (a provider rail plus search), the mic and Send; `@` mentions; a status tab
   tucked behind its top edge (the project's git branch and folder, and a context-window ring);
