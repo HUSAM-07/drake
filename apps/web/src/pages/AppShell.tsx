@@ -8,6 +8,8 @@ import { CommandPalette, NewBotDialog, NewGroupDialog } from "../components/Dial
 import { Sidebar } from "../components/Sidebar";
 import { SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { useMediaQuery, XL } from "../lib/useMediaQuery";
 import { NewProjectDialog, ProjectPage } from "./ProjectPage";
 import { Thinking } from "../components/ui";
 import { morphSpring } from "../lib/motion";
@@ -23,30 +25,41 @@ function BotRoute({ panelOpen, setPanelOpen, onStartGroup }: { panelOpen: boolea
   const { id = "" } = useParams();
   const bot = useStore((s) => s.bots[id]);
   const location = useLocation();
+  const docked = useMediaQuery(XL);
   // A just-created agent opens with its editor (Create a new bot, Marketplace teammates).
   useEffect(() => {
     if ((location.state as { edit?: boolean } | null)?.edit) setPanelOpen(true);
   }, [location.key]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!bot) return <Navigate to="/app" replace />;
+  const panel = <BotPanel bot={bot} onClose={() => setPanelOpen(false)} initialTab={(location.state as { edit?: boolean } | null)?.edit ? "Profile" : "Overview"} />;
   return (
     <>
       <ChatView bot={bot} panelOpen={panelOpen} onTogglePanel={() => setPanelOpen(!panelOpen)} onStartGroup={() => onStartGroup([bot.id])} />
-      <AnimatePresence>
-        {panelOpen && <motion.div key="scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-30 bg-overlay xl:hidden" onClick={() => setPanelOpen(false)} />}
-        {panelOpen && (
-          <motion.div
-            key="panel"
-            initial={{ opacity: 0, x: 40, scaleX: 0.86, filter: "blur(12px)" }}
-            animate={{ opacity: 1, x: 0, scaleX: 1, filter: "blur(0px)", transitionEnd: { filter: "none" } }}
-            exit={{ opacity: 0, x: 40, scaleX: 0.9, filter: "blur(10px)" }}
-            transition={morphSpring}
-            style={{ originX: 1 }}
-            className="fixed inset-y-0 right-0 z-30 w-full max-w-[400px] pt-[calc(env(safe-area-inset-top)+0.625rem)] pr-[calc(env(safe-area-inset-right)+0.625rem)] pb-[calc(env(safe-area-inset-bottom)+0.625rem)] pl-2.5 xl:static xl:z-auto xl:w-[380px] xl:p-0"
-          >
-            <BotPanel bot={bot} onClose={() => setPanelOpen(false)} initialTab={(location.state as { edit?: boolean } | null)?.edit ? "Profile" : "Overview"} />
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {docked ? (
+        // Wide screens: docked beside the chat, flush with one hairline.
+        <AnimatePresence>
+          {panelOpen && (
+            <motion.div
+              key="panel"
+              initial={{ opacity: 0, x: 40 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 40 }}
+              transition={morphSpring}
+              className="w-[380px] shrink-0 border-l border-border"
+            >
+              {panel}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      ) : (
+        // Narrower: a sheet over the chat (a real dialog: focus stays inside, Escape closes it).
+        <Sheet open={panelOpen} onOpenChange={setPanelOpen}>
+          <SheetContent side="right" showCloseButton={false} aria-describedby={undefined} className="gap-0 p-0 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] data-[side=right]:w-full data-[side=right]:sm:max-w-[400px]">
+            <SheetTitle className="sr-only">{bot.name}</SheetTitle>
+            {panel}
+          </SheetContent>
+        </Sheet>
+      )}
     </>
   );
 }

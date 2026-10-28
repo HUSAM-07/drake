@@ -132,7 +132,7 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
         <div className="rounded-3xl bg-card px-7 pt-9 pb-7 ring-1 ring-border sm:px-9">
           <div className="relative flex flex-col items-center text-center">
             <Link to="/">
-              <motion.span whileHover={{ rotate: -6, scale: 1.06 }} transition={{ type: "spring", stiffness: 400, damping: 14 }} className="inline-block drop-shadow-[0_14px_30px_rgb(255_255_255/0.18)]">
+              <motion.span whileHover={{ rotate: -6, scale: 1.06 }} transition={{ type: "spring", stiffness: 400, damping: 14 }} className="inline-block">
                 <Logo size={72} />
               </motion.span>
             </Link>

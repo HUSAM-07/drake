@@ -6,10 +6,10 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { MigrationColumn, MigrationTable, MigrationView, SupabaseStatus } from "@shipwith/core";
 import { BRAND_PATHS } from "./brand-paths";
+import { chartDot } from "../lib/tones";
 
 const ROWS = 5;
 const MAX_COLS = 4;
-const DOTS = ["var(--chart-3)", "var(--chart-4)", "var(--chart-5)", "var(--chart-2)", "var(--chart-1)", "var(--chart-6)", "var(--chart-7)"];
 const SCAN_MS = 1100;
 const STEP_MS = 420;
 
@@ -144,12 +144,6 @@ function fmtTime(v: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function dotColor(id: string): string {
-  let h = 0;
-  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return DOTS[h % DOTS.length];
-}
-
 function Cell({ col, value, labels }: { col: MigrationColumn; value: unknown; labels: Record<string, string> | undefined }) {
   if (value === null || value === undefined)
     return <span className="inline-flex h-[20px] items-center rounded-sm border border-dashed border-strong px-1.5 font-mono text-[10.5px] tracking-[0.06em] text-tertiary">NULL</span>;
@@ -158,7 +152,7 @@ function Cell({ col, value, labels }: { col: MigrationColumn; value: unknown; la
     if (label)
       return (
         <span className="inline-flex min-w-0 items-center gap-1.5">
-          <span className="h-[7px] w-[7px] shrink-0 rounded-full" style={{ background: dotColor(label) }} />
+          <span className={`h-[7px] w-[7px] shrink-0 rounded-full ${chartDot(label)}`} />
           <span className="truncate">{label}</span>
         </span>
       );

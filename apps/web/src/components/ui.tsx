@@ -2,6 +2,7 @@ import { motion } from "motion/react";
 import { useId, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { AVATAR_COLORS, parseAvatar, type BotAvatar, type BotStatus } from "@shipwith/core";
+import { avatarDot } from "../lib/tones";
 import { Toaster } from "@/components/ui/sonner";
 import { ThinkingLoader } from "@/components/ui/thinking-loader";
 import { morphSpring } from "../lib/motion";
@@ -25,25 +26,14 @@ export function Avatar({ bot, emoji, color, size = 28, status }: { bot?: AvatarB
       <CharacterAvatar shape={a.shape} face={a.face} color={fill} size={size} />
       {status && status !== "idle" && (
         <span
-          className={`absolute rounded-full ${status === "working" ? "orb-pulse" : ""}`}
-          style={{
-            right: -2,
-            bottom: -2,
-            width: Math.max(9, size * 0.32),
-            height: Math.max(9, size * 0.32),
-            background: status === "waiting" ? "var(--background)" : statusColor(status),
-            color: statusColor(status),
-            border: status === "waiting" ? "2.5px solid var(--foreground)" : "2px solid var(--background)",
-          }}
+          className={`absolute -right-0.5 -bottom-0.5 rounded-full ${avatarDot(status)} ${status === "working" ? "orb-pulse" : ""}`}
+          style={{ width: Math.max(9, size * 0.32), height: Math.max(9, size * 0.32) }}
         />
       )}
     </span>
   );
 }
 
-export function statusColor(s: BotStatus): string {
-  return s === "error" ? "var(--destructive)" : s === "idle" ? "var(--text-tertiary)" : "var(--foreground)";
-}
 
 export function statusLabel(s: BotStatus): string {
   return s === "working" ? "Working" : s === "waiting" ? "Needs your approval" : s === "error" ? "Last run failed" : "Idle";

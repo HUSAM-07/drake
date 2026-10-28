@@ -163,6 +163,7 @@
   --popover-foreground: var(--ink);
   --muted: var(--tone-2);
   --secondary: var(--tone-3);
+  --secondary-hover: var(--tone-4);
   --secondary-foreground: var(--ink);
   /* shadcn's "accent" is the hover/selected surface, not a colour. */
   --accent: var(--tone-2);
@@ -490,6 +491,16 @@
 
 /* ---------------------------------------------------------------- base */
 @layer base {
+  /* Touch screens: every text field at 16px or more, or iOS zooms the page in when it's focused.
+     Important, so a text-[13px] utility on a field can't undo it. */
+  @media (pointer: coarse) {
+    input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]),
+    textarea,
+    select {
+      font-size: max(16px, 1em) !important;
+    }
+  }
+
   html,
   body,
   #root {
@@ -643,7 +654,7 @@
   .btn-primary:hover,
   .btn-accent:hover,
   .btn-brand:hover {
-    background: var(--orange-hover);
+    background: var(--brand-hover);
   }
   /* Near-black: for buttons another brand's rules fix in black (Sign in with Apple). */
   .btn-ink {
@@ -677,7 +688,7 @@
   }
   .btn-secondary:hover,
   .btn-tinted:hover {
-    background: var(--tone-4);
+    background: var(--secondary-hover);
   }
   .btn-icon {
     width: 2.25rem;
@@ -705,12 +716,7 @@
     border-color: var(--ring);
     box-shadow: 0 0 0 3px var(--border);
   }
-  /* iOS zooms the page into any focused field under 16px. */
-  @media (pointer: coarse) {
-    .input {
-      font-size: 16px;
-    }
-  }
+  /* iOS zooms the page into any focused field under 16px: see the touch rule in @layer base. */
   textarea.input {
     height: auto;
     padding: 0.6rem 0.875rem;
@@ -1173,10 +1179,14 @@
     padding-left: 0.8rem;
     color: var(--foreground-2);
   }
+  /* Wide tables scroll sideways inside the bubble instead of widening it. */
   .prose-shipwith table {
     border-collapse: collapse;
     font-size: 0.88rem;
     margin: 0.5rem 0;
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
   }
   .prose-shipwith th,
   .prose-shipwith td {
@@ -1435,6 +1445,10 @@
 .tw-bar-tool { background: var(--tw-tool); border-color: var(--tw-tool-b); }
 .tw-bar-err { background: var(--tw-err); border-color: var(--tw-err-b); }
 .tw-hot { filter: brightness(1.25); }
+/* A collapsed row's segments: one per leaf span. */
+.tw-seg[data-seg="llm"] { background: var(--tw-seg-llm); }
+.tw-seg[data-seg="tool"] { background: var(--tw-seg-tool); }
+.tw-seg[data-seg="err"] { background: var(--tw-seg-err); }
 /* A running model call brightens toward its growing edge; a running agent shimmers. */
 .tw-bar-llm.tw-running {
   background: linear-gradient(90deg, var(--tw-llm) 0%, var(--tw-llm) 55%, var(--tw-llm-hi) 100%);

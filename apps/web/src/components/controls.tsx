@@ -21,7 +21,7 @@ export function Modal({ open, onClose, title, children, width = 520 }: { open: b
           <DialogTitle className="text-lg font-semibold">{title}</DialogTitle>
           <DialogDescription className="sr-only">{title}</DialogDescription>
         </DialogHeader>
-        <div className="max-h-[78dvh] overflow-y-auto overscroll-contain px-6 pt-2 pb-6 sm:max-h-[72vh]">{children}</div>
+        <div className="max-h-[78dvh] overflow-y-auto overscroll-contain px-6 pt-2 pb-6 sm:max-h-[72dvh]">{children}</div>
       </DialogContent>
     </Dialog>
   );

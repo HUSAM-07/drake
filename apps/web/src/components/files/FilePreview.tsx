@@ -119,8 +119,8 @@ export function FilePreview({ path, className = "" }: { path: string; className?
   else if (kind === "pdf") body = <PdfView bytes={current.bytes} name={name} />;
   else if (text == null) body = <Note>Binary file ({formatSize(current.bytes.byteLength)}). Download it to open it.</Note>;
   else if (source || kind === "text") body = <TextView text={text} />;
-  else if (kind === "html") body = <iframe title={name} sandbox="allow-scripts allow-forms" srcDoc={text} className="block h-[70vh] w-full bg-document" />;
-  else if (kind === "markdown") body = <Markdown text={text} className="max-h-[70vh] overflow-auto px-5 py-4" />;
+  else if (kind === "html") body = <iframe title={name} sandbox="allow-scripts allow-forms" srcDoc={text} className="block h-[min(70dvh,900px)] w-full bg-document" />;
+  else if (kind === "markdown") body = <Markdown text={text} className="max-h-[min(70dvh,900px)] overflow-auto px-5 py-4" />;
   else if (kind === "table") body = <TableView rows={parseDelimited(text, ext(path) === "tsv" ? "\t" : ",")} />;
   else body = <TextView text={prettyJson(text)} />;
 
@@ -161,7 +161,7 @@ function Note({ children }: { children: ReactNode }) {
 function ImageView({ bytes, type, name }: { bytes: ArrayBuffer; type: string; name: string }) {
   const url = useBlobUrl(bytes, type);
   return (
-    <div className="flex max-h-[70vh] justify-center overflow-auto bg-muted p-4">
+    <div className="flex max-h-[min(70dvh,900px)] justify-center overflow-auto bg-muted p-4">
       {url && <img src={url} alt={name} className="max-w-full object-contain" />}
     </div>
   );
@@ -169,14 +169,14 @@ function ImageView({ bytes, type, name }: { bytes: ArrayBuffer; type: string; na
 
 function PdfView({ bytes, name }: { bytes: ArrayBuffer; name: string }) {
   const url = useBlobUrl(bytes, "application/pdf");
-  return url ? <iframe title={name} src={url} className="block h-[70vh] w-full bg-document" /> : null;
+  return url ? <iframe title={name} src={url} className="block h-[min(70dvh,900px)] w-full bg-document" /> : null;
 }
 
 function TextView({ text }: { text: string }) {
   const lines = text.split("\n");
   const shown = lines.slice(0, MAX_LINES);
   return (
-    <div className="max-h-[70vh] overflow-auto">
+    <div className="max-h-[min(70dvh,900px)] overflow-auto">
       <table className="font-mono text-[12.5px] leading-[1.6]">
         <tbody>
           {shown.map((line, i) => (
@@ -196,7 +196,7 @@ function TableView({ rows }: { rows: string[][] }) {
   const [head, ...rest] = rows;
   if (!head) return <Note>Empty file.</Note>;
   return (
-    <div className="max-h-[70vh] overflow-auto">
+    <div className="max-h-[min(70dvh,900px)] overflow-auto">
       <table className="w-full text-left text-[12.5px]">
         <thead className="sticky top-0 bg-muted">
           <tr>{head.map((h, i) => <th key={i} className="border-b border-border px-3 py-2 font-medium whitespace-nowrap">{h}</th>)}</tr>

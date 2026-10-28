@@ -62,7 +62,7 @@ export function AddMenu({ bot, c, allowFiles }: { bot: BotSummary; c: ComposerCo
             <Plus size={17} className="transition-transform duration-200 group-data-[state=open]:rotate-45" />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="start" sideOffset={10} className="w-[340px] rounded-2xl p-1.5">
+        <DropdownMenuContent side="top" align="start" sideOffset={10} collisionPadding={12} className="w-[min(340px,calc(100vw-24px))] rounded-2xl p-1.5">
           <DropdownMenuLabel className="text-[12px] font-normal text-muted-foreground">Add</DropdownMenuLabel>
           {allowFiles && <Item icon={Paperclip} title="Files and images" onSelect={c.attach} />}
           <Item icon={Target} title="Goal" sub="Set a goal for faster results" onSelect={() => setGoalOpen(true)} />
@@ -161,7 +161,7 @@ export function PermissionMenu({ bot }: { bot: BotSummary }) {
             <span className="hidden sm:inline">{PERMISSIONS[mode].label}</span>
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="start" sideOffset={10} className="w-[300px] rounded-2xl p-1.5">
+        <DropdownMenuContent side="top" align="start" sideOffset={10} collisionPadding={12} className="w-[min(300px,calc(100vw-24px))] rounded-2xl p-1.5">
           <div className="flex items-center justify-between px-2 py-1.5 text-[12px] text-muted-foreground">
             <span>Permissions</span>
             <span className="text-tertiary">Auto Review always runs</span>

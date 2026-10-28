@@ -50,7 +50,8 @@ import { IntegrationLogo } from "./IntegrationLogo";
 import { liquidSpring, materialize } from "../lib/motion";
 import { Markdown } from "./Markdown";
 import { RunReceipt, WidgetActions, WidgetView } from "./widgets";
-import { Avatar, clock, statusColor, statusLabel, Thinking } from "./ui";
+import { Avatar, clock, statusLabel, Thinking } from "./ui";
+import { STATUS_DOT } from "../lib/tones";
 
 // ---------------------------------------------------------------- helpers
 
@@ -197,7 +198,7 @@ export function ApprovalCard({ approval, compact }: { approval: Approval; compac
     <motion.div layout initial={{ opacity: 0, scale: 0.97, y: 6 }} animate={{ opacity: 1, scale: 1, y: 0 }} transition={spring} className="overflow-hidden rounded-xl bg-card shadow-flyout">
       <div className="flex items-start gap-3 p-4 pb-3">
         {compact || !bot ? (
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.35)]">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
             <Bell size={17} strokeWidth={2.4} />
           </span>
         ) : (
@@ -256,7 +257,7 @@ function BotHeader({ bot, onTogglePanel, panelOpen, onStartGroup, rows }: { bot:
       >
         <Avatar bot={bot} size={24} />
         <span className="truncate text-[14px] font-medium tracking-[-0.015em]">{bot.name}</span>
-        {bot.status !== "idle" && <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${bot.status === "working" ? "orb-pulse" : ""}`} style={{ background: statusColor(bot.status), color: statusColor(bot.status) }} title={statusLabel(bot.status)} />}
+        {bot.status !== "idle" && <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT[bot.status]} ${bot.status === "working" ? "orb-pulse" : ""}`} title={statusLabel(bot.status)} />}
       </button>
       <div className="flex-1" />
       <AnimatePresence>
@@ -1116,14 +1117,15 @@ export function Composer({
                   setDismissed(text);
                   return;
                 }
-                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                // Touch keyboards have no Shift+Enter: there Return is a new line and Send sends.
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !matchMedia("(pointer: coarse)").matches) {
                   e.preventDefault();
                   submit();
                 }
               }}
               placeholder={placeholder}
               aria-label={placeholder}
-              className={`relative block max-h-[220px] w-full resize-none bg-transparent py-2 text-[16px] leading-[1.38] tracking-[-0.018em] outline-none placeholder:truncate placeholder:text-tertiary focus-visible:outline-none ${mentions.length ? "text-transparent caret-foreground" : ""}`}
+              className={`relative block max-h-[min(220px,30dvh)] w-full resize-none bg-transparent py-2 text-[16px] leading-[1.38] tracking-[-0.018em] outline-none placeholder:truncate placeholder:text-tertiary focus-visible:outline-none ${mentions.length ? "text-transparent caret-foreground" : ""}`}
             />
           </div>
           <div className="flex items-center gap-1 pt-0.5">

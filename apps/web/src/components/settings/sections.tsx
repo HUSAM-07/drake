@@ -24,12 +24,13 @@ export function Group({ title, children, footer }: { title?: string; children: R
 
 export function Row({ label, hint, children, stack }: { label: ReactNode; hint?: ReactNode; children: ReactNode; stack?: boolean }) {
   return (
-    <div className={cn("flex gap-4 px-4 py-3.5", stack ? "flex-col" : "items-center")}>
-      <div className="min-w-0 flex-1">
+    // The control wraps under the label when the row is too narrow for both (phones).
+    <div className={cn("flex gap-x-4 gap-y-2 px-4 py-3.5", stack ? "flex-col" : "flex-wrap items-center")}>
+      <div className="min-w-[min(11rem,100%)] flex-1">
         <div className="text-[14px] font-medium">{label}</div>
         {hint && <div className="mt-0.5 text-[12.5px] text-muted-foreground">{hint}</div>}
       </div>
-      <div className={cn(stack ? "" : "shrink-0")}>{children}</div>
+      <div className={cn("max-w-full", stack ? "" : "shrink-0")}>{children}</div>
     </div>
   );
 }
@@ -64,7 +65,7 @@ export function GeneralSection() {
       <Group title="Time" footer="Routines and quiet hours use this timezone. New agents start in it.">
         <Row label="Timezone">
           {ZONES.length ? (
-            <select className="input h-9 w-[220px] text-[13px]" value={tz} onChange={(e) => save(e.target.value)}>
+            <select className="input h-9 w-full text-[13px] sm:w-[220px]" value={tz} onChange={(e) => save(e.target.value)}>
               {!ZONES.includes(tz) && <option value={tz}>{tz}</option>}
               {ZONES.map((z) => (
                 <option key={z} value={z}>
@@ -73,7 +74,7 @@ export function GeneralSection() {
               ))}
             </select>
           ) : (
-            <input className="input h-9 w-[220px] text-[13px]" defaultValue={tz} onBlur={(e) => e.target.value !== tz && save(e.target.value)} />
+            <input className="input h-9 w-full text-[13px] sm:w-[220px]" defaultValue={tz} onBlur={(e) => e.target.value !== tz && save(e.target.value)} />
           )}
         </Row>
       </Group>
