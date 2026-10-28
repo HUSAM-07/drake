@@ -1,5 +1,5 @@
-import { Activity, Bell, Brain, ChevronDown, Copy, Languages, LayoutGrid, Pin, Play, Plus, Repeat, Settings2, Trash2, User, Volume2, X } from "@/components/icons";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Activity, Bell, Brain, ChevronDown, Copy, FolderOpen, Languages, LayoutGrid, Pin, Play, Plus, Repeat, Settings2, Trash2, User, Volume2, X } from "@/components/icons";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { avatarColor, describeCron, isValidCron, parseAvatar, type ApiProviderId, type BotSummary, type MemoryItem, type ProviderId, type Routine, type RunRecord } from "@shipwith/core";
 import { AvatarEditor, type AvatarValue } from "./avatar/AvatarEditor";
@@ -17,8 +17,12 @@ const TABS = [
   { id: "Memory", icon: Brain },
   { id: "Routines", icon: Repeat },
   { id: "Runs", icon: Activity },
+  { id: "Files", icon: FolderOpen },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
+
+/** The computer's files; React Aria (the tree) only downloads with this tab. */
+const FileTree = lazy(() => import("./files/FileTree"));
 
 export function BotPanel({ bot, onClose, initialTab = "Overview" }: { bot: BotSummary; onClose: () => void; initialTab?: Tab }) {
   const [tab, setTab] = useState<Tab>(initialTab);
@@ -30,7 +34,7 @@ export function BotPanel({ bot, onClose, initialTab = "Overview" }: { bot: BotSu
           <X size={13} weight="bold" />
         </button>
       </div>
-      {/* An icon toolbar: five views, each named for screen readers and on hover. */}
+      {/* An icon toolbar: six views, each named for screen readers and on hover. */}
       <div role="tablist" aria-label="Panel" className="flex items-center gap-1 px-3 pb-2">
         {TABS.map(({ id, icon: Icon }) => (
           <button
@@ -53,6 +57,11 @@ export function BotPanel({ bot, onClose, initialTab = "Overview" }: { bot: BotSu
         {tab === "Memory" && <Memory bot={bot} />}
         {tab === "Routines" && <Routines bot={bot} />}
         {tab === "Runs" && <Runs bot={bot} />}
+        {tab === "Files" && (
+          <Suspense fallback={<div className="py-6 text-center text-[13px] text-muted-foreground">Loading files…</div>}>
+            <FileTree />
+          </Suspense>
+        )}
       </div>
     </aside>
   );

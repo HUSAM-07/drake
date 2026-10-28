@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Code, Download, Eye } from "@/components/icons";
 import { api } from "../../lib/api";
+import { Modal } from "../controls";
 import { Markdown } from "../Markdown";
 
 export type FileKind = "html" | "image" | "pdf" | "markdown" | "table" | "json" | "text";
@@ -141,6 +142,15 @@ export function FilePreview({ path, className = "" }: { path: string; className?
       </div>
       {body}
     </div>
+  );
+}
+
+/** A file's preview in a modal (a bottom sheet on phones). `path` null keeps it closed. */
+export function FilePreviewModal({ path, onClose }: { path: string | null; onClose: () => void }) {
+  return (
+    <Modal open={!!path} onClose={onClose} title={path?.split("/").pop() || path || ""} width={960}>
+      <div className="-mx-6 -mb-6 overflow-hidden border-t border-border">{path && <FilePreview path={path} />}</div>
+    </Modal>
   );
 }
 

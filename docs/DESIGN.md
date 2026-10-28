@@ -138,7 +138,7 @@ glyph. Swapping a glyph is a one-line change, and the guard rejects any other ic
 | **Magic UI** | iphone (with live children), marquee, number-ticker, blur-fade, terminal | MIT |
 | **AffectUI** (free components only) | email-draft-clean (the Gmail approval card), thinking-loader (the "working" pill) | MIT |
 | **Spectrum UI** | Reference for agent blocks (approval card, status tracker, agent steps) | Apache-2.0 |
-| **BoardUI** | Reference only; we don't install it, since its React Aria base would duplicate shadcn. The settings modal, Marketplace, notification center and multi-agent chat follow its structure, rebuilt with our primitives (its multi-agent chat template is Pro, so nothing is copied) | MIT |
+| **BoardUI** | Mostly reference: its React Aria base would duplicate shadcn. The settings modal, Marketplace, notification center and multi-agent chat follow its structure, rebuilt with our primitives (its multi-agent chat template is Pro, so nothing is copied). One exception is installed: **Tree View** (`npx boardui add tree-view`, now `components/ui/tree-view.tsx`), for the chat panel's Files tab. It brings `react-aria-components` (Apache-2.0), loaded only with that tab | MIT |
 | **Kobra** ([kobra.systems](https://kobra.systems/components)) | All 84 components, rebuilt in `components/kobra/` (one file per component, shared bits in `_shared.tsx`) and shown on /brand. The ten free ones were read for behaviour and rewritten; the paid ones are original implementations from their observed behaviour and public props, nothing copied | Free tier: Kobra's licence; Pro: not used |
 
 They install through the registries in `apps/web/components.json`:

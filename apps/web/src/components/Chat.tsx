@@ -42,8 +42,7 @@ import { ACCEPTED_IMAGES, prepareImage } from "../lib/images";
 import { actions, freshIds, toast, useStore } from "../lib/store";
 import { providerLabel } from "../lib/models";
 import { EmailCard } from "./EmailCard";
-import { Modal } from "./controls";
-import { FilePreview } from "./files/FilePreview";
+import { FilePreviewModal } from "./files/FilePreview";
 import { MigrationCard, SupabaseStatusLine } from "./MigrationCard";
 import { IntegrationLogo } from "./IntegrationLogo";
 import { liquidSpring, materialize } from "../lib/motion";
@@ -164,11 +163,7 @@ function ToolChip({ call, result }: { call: ToolCall; result?: Entry }) {
         )}
       </div>
       {browsed && <ScreenshotStrip shots={browsed.shots} url={browsed.url} />}
-      {path && (
-        <Modal open={previewing} onClose={() => setPreviewing(false)} title={path.split("/").pop() || path} width={960}>
-          <div className="-mx-6 -mb-6 overflow-hidden border-t border-border">{previewing && <FilePreview path={path} />}</div>
-        </Modal>
-      )}
+      <FilePreviewModal path={previewing ? path : null} onClose={() => setPreviewing(false)} />
       <AnimatePresence initial={false}>
         {open && (
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
