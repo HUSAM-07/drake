@@ -202,6 +202,7 @@ export const MessageCircleQuestion = icon(PChatCircleDots, "MessageCircleQuestio
 export const MessageSquare = icon(PChat, "MessageSquare");
 export const Moon = icon(PMoon, "Moon");
 export const OctagonXIcon = icon(PWarningOctagon, "OctagonXIcon");
+export const PanelLeftIcon = icon(PSidebarSimple, "PanelLeftIcon");
 export const PanelRight = icon(PSidebarSimple, "PanelRight");
 export const Paperclip = icon(PPaperclip, "Paperclip");
 export const Pencil = icon(PPencilSimple, "Pencil");

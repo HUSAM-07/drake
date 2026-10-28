@@ -138,7 +138,7 @@ glyph. Swapping a glyph is a one-line change, and the guard rejects any other ic
 
 | Library | What we take | Licence |
 | --- | --- | --- |
-| **shadcn/ui** (new-york, Radix) | Primitives: button, input, textarea, select, switch, tabs, dialog, sheet, dropdown-menu, popover, tooltip, badge, card, command, sonner, label, separator | MIT |
+| **shadcn/ui** (radix-nova, Radix) | Primitives: button, input, input-group, textarea, select, switch, tabs, dialog, sheet, dropdown-menu, popover, tooltip, badge, card, command, sonner, label, separator, collapsible, skeleton, and the Sidebar. Generated files are adapted like everything else: `cn` from `@/lib/utils` (not the `cn` package), icons from the registry, overlays on `bg-overlay`, and the Sidebar's widths as spacing tokens (`w-sidebar`, `w-sidebar-icon`…). `shadcn/tailwind.css` supplies the `data-open`/`data-closed` variants and the `shimmer` utility | MIT |
 | **Magic UI** | iphone (with live children), marquee, number-ticker, blur-fade, terminal | MIT |
 | **AffectUI** (free components only) | email-draft-clean (the Gmail approval card), thinking-loader (the "working" pill) | MIT |
 | **Spectrum UI** | Reference for agent blocks (approval card, status tracker, agent steps) | Apache-2.0 |
@@ -219,8 +219,12 @@ Settings → Notifications (Needs you is on by default).
 
 ## 5. Layout and responsiveness
 
-- **App, desktop:** the sidebar and side panel sit flush, on `bg-card`, with one hairline.
-- **App, phones:** they become drawers (raised, rounded, `shadow-flyout`) over an
+- **App, desktop:** the sidebar and side panel sit flush, on `bg-card`, with one hairline. The
+  sidebar (shadcn's) collapses to an icon rail with its trigger, its edge rail or ⌘/Ctrl+B, and
+  remembers that in a cookie; collapsed, every row keeps its icon or avatar and names itself in a
+  tooltip.
+- **App, phones (under 768px, landscape included):** the sidebar is a sheet from the left, opened by
+  the floating menu button and closed by any navigation; the side panel is a drawer over an
   `bg-overlay` scrim.
 - **Pages:** at most 1200px wide (the landing page) or 1040px (app pages), with 24px gutters.
 - **Grids:** collapse to a single column under `md`.
