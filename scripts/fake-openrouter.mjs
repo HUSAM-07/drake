@@ -181,7 +181,9 @@ function reply(body) {
   const images = Array.isArray(lastUser?.content) ? lastUser.content.filter((p) => p.type === "image_url") : [];
   if (images.length) return { content: `I can see ${images.length} image${images.length > 1 ? "s" : ""} at ${images.map((p) => new URL(p.image_url.url).pathname.split("/")[2]).join(", ")}.` };
   const plain = u.replace(/<\/?wake[^>]*>/g, "").trim();
-  return { content: `Echo: ${plain.split("\n").pop()}` };
+  // "SLOW" / "SLOW:<seconds>" holds a chat reply too, to look at the agent while it works.
+  const hold = u.match(/SLOW(?::(\d+))?/);
+  return { content: `Echo: ${plain.split("\n").pop()}`, delay: hold ? (hold[1] ? Number(hold[1]) * 1000 : 3000) : 0 };
 }
 
 const server = http.createServer(async (req, res) => {

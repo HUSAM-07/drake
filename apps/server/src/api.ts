@@ -873,9 +873,16 @@ api.delete("/bots/:id", async (c) => {
   if (!r) return notFound(c);
   if (r.project_id) await hubStub(c.env, r.account_id).agentLeft(r.account_id, r.id, r.project_id);
   await botStub(c.env, r.id).destroy();
-  await c.env.DB.prepare(`DELETE FROM bots WHERE id = ?`).bind(r.id).run();
+  await c.env.DB.batch([c.env.DB.prepare(`DELETE FROM bots WHERE id = ?`).bind(r.id), c.env.DB.prepare(`DELETE FROM threads WHERE bot_id = ?`).bind(r.id)]);
   await hubStub(c.env, r.account_id).publish({ type: "bot.deleted", botId: r.id });
   return c.json({ ok: true });
+});
+
+// The conversation's shareable thread ID (Share → Thread ID), minted on first ask.
+api.get("/bots/:id/thread", async (c) => {
+  const r = await ownBot(c);
+  if (!r) return notFound(c);
+  return c.json({ id: await botStub(c.env, r.id).threadId(c.req.query("thread") ?? "dm") });
 });
 
 api.get("/bots/:id/messages", async (c) => {

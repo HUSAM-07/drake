@@ -5,17 +5,34 @@
 // COMPUTER_SLEEP_AFTER_MINUTES of inactivity (snapshot → destroy) and wakes on the next
 // tool call (start from snapshot), so an idle computer costs ~nothing.
 //
-// /workspace is also backed up to R2 (a tar.gz), because a snapshot only exists when the
-// container went to sleep cleanly. A crash, the platform's inactivity backstop or a deploy
-// that changes the image would otherwise lose the files. Backups run when the computer
-// sleeps and, while it's awake, a couple of minutes after the last command (at least every
-// 10 minutes during long busy stretches). On wake, if there's no usable snapshot or the
-// R2 backup is newer than it, /workspace is restored from R2.
+// /workspace is also backed up to R2 (a tar.gz streamed as a multipart upload), because the
+// container's disk is ephemeral: Cloudflare can restart it at any time without telling this
+// DO, and a snapshot only exists when it went to sleep cleanly (it can be days old). Backups
+// run when the computer sleeps and, while it's awake, a couple of minutes after the last
+// command (at least every 10 minutes during long busy stretches). Each one stamps a generation
+// number into /workspace (core/src/workspace.ts); on every start, a disk whose number is
+// missing or behind the last backup is restored from R2. Restores, unexpected restarts and
+// failing backups become notices the agents see on their next computer call.
 //
 // Local dev / no container configured: a "virtual" computer whose filesystem lives in
 // this DO's SQLite and whose shell supports a safe built-in command set.
 import { DurableObject } from "cloudflare:workers";
-import { claudeCodeDriver, defaultDrivers, runCodingJob, shq, splitLines, type CodingJob, type DriverStatus, type ExecResult, type ProcessHandle, type ProcessHost } from "@shipwith/core";
+import {
+  BACKUP_EXCLUDES,
+  claudeCodeDriver,
+  defaultDrivers,
+  parseGeneration,
+  restoreReason,
+  runCodingJob,
+  shq,
+  splitLines,
+  WORKSPACE_GENERATION_FILE,
+  type CodingJob,
+  type DriverStatus,
+  type ExecResult,
+  type ProcessHandle,
+  type ProcessHost,
+} from "@shipwith/core";
 import type { Env } from "../env";
 import { Terminals, type TerminalProcess } from "./terminal";
 
@@ -26,8 +43,12 @@ const enc = new TextEncoder();
 const AGENT_HOME = "/root";
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\r/g;
 const MAX_OUT = 64_000;
-/** Compressed size cap for the R2 backup (it's buffered in the Durable Object's memory). */
-const MAX_BACKUP_BYTES = 50 * 1024 * 1024;
+/** Compressed size cap for the R2 backup: a runaway, not a normal workspace (standard-1 has an 8 GB disk). */
+const MAX_BACKUP_BYTES = 6 * 1024 ** 3;
+/** Backups stream to R2 in parts this big, so the DO holds one part at a time. */
+const BACKUP_PART_BYTES = 16 * 1024 * 1024;
+/** Notices kept for agents that haven't made a computer call since. */
+const MAX_NOTICES = 5;
 /**
  * Bump when computer/Dockerfile changes. A snapshot restores the whole disk of the image it was
  * taken on, so after an image change it would hide the new image; a different revision makes the
@@ -38,6 +59,37 @@ const IMAGE_REV = "2026-10-25-claude-code";
 const BACKUP_DEBOUNCE_MS = 2 * 60_000;
 /** ...but no later than this after the first unsaved change. */
 const BACKUP_MAX_DELAY_MS = 10 * 60_000;
+
+/**
+ * Runs on every start, before any command. The disk outside /workspace is fresh each time, so
+ * this can't live in the image without bumping IMAGE_REV. git needs an identity to commit, and
+ * restored repos belong to uid 1001 while commands run as root ("dubious ownership").
+ */
+const SETUP = [
+  "git config --system user.name 'shipwith agent'",
+  "git config --system user.email agent@shipwith.si",
+  "git config --system init.defaultBranch main",
+  "git config --system --replace-all safe.directory '*'",
+].join(" && ");
+
+/** Extracts beside /workspace and swaps it in, so a failed restore leaves the old disk as it was. */
+const RESTORE = [
+  "set -e",
+  "rm -rf /workspace.restoring /workspace.previous",
+  "mkdir /workspace.restoring",
+  "tar -xzf - -C /workspace.restoring",
+  "if [ -d /workspace ]; then mv /workspace /workspace.previous; fi",
+  "mv /workspace.restoring/workspace /workspace",
+  "rm -rf /workspace.restoring /workspace.previous",
+].join("\n");
+
+interface Notice {
+  id: number;
+  at: number;
+  text: string;
+}
+
+const when = (ms: number) => (ms ? `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC` : "an unknown time");
 
 function clip(s: string): string {
   return s.length > MAX_OUT ? `${s.slice(0, MAX_OUT)}\n…[truncated ${s.length - MAX_OUT} chars]` : s;
@@ -121,30 +173,91 @@ export class Computer extends DurableObject<Env> {
 
   private async startContainer(): Promise<void> {
     const c = this.container;
-    if (!c) return;
-    if (!c.running) {
-      if (this.kvGet("image_rev") !== IMAGE_REV) this.kvSet("snapshot", null);
-      const snap = this.kvGet("snapshot");
-      let fromSnapshot = false;
-      try {
-        if (snap) {
-          c.start({ enableInternet: true, containerSnapshot: { id: snap } });
-          fromSnapshot = true;
-        } else c.start({ enableInternet: true });
-      } catch {
-        // Snapshot unusable (expired / image changed): start clean.
-        this.kvSet("snapshot", null);
-        c.start({ enableInternet: true });
-      }
-      // Backstop: let the platform stop it if our alarm never fires.
-      await c.setInactivityTimeout(this.sleepAfterMs + 5 * 60_000).catch(() => {});
-      this.kvSet("woke_at", String(Date.now()));
-      this.kvSet("image_rev", IMAGE_REV);
-      // The snapshot (if any) predates the newest R2 backup, or there's no snapshot: bring /workspace back from R2.
-      if (!fromSnapshot || this.num("backup_at") > this.num("snapshot_at")) {
-        await this.restore().catch((err) => console.error("workspace restore failed", err));
-      }
+    if (!c || c.running) return;
+    if (this.kvGet("image_rev") !== IMAGE_REV) this.kvSet("snapshot", null);
+    const snap = this.kvGet("snapshot");
+    let fromSnapshot = false;
+    try {
+      if (snap) {
+        c.start({ enableInternet: true, containerSnapshot: { id: snap } });
+        fromSnapshot = true;
+      } else c.start({ enableInternet: true });
+    } catch {
+      // Snapshot unusable (expired / image changed): start clean.
+      this.kvSet("snapshot", null);
+      c.start({ enableInternet: true });
     }
+    // Backstop: let the platform stop it if our alarm never fires.
+    await c.setInactivityTimeout(this.sleepAfterMs + 5 * 60_000).catch(() => {});
+    const now = Date.now();
+    // It was awake and we never put it to sleep: Cloudflare stopped it (a host restart, out of memory, the backstop).
+    const wokeAt = this.num("woke_at");
+    const unexpected = wokeAt > 0 && this.num("slept_at") < wokeAt;
+    if (unexpected) console.warn(`computer ${this.ctx.id.toString()} stopped unexpectedly (awake since ${new Date(wokeAt).toISOString()})`);
+    this.kvSet("woke_at", String(now));
+    this.kvSet("image_rev", IMAGE_REV);
+    await this.shell(SETUP).catch((err) => console.error("computer setup failed", err));
+    try {
+      const reason = await this.restoreIfBehind(fromSnapshot);
+      if (reason) {
+        console.warn(`computer ${this.ctx.id.toString()}: /workspace restored from R2 (${reason})`);
+        this.addNotice(
+          `The computer restarted at ${when(now)} and /workspace was restored from the backup taken at ${when(this.num("backup_at"))}. Changes made after that backup are gone, and so is anything outside /workspace. Dependency and build folders (${BACKUP_EXCLUDES.join(", ")}) aren't backed up, so reinstall them where you need them. Check what your task depends on (ls, git status) before you continue, and tell the user plainly if their work was affected.`,
+        );
+      } else if (unexpected) {
+        this.addNotice(`The computer restarted unexpectedly at ${when(now)}. /workspace is intact, but running processes (dev servers, watchers) stopped and anything outside /workspace was reset.`);
+      }
+    } catch (err) {
+      console.error("workspace restore failed", err);
+      this.addNotice(`The computer restarted at ${when(now)} and /workspace couldn't be restored from its backup (${(err as Error).message}). Files may be missing or out of date: check before you continue, and tell the user.`);
+    }
+  }
+
+  /** A short command straight on the container, for wake-time work (`run` would wait for the wake it's part of). */
+  private async shell(command: string, stdin?: ReadableStream<Uint8Array>): Promise<string> {
+    const proc = await this.container!.exec(["bash", "-c", command], { stdin, stdout: "pipe", stderr: "pipe" });
+    const out = await proc.output();
+    if (out.exitCode !== 0) throw new Error(dec.decode(out.stderr).trim().split("\n").at(-1) || `exited with ${out.exitCode}`);
+    return dec.decode(out.stdout);
+  }
+
+  /**
+   * Brings /workspace back from R2 when the disk is behind the last backup: a fresh disk, a stale
+   * snapshot, or a restart we weren't told about. Returns why it restored, or null.
+   */
+  private async restoreIfBehind(fromSnapshot: boolean): Promise<string | null> {
+    const backedUp = this.num("backup_gen");
+    let reason: string | null;
+    if (backedUp > 0) {
+      const disk = parseGeneration(await this.shell(`cat ${shq(WORKSPACE_GENERATION_FILE)} 2>/dev/null || true`));
+      reason = restoreReason(disk, backedUp);
+    } else {
+      // Only backups from before generations: no snapshot, or the backup is newer than it.
+      reason = !fromSnapshot || this.num("backup_at") > this.num("snapshot_at") ? "legacy backup" : null;
+    }
+    return reason && (await this.restore()) ? reason : null;
+  }
+
+  // ------------------------------------------------------------- notices for the agents
+
+  private notices(): Notice[] {
+    return JSON.parse(this.kvGet("notices") ?? "[]") as Notice[];
+  }
+
+  /** Something every agent should hear on its next computer call: a restore, a restart, failing backups. */
+  private addNotice(text: string): void {
+    const id = this.num("notice_seq") + 1;
+    this.kvSet("notice_seq", String(id));
+    this.kvSet("notices", JSON.stringify([...this.notices(), { id, at: Date.now(), text }].slice(-MAX_NOTICES)));
+  }
+
+  /** The notices from the last day that `agentId` hasn't seen yet, each shown once per agent. */
+  async noticesFor(agentId: string): Promise<string | null> {
+    const seen = this.num(`notice_seen:${agentId}`);
+    const fresh = this.notices().filter((n) => n.id > seen && Date.now() - n.at < 86_400_000);
+    if (!fresh.length) return null;
+    this.kvSet(`notice_seen:${agentId}`, String(fresh.at(-1)!.id));
+    return fresh.map((n) => n.text).join("\n");
   }
 
   /** Records activity (`changed`: the command may have modified files) and schedules the next alarm. */
@@ -192,8 +305,15 @@ export class Computer extends DurableObject<Env> {
       id = snap.id;
       this.kvSet("snapshot", id);
       this.kvSet("snapshot_at", String(Date.now()));
-    } catch {
-      // Snapshots unavailable: the platform inactivity timeout still stops the container, and R2 has /workspace.
+    } catch (err) {
+      if (this.kvGet("dirty_since")) {
+        // Neither the backup nor a snapshot holds the latest changes: stay awake and try again.
+        console.error("computer can't sleep safely: backup and snapshot both failed", err);
+        this.kvSet("last_active", String(Date.now()));
+        this.scheduleAlarm();
+        return { snapshot: null };
+      }
+      // R2 has /workspace, and the generation check restores it over an older snapshot.
     }
     await c.destroy().catch(() => {});
     this.kvSet("slept_at", String(Date.now()));
@@ -211,48 +331,90 @@ export class Computer extends DurableObject<Env> {
     return `${this.backupPrefix}workspace.tar.gz`;
   }
 
-  /** tar.gz /workspace inside the container and store it in R2. Skipped (and logged) past MAX_BACKUP_BYTES. */
+  /**
+   * tar.gz /workspace inside the container into R2. Never throws: a failure is logged, kept for
+   * the status, and (the first time in a row) told to the agents, because their work isn't safe.
+   */
   async backup(): Promise<{ bytes: number } | null> {
     const c = this.container;
     if (!c?.running) return null;
     const startedAt = Date.now();
-    const proc = await c.exec(["bash", "-c", "mkdir -p /workspace && tar -czf - -C / workspace"], { stdout: "pipe", stderr: "ignore" });
-    const reader = proc.stdout!.getReader();
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > MAX_BACKUP_BYTES) {
-        await reader.cancel().catch(() => {});
-        proc.kill();
-        console.warn(`workspace backup skipped: over ${MAX_BACKUP_BYTES} bytes compressed`);
-        this.kvSet("backup_skipped_at", String(startedAt));
-        return null;
-      }
-      chunks.push(value);
-    }
-    // GNU tar exits 1 when a file changed while it was read; the archive is still usable.
-    const code = await proc.exitCode;
-    if (code > 1) throw new Error(`tar exited with ${code}`);
-    const body = new Uint8Array(size);
-    let off = 0;
-    for (const ch of chunks) {
-      body.set(ch, off);
-      off += ch.byteLength;
-    }
+    // Every attempt gets its own number, so a disk stamped by a failed attempt never matches a later good backup.
+    const gen = this.num("backup_seq") + 1;
+    this.kvSet("backup_seq", String(gen));
     const key = `${this.backupPrefix}workspace-${String(startedAt).padStart(15, "0")}.tar.gz`;
-    await this.env.FILES.put(key, body, { httpMetadata: { contentType: "application/gzip" }, customMetadata: { at: String(startedAt) } });
+    let bytes: number;
+    try {
+      bytes = await this.uploadWorkspace(gen, key, startedAt);
+    } catch (err) {
+      const message = (err as Error).message;
+      console.error("workspace backup failed", err);
+      if (!this.kvGet("backup_error")) {
+        this.addNotice(`Backing up /workspace failed (${message}), so work on the computer isn't safe from a restart until a backup succeeds. Commit what matters in git, and tell the user if important work is at risk.`);
+      }
+      this.kvSet("backup_error", JSON.stringify({ at: startedAt, message }));
+      return null;
+    }
+    this.kvSet("backup_error", null);
     this.kvSet("backup_key", key);
     this.kvSet("backup_at", String(startedAt));
+    this.kvSet("backup_gen", String(gen));
     // Keep the newest three generations.
     const list = await this.env.FILES.list({ prefix: `${this.backupPrefix}workspace-` });
     const old = list.objects.map((o) => o.key).sort().slice(0, -3);
-    if (old.length) await this.env.FILES.delete(old);
+    if (old.length) await this.env.FILES.delete(old).catch((err) => console.error("pruning old backups failed", err));
     // Changes made while tar was running stay dirty and get the next backup.
     if (this.num("last_active") <= startedAt) this.kvSet("dirty_since", null);
-    return { bytes: size };
+    return { bytes };
+  }
+
+  /** Stamps generation `gen` into /workspace, then streams the archive into a multipart upload, one part in memory at a time. */
+  private async uploadWorkspace(gen: number, key: string, startedAt: number): Promise<number> {
+    const marker = shq(WORKSPACE_GENERATION_FILE);
+    const excludes = BACKUP_EXCLUDES.map((d) => `--exclude=${shq(d)}`).join(" ");
+    const proc = await this.container!.exec(["bash", "-c", `mkdir -p "$(dirname ${marker})" && echo ${gen} > ${marker} && tar -czf - ${excludes} -C / workspace`], { stdout: "pipe", stderr: "pipe" });
+    const stderr = new Response(proc.stderr).text();
+    const upload = await this.env.FILES.createMultipartUpload(key, { httpMetadata: { contentType: "application/gzip" }, customMetadata: { at: String(startedAt), generation: String(gen) } });
+    const parts: R2UploadedPart[] = [];
+    let part = new Uint8Array(BACKUP_PART_BYTES);
+    let fill = 0;
+    let size = 0;
+    const flush = async () => {
+      parts.push(await upload.uploadPart(parts.length + 1, part.subarray(0, fill)));
+      part = new Uint8Array(BACKUP_PART_BYTES);
+      fill = 0;
+    };
+    const reader = proc.stdout!.getReader();
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > MAX_BACKUP_BYTES) throw new Error(`/workspace is over ${MAX_BACKUP_BYTES / 1024 ** 3} GB compressed`);
+        for (let off = 0; off < value.byteLength; ) {
+          const n = Math.min(BACKUP_PART_BYTES - fill, value.byteLength - off);
+          part.set(value.subarray(off, off + n), fill);
+          fill += n;
+          off += n;
+          if (fill === BACKUP_PART_BYTES) await flush();
+        }
+      }
+      // GNU tar exits 1 when a file changed while it was read; the archive is still usable.
+      const code = await proc.exitCode;
+      if (code > 1) throw new Error((await stderr).trim().split("\n").at(-1) || `tar exited with ${code}`);
+      if (fill > 0 || parts.length === 0) await flush();
+      await upload.complete(parts);
+      return size;
+    } catch (err) {
+      await reader.cancel().catch(() => {});
+      try {
+        proc.kill();
+      } catch {
+        // already exited
+      }
+      await upload.abort().catch(() => {});
+      throw err;
+    }
   }
 
   /** Replace /workspace with the R2 backup, if there is one. */
@@ -262,9 +424,7 @@ export class Computer extends DurableObject<Env> {
     const latest = this.kvGet("backup_key");
     const obj = (latest ? await this.env.FILES.get(latest) : null) ?? (await this.env.FILES.get(this.legacyBackupKey));
     if (!obj) return false;
-    const proc = await c.exec(["bash", "-c", "rm -rf /workspace && tar -xzf - -C /"], { stdin: obj.body, stdout: "ignore", stderr: "pipe" });
-    const out = await proc.output();
-    if (out.exitCode !== 0) throw new Error(dec.decode(out.stderr).trim() || `tar exited with ${out.exitCode}`);
+    await this.shell(RESTORE, obj.body);
     this.kvSet("restored_at", String(Date.now()));
     return true;
   }
@@ -273,7 +433,12 @@ export class Computer extends DurableObject<Env> {
     const c = this.container;
     if (!c) return { provider: "virtual", state: "running", detail: "Virtual computer (no container configured): files persist, shell supports built-ins only." };
     const backupAt = this.num("backup_at");
-    const backup = backupAt ? ` · /workspace backed up ${new Date(backupAt).toISOString()}` : "";
+    const failed = JSON.parse(this.kvGet("backup_error") ?? "null") as { at: number; message: string } | null;
+    const backup = [
+      backupAt ? ` · /workspace backed up ${new Date(backupAt).toISOString()}` : "",
+      failed ? ` · last backup FAILED ${new Date(failed.at).toISOString()}: ${failed.message}` : "",
+      this.num("restored_at") ? ` · last restored from backup ${new Date(this.num("restored_at")).toISOString()}` : "",
+    ].join("");
     return {
       provider: "cloudflare-container",
       state: c.running ? "running" : "sleeping",

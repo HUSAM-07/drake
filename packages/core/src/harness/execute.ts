@@ -46,6 +46,9 @@ function normPath(p: unknown): string {
   return s.startsWith("/") ? s : `/workspace/${s.replace(/^\.\//, "")}`;
 }
 
+/** Tools that touch the computer: their results lead with any notice it has for this agent. */
+const COMPUTER_TOOLS = new Set(["shell", "read_file", "write_file", "list_files"]);
+
 export async function executeTool(
   name: string,
   args: Record<string, unknown>,
@@ -53,6 +56,14 @@ export async function executeTool(
   loaded: string[],
   ctx: ToolContext = { callId: "", progress: () => {} },
 ): Promise<ToolOutcome> {
+  const out = await runTool(name, args, rt, loaded, ctx);
+  if (!COMPUTER_TOOLS.has(name) || !rt.computer.notices) return out;
+  // Asked after the call, since the call is what wakes (and maybe restores) the computer.
+  const notice = await rt.computer.notices().catch(() => null);
+  return notice ? { ...out, output: `<computer_notice>\n${notice}\n</computer_notice>\n\n${out.output}` } : out;
+}
+
+async function runTool(name: string, args: Record<string, unknown>, rt: ToolRuntime, loaded: string[], ctx: ToolContext): Promise<ToolOutcome> {
   try {
     switch (name) {
       case "send_to_user": {

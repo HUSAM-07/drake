@@ -26,3 +26,4 @@ export * from "./runner-protocol";
 export * from "./spec-edit";
 export * from "./sidebar";
 export * from "./run-status";
+export * from "./workspace";
