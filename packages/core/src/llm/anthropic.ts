@@ -83,6 +83,26 @@ export function toAnthropic(messages: ChatMessage[], breakpoints: number[] = [])
   return { system, turns };
 }
 
+/**
+ * "claude-haiku-5-5" → 5.5, "anthropic/claude-haiku-4.5" → 4.5, "claude-sonnet-4-20250514" → 4,
+ * "claude-3-5-haiku-latest" → 3.5; null when it isn't a Claude id.
+ */
+export function claudeVersion(model: string): number | null {
+  const id = model.replace(/^anthropic[./]/, "");
+  const named = /^claude-[a-z]+-(\d+)(?:[-.](\d{1,2}))?(?=[-.:@]|$)/.exec(id);
+  const legacy = /^claude-(\d+)(?:[-.](\d{1,2}))?-[a-z]/.exec(id);
+  const m = named ?? legacy;
+  return m ? Number(m[1]) + (m[2] ? Number(m[2]) / 10 : 0) : null;
+}
+
+/**
+ * Claude 4.7 and later accept only the default sampling settings: any other temperature, top_p or
+ * top_k is a 400 (that broke Auto Review on Haiku 5.5). Unknown ids count as new.
+ */
+export const takesSampling = (model: string) => (claudeVersion(model) ?? Infinity) < 4.7;
+/** The effort setting arrived with Claude 4.6 (older models reject it). */
+export const takesEffort = (model: string) => (claudeVersion(model) ?? 0) >= 4.6;
+
 const STOP: Record<string, string> = { tool_use: "tool_calls", end_turn: "stop", stop_sequence: "stop", max_tokens: "length", refusal: "content_filter" };
 
 export class Anthropic implements LLM {
@@ -98,7 +118,8 @@ export class Anthropic implements LLM {
     const { system, turns } = toAnthropic(req.messages, req.cacheBreakpoints);
     const body: Record<string, unknown> = { model: req.model, max_tokens: req.maxTokens ?? 4096, messages: turns };
     if (system.length) body.system = system;
-    if (req.temperature !== undefined) body.temperature = req.temperature;
+    if (req.temperature !== undefined && takesSampling(req.model)) body.temperature = req.temperature;
+    if (req.effort && takesEffort(req.model)) body.output_config = { effort: req.effort };
     if (req.tools?.length) {
       body.tools = req.tools.map((t) => ({ name: t.function.name, description: t.function.description, input_schema: t.function.parameters }));
       const choice = req.toolChoice ?? "auto";

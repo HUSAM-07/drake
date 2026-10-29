@@ -5,7 +5,7 @@ import { AGENT_MCP_SERVER, AGENT_READ_TOOLS, type AgentEvent } from "../adapters
 import { buildContext, buildSystemPrompt, entryTokens, planCompaction, summarise } from "../context";
 import type { LLM } from "../llm/openrouter";
 import type { ServerEvent } from "../protocol";
-import { approvalTtlMs, autoReview } from "../review";
+import { approvalTtlMs, autoReview, classifyAction, hardDeny, ruleReview, type ReviewInput, type ReviewTranscript } from "../review";
 import { gateWake, isHumanInitiated, isUnattended, needsGate } from "../router";
 import type {
   Approval,
@@ -14,6 +14,7 @@ import type {
   MemoryItem,
   PermissionMode,
   ReplyTarget,
+  ReviewResult,
   RunRecord,
   Span,
   ToolCall,
@@ -39,7 +40,7 @@ import type {
   ToolDecision,
   ToolOutput,
 } from "./plan";
-import { CORE_TOOL_NAMES, isSensitive, NO_SIDE_EFFECTS, TOOL_MAP, TOOLS, toSchemas, type ToolRuntime } from "./tools";
+import { CORE_TOOL_NAMES, isSensitive, MANUAL_FREE, TOOL_MAP, TOOLS, toSchemas, type ToolRuntime } from "./tools";
 
 export type NewEntry = Omit<TranscriptEntry, "id" | "botId" | "createdAt"> & { createdAt?: number };
 
@@ -332,6 +333,14 @@ export class Harness {
     return { toolCalls: calls.map((c) => ({ id: c.id, name: c.function.name })) };
   }
 
+  /**
+   * The bot's permission mode applied to one of its tool calls.
+   * - Manual: every tool call waits for you, except replying to you.
+   * - Auto (and Plan, which also proposes a plan first): Auto Review. Changeless tools and workspace
+   *   edits run, known-harmful actions ask, and the classifier decides the rest; harmful asks.
+   * - Bypass: never asks.
+   * In every mode a catastrophic command (rm -rf /, piping a download into a shell) never runs.
+   */
   private async review(runId: string, callId: string): Promise<ReviewOutput> {
     const { store } = this.deps;
     const run = store.getRun(runId);
@@ -341,39 +350,51 @@ export class Harness {
     const args = safeJsonParse<Record<string, unknown> | null>(found.call.function.arguments, null);
     if (!args || !TOOL_MAP.has(name)) return { verdict: "allow", reason: "invalid call; tool step will report the error" };
     const mode = store.bot().permission ?? "auto";
-    // Manual: every action with side effects waits for the human, whatever Auto Review thinks.
-    const manual = mode === "manual" && !NO_SIDE_EFFECTS.has(name);
     const unattended = isUnattended(run.primaryKind);
-    if (!isSensitive(name, args)) {
-      if (!manual) return { verdict: "allow", reason: "not sensitive" };
-      return this.ask(run, callId, name, args, "Manual mode: asks before every change.", unattended);
-    }
+    const sensitive = isSensitive(name, args);
+    const denied = sensitive ? hardDeny(args) : null;
+    if (denied) return { verdict: "deny", reason: `rule: ${denied}` };
+    if (mode === "manual") return MANUAL_FREE.has(name) ? { verdict: "allow", reason: "manual: replying to you" } : this.ask(run, callId, name, args, "Manual mode asks before every tool call.", unattended, "manual");
+    if (mode === "bypass") return { verdict: "allow", reason: "bypass mode" };
+    const input: ReviewInput = { tool: name, args, sensitive, botRole: store.bot().role, request: this.latestRequest(run.thread), unattended, transcript: this.reviewTranscript(run, callId) };
+    const result = ruleReview(input) ?? (await this.classify(run, callId, input));
+    if (result.verdict === "ask") return this.ask(run, callId, name, args, result.reason, unattended, "auto");
+    return { verdict: result.verdict, reason: `${result.by}: ${result.reason}` };
+  }
 
-    store.emit({ type: "run.step", botId: run.botId, runId, step: "reviewing", detail: name });
-    const reviewStarted = this.now();
-    const result = await autoReview(this.deps.llm, this.deps.models.review, {
-      tool: name,
-      args,
-      sensitive: true,
-      botRole: store.bot().role,
-      request: this.latestRequest(run.thread),
-      unattended,
-    });
+  /** Auto Review's classifier on one action, shown as a step and traced with what it cost. */
+  private async classify(run: RunRecord, callId: string, input: ReviewInput): Promise<ReviewResult> {
+    const { store } = this.deps;
+    store.emit({ type: "run.step", botId: run.botId, runId: run.id, step: "reviewing", detail: input.tool });
+    const started = this.now();
+    const result = await classifyAction(this.deps.llm, this.deps.models.review, input);
     if (result.usage) {
-      // Only when the review model was actually consulted (rules decide for free).
       this.addUsage(run, result.usage);
       const m = this.deps.models.review;
-      this.span(run, { id: `${runId}:review:${callId}`, parentId: `${runId}:root`, kind: "llm", name: "Auto review", detail: modelLabel(m), service: modelFamily(m), startedAt: reviewStarted, endedAt: this.now(), status: "done", ...usageFields(result.usage), input: clip(`${name} ${found.call.function.arguments}`, 300), output: clip(`${result.verdict}: ${result.reason}`) });
+      this.span(run, { id: `${run.id}:review:${callId}`, parentId: `${run.id}:root`, kind: "llm", name: "Auto review", detail: modelLabel(m), service: modelFamily(m), startedAt: started, endedAt: this.now(), status: "done", ...usageFields(result.usage), input: clip(`${input.tool} ${JSON.stringify(input.args)}`, 300), output: clip(`${result.verdict}: ${result.reason}`) });
     }
-    // Bypass turns "ask" into "allow"; a deny (e.g. exfiltration) still stands.
-    if (result.verdict === "ask" && mode === "bypass") return { verdict: "allow", reason: `bypass: ${result.reason}` };
-    if (result.verdict === "allow" && manual) return this.ask(run, callId, name, args, `Manual mode: ${result.reason}`, unattended);
-    if (result.verdict !== "ask") return { verdict: result.verdict, reason: `${result.by}: ${result.reason}` };
-    return this.ask(run, callId, name, args, result.reason, unattended);
+    return result;
+  }
+
+  /**
+   * What the classifier reads besides the action: your messages (and, for background work, what
+   * woke the agent) and the actions this run already took. Never tool output or the agent's prose.
+   */
+  private reviewTranscript(run: RunRecord, callId: string): ReviewTranscript {
+    const { store } = this.deps;
+    const history = store.history(run.thread);
+    const user = history.filter((e) => e.kind === "user" && e.text).map((e) => e.text);
+    if (!isHumanInitiated(run.primaryKind)) for (const e of store.runEvents(run.id)) if (e.text && !user.includes(e.text)) user.push(e.text);
+    const actions = history
+      .filter((e) => e.runId === run.id && e.toolCalls?.length)
+      .flatMap((e) => e.toolCalls ?? [])
+      .filter((c) => c.id !== callId)
+      .map((c) => `${c.function.name} ${c.function.arguments}`);
+    return { user: user.slice(-6), actions };
   }
 
   /** Park the run on a human decision. */
-  private ask(run: RunRecord, callId: string, name: string, args: Record<string, unknown>, reason: string, unattended: boolean): ReviewOutput {
+  private ask(run: RunRecord, callId: string, name: string, args: Record<string, unknown>, reason: string, unattended: boolean, by: Approval["by"]): ReviewOutput {
     const { store } = this.deps;
     const runId = run.id;
     // A delegated agent holds its tool call open while it waits, so its approvals can't wait a day.
@@ -386,6 +407,7 @@ export class Harness {
       tool: name,
       args: args as Approval["args"],
       reason,
+      by,
       unattended,
       status: "pending",
       createdAt: this.now(),
@@ -644,24 +666,19 @@ export class Harness {
     if (AGENT_READ_TOOLS.includes(call.name)) return { verdict: "allow", reason: "read-only" };
     if (mode === "bypass") return { verdict: "allow", reason: "bypass mode" };
     if (mode === "plan") return { verdict: "deny", reason: "plan mode: nothing on your machine changes" };
-    if (mode === "manual") return this.ask(run, call.id, call.name, call.args, "Manual mode: asks before every change on your machine.", false);
-    store.emit({ type: "run.step", botId: run.botId, runId: run.id, step: "reviewing", detail: call.name });
-    const started = this.now();
-    // A local Bash command reviews as the shell tool, so the shell rules (hard denies, safe reads) apply.
-    const result = await autoReview(this.deps.llm, this.deps.models.review, {
+    if (mode === "manual") return this.ask(run, call.id, call.name, call.args, "Manual mode asks before every change on your machine.", false, "manual");
+    // A local Bash command reviews as the shell tool, so the shell rules (catastrophic, harmful, safe reads) apply.
+    const input: ReviewInput = {
       tool: call.name === "Bash" ? "shell" : `${call.name} (on the user's machine)`,
       args: call.args,
       sensitive: true,
       botRole: store.bot().role,
       request: this.latestRequest(run.thread),
       unattended: false,
-    });
-    if (result.usage) {
-      this.addUsage(run, result.usage);
-      const m = this.deps.models.review;
-      this.span(run, { id: `${run.id}:review:${call.id}`, parentId: `${run.id}:root`, kind: "llm", name: "Auto review", detail: modelLabel(m), service: modelFamily(m), startedAt: started, endedAt: this.now(), status: "done", ...usageFields(result.usage), input: clip(`${call.name} ${JSON.stringify(call.args)}`, 300), output: clip(`${result.verdict}: ${result.reason}`) });
-    }
-    if (result.verdict === "ask") return this.ask(run, call.id, call.name, call.args, result.reason, false);
+      transcript: this.reviewTranscript(run, call.id),
+    };
+    const result = ruleReview(input) ?? (await this.classify(run, call.id, input));
+    if (result.verdict === "ask") return this.ask(run, call.id, call.name, call.args, result.reason, false, "auto");
     return { verdict: result.verdict, reason: `${result.by}: ${result.reason}` };
   }
 

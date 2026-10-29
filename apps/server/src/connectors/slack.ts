@@ -1,6 +1,6 @@
 // Slack connector (Events API + interactivity). Each account pastes its Slack app's bot
 // token and signing secret. Mention the bot in a channel or DM it; approvals arrive as buttons.
-import { id as newId, type Approval, type BotConfig } from "@shipwith/core";
+import { approvalLabel, id as newId, type Approval, type BotConfig } from "@shipwith/core";
 import { hmacSha256Hex, timingSafeEqual } from "../crypto";
 import type { Env } from "../env";
 import { getConnector, linkFor, resolveLinkBot } from "./store";
@@ -54,7 +54,7 @@ export async function slackApproval(env: Env, accountId: string, channel: string
   await slackSend(env, accountId, channel, text, threadTs, [
     { type: "section", text: { type: "mrkdwn", text } },
     { type: "section", text: { type: "mrkdwn", text: "```" + args + "```" } },
-    { type: "context", elements: [{ type: "mrkdwn", text: `Auto Review: ${a.reason}${a.unattended ? " · expires in ~10 min" : ""}` }] },
+    { type: "context", elements: [{ type: "mrkdwn", text: `${approvalLabel(a)}: ${a.reason}${a.unattended ? " · expires in ~10 min" : ""}` }] },
     {
       type: "actions",
       elements: [

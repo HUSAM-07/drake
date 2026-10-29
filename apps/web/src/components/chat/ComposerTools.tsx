@@ -137,8 +137,8 @@ export function GoalChip({ goal, onClear }: { goal: string; onClear: () => void 
 // ---------------------------------------------------------------- Permission
 
 export const PERMISSIONS: Record<PermissionMode, { label: string; sub: string; icon: IconComponent }> = {
-  auto: { label: "Auto", sub: "Asks only for risky actions", icon: Gauge },
-  manual: { label: "Manual", sub: "Always asks before making a change", icon: GitBranch },
+  auto: { label: "Auto", sub: "Runs safe actions; asks before risky ones like deletes, pushes and deploys", icon: Gauge },
+  manual: { label: "Manual", sub: "Asks before every tool call", icon: GitBranch },
   plan: { label: "Plan mode", sub: "Proposes a plan before proceeding", icon: Route },
   bypass: { label: "Bypass all", sub: "Never asks; acts on its own", icon: ShieldCheck },
 };
@@ -164,7 +164,7 @@ export function PermissionMenu({ bot }: { bot: BotSummary }) {
         <DropdownMenuContent side="top" align="start" sideOffset={10} collisionPadding={12} className="w-[min(300px,calc(100vw-24px))] rounded-2xl p-1.5">
           <div className="flex items-center justify-between px-2 py-1.5 text-[12px] text-muted-foreground">
             <span>Permissions</span>
-            <span className="text-tertiary">Auto Review always runs</span>
+            <span className="text-tertiary">Catastrophic commands never run</span>
           </div>
           {(Object.keys(PERMISSIONS) as PermissionMode[]).map((m) => {
             const P = PERMISSIONS[m];
@@ -183,7 +183,7 @@ export function PermissionMenu({ bot }: { bot: BotSummary }) {
       <Modal open={confirm} onClose={() => setConfirm(false)} title={`Let ${bot.name} act without asking?`} width={440}>
         <div className="space-y-4">
           <p className="text-[14px] text-foreground-2">
-            With <span className="font-medium text-foreground">Bypass all</span>, {bot.name} sends email, deploys, runs migrations and other changes without waiting for you. Auto Review still blocks anything that looks like data leaving where it shouldn't.
+            With <span className="font-medium text-foreground">Bypass all</span>, {bot.name} sends email, deploys, runs migrations and other changes without waiting for you. Only catastrophic commands, like wiping the disk, are still blocked.
           </p>
           <div className="flex justify-end gap-2">
             <button className="btn btn-ghost" onClick={() => setConfirm(false)}>Keep asking</button>

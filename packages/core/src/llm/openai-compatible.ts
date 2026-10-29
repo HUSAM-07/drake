@@ -2,6 +2,7 @@
 // proxy all speak it. Uses only `fetch`, so it runs in Workers, Node and the browser.
 import type { ToolCall } from "../types";
 import { LLMError, withCacheBreakpoints, type ChatRequest, type ChatResult, type LLM } from "./base";
+import { claudeVersion, takesSampling } from "./anthropic";
 
 export interface OpenAICompatibleOptions {
   apiKey: string;
@@ -38,7 +39,8 @@ export class OpenAICompatible implements LLM {
       body.tool_choice = req.toolChoice ?? "auto";
     }
     if (req.maxTokens) body.max_tokens = req.maxTokens;
-    if (req.temperature !== undefined) body.temperature = req.temperature;
+    // Claude 4.7+ behind a gateway (OpenRouter, LiteLLM) rejects non-default sampling too.
+    if (req.temperature !== undefined && (claudeVersion(req.model) === null || takesSampling(req.model))) body.temperature = req.temperature;
     if (req.responseFormat === "json") body.response_format = { type: "json_object" };
 
     const maxRetries = this.options.maxRetries ?? 2;

@@ -79,7 +79,7 @@ describe("head start", () => {
     const store = new MemoryStore();
     const llm: ScriptedLLM = new ScriptedLLM((req) => {
       if (req.model === "review") return { content: '{"verdict":"ask","reason":"writes a file"}' };
-      return llm.calls.filter((c: { model: string }) => c.model === "main").length === 1 ? { toolCalls: [call("write_file", { path: "a.md", content: "x" }, "w1")] } : { content: "Wrote it." };
+      return llm.calls.filter((c: { model: string }) => c.model === "main").length === 1 ? { toolCalls: [call("write_file", { path: "/tmp/a.md", content: "x" }, "w1")] } : { content: "Wrote it." };
     });
     const h = new Harness({ llm, models, store, runtime: runtime(store) });
     const run = store.startRun({ text: "write" });
