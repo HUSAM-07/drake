@@ -65,6 +65,7 @@ import { googleAvailable, googleTool } from "../connectors/google";
 import { backgroundProvider, noBackgroundKeyMessage, noProviderKeyMessage, providerModels, resolveLLM } from "../connectors/llm";
 import { issueRunToken, type RunClaims } from "../mcp";
 import { makeEngine } from "../engine";
+import { randomCode } from "../crypto";
 import { DONE_KINDS, markNotificationsRead, notifyOrThrow, type NotifyInput, type ReadWhere } from "../notifications";
 
 /** Durable side work, delivered at least once (see "outbox" in BotAgent). */
@@ -570,10 +571,44 @@ export class BotAgent extends DurableObject<Env> {
     if (this.activeRun()) return { ok: false, error: "busy" };
     this.sql.exec(`DELETE FROM transcript WHERE thread = 'dm'`);
     this.sql.exec(`DELETE FROM compaction WHERE thread = 'dm'`);
+    // The next message starts a new conversation with a new thread ID; the old one keeps resolving.
+    const { dm: cleared, ...ids } = this.kvGet<Record<string, string>>("thread_ids", {});
+    if (cleared) {
+      this.kvSet("thread_ids", ids);
+      this.ctx.waitUntil(
+        this.env.DB.prepare(`UPDATE threads SET cleared_at = ? WHERE id = ?`)
+          .bind(Date.now(), cleared)
+          .run()
+          .catch((err) => console.error("thread clear failed", err)),
+      );
+    }
     this.kvSet("unread", 0);
     this.emitNow({ type: "messages.cleared", botId: this.config().id });
     this.emitNow({ type: "bot.updated", bot: { id: this.config().id, unread: 0, lastMessage: null } });
     return { ok: true };
+  }
+
+  // ================================================================ thread IDs
+
+  /**
+   * A conversation's shareable ID (`thr_` + 10 characters), minted the first time it's needed and
+   * replaced when the chat is cleared. People quote it when they report a problem. It's a lookup key
+   * for support (D1 `threads` maps it to the account and bot, and runs log it), not a credential.
+   * Synchronous, so a run can be stamped with it inside the claim.
+   */
+  threadId(thread = "dm"): string {
+    const ids = this.kvGet<Record<string, string>>("thread_ids", {});
+    if (ids[thread]) return ids[thread];
+    const id = `thr_${randomCode(10)}`;
+    this.kvSet("thread_ids", { ...ids, [thread]: id });
+    const cfg = this.config();
+    this.ctx.waitUntil(
+      this.env.DB.prepare(`INSERT INTO threads (id, account_id, bot_id, thread, created_at) VALUES (?, ?, ?, ?, ?)`)
+        .bind(id, cfg.accountId, cfg.id, thread, Date.now())
+        .run()
+        .catch((err) => console.error("thread id insert failed", err)),
+    );
+    return id;
   }
 
   // ================================================================ queue
@@ -678,6 +713,7 @@ export class BotAgent extends DurableObject<Env> {
       surface: (latestHuman ?? lead).surface,
       replyTo: (latestHuman ?? lead).replyTo ?? null,
       thread: lead.thread,
+      threadId: this.threadId(lead.thread),
       steps: 0,
       usage: { ...EMPTY_USAGE },
       loadedTools: [],
@@ -760,6 +796,13 @@ export class BotAgent extends DurableObject<Env> {
   }
 
   private saveRunSync(run: RunRecord): void {
+    if (["completed", "failed", "cancelled", "skipped"].includes(run.status)) {
+      const before = this.sql.exec<{ status: string }>(`SELECT status FROM runs WHERE id = ?`, run.id).toArray()[0]?.status;
+      // One structured line per finished run, so Workers Logs can be searched by a reported thread ID.
+      if (before !== run.status) {
+        console.log({ message: "run ended", threadId: run.threadId ?? null, runId: run.id, botId: run.botId, accountId: this.config().accountId, status: run.status, error: run.error ?? null, steps: run.steps, surface: run.surface });
+      }
+    }
     this.sql.exec(
       `INSERT INTO runs (id, status, data, started_at, updated_at) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET status = excluded.status, data = excluded.data, updated_at = excluded.updated_at`,
@@ -1255,6 +1298,7 @@ export class BotAgent extends DurableObject<Env> {
         writeFile: (p, c) => computer.writeFile(p, c),
         listFiles: (p) => computer.listFiles(p),
         status: () => computer.status(),
+        notices: () => computer.noticesFor(cfg.id),
       },
       async sendToUser(text, urgency) {
         const fresh = self.getRunSync(run.id);

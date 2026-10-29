@@ -50,8 +50,9 @@ shipwith/   (repo HUSAM-07/drake)
 | Bot         | id, account_id, name, handle, role/instructions, model, emoji/color, section, pinned, hidden | D1 `bots` (index) + BotAgent (config copy) |
 | Group       | id, account_id, name, bot_ids (2–6)                                                          | D1 `groups`         |
 | Message     | id, bot_id, thread (`dm` or group id), role, author, content, surface, created_at            | BotAgent SQLite     |
+| Thread ID   | id (`thr_` + 10 chars), account_id, bot_id, thread, created_at, cleared_at. Shown under Share and on a failed run's receipt; people quote it when they report a problem. A cleared chat gets a new one. It's a lookup key, not a credential: `node scripts/thread.mjs thr_…` resolves it, and every finished run logs a `run ended` line with it | D1 `threads` + BotAgent kv |
 | Wake event  | id, kind, priority, dedupe_key, payload, received_at, status                                 | BotAgent SQLite `inbox` |
-| Run         | id, bot_id, engine, status, wake_ids, steps, usage, cost, started/ended                      | BotAgent SQLite `runs` |
+| Run         | id, bot_id, engine, status, thread_id, wake_ids, steps, usage, cost, started/ended            | BotAgent SQLite `runs` |
 | Approval    | id, run_id, tool, args, review verdict + reason, status, expires_at, unattended              | BotAgent SQLite     |
 | Memory      | id, scope (`core`/`long`/`shared`), content, tags, created_at                                | BotAgent SQLite (core/long) · D1 `shared_memory` |
 | Skill       | id, account_id, name, description, body, created_by_bot                                      | D1 `skills`         |
@@ -226,18 +227,41 @@ The prompt is assembled in a fixed, cache-friendly order:
     resumes where it left off and costs about nothing while idle.
   - **Backstop:** a platform `setInactivityTimeout` stops the container if the alarm
     never fires.
-  - **R2 backup of `/workspace`:** a snapshot only exists after a clean sleep, so a
-    crash, the backstop, or a deploy that changes the image would otherwise lose files.
-    The DO keeps a gzipped tar of `/workspace` in R2
-    (`computers/<do-id>/workspace.tar.gz`). It streams `tar -czf - -C / workspace` out
-    of the container, capped at 50 MB compressed. It writes a backup when the computer
-    sleeps, and while it's awake, 2 minutes after the last command that may have
-    changed files, or at most 10 minutes after the first unsaved change. Reads (`cat`,
-    `ls`) don't count as changes. On wake, if there's no usable snapshot or the backup is
-    newer than the snapshot, the R2 body is piped into `rm -rf /workspace && tar -xzf -
-    -C /`. Concurrent tool calls share one wake, so nothing runs before the restore
-    finishes. The snapshot still carries everything outside `/workspace` (installed
-    packages and so on); R2 only guarantees `/workspace`.
+  - **R2 backup of `/workspace`:** the container's disk is ephemeral. Cloudflare can
+    restart an instance at any time (host restarts, out of memory, the backstop) without
+    waking the DO, and a snapshot only exists after a clean sleep, so it can be days old.
+    - **Where:** gzipped tars at `computers/<do-id>/workspace-<ms>.tar.gz`, newest three
+      kept.
+    - **How:** `tar -czf -` streams out of the container into an R2 multipart upload in
+      16 MiB parts, so the DO holds one part at a time. The cap is 6 GB, and a backup
+      over it fails visibly.
+    - **What's left out:** folders a command can rebuild (`node_modules`, `.venv`,
+      `__pycache__`, `.cache`, `.next`, `.turbo`, `.pnpm-store`).
+    - **When:** when the computer sleeps, and while it's awake, 2 minutes after the last
+      command that may have changed files, or at most 10 minutes after the first unsaved
+      change. Reads (`cat`, `ls`) don't count as changes.
+  - **Generations (rollback check):** each backup attempt stamps its own number into
+    `/workspace/.shipwith/generation` before archiving. The DO records the number once the
+    upload has landed.
+    - On **every** start (from a snapshot or a fresh disk), a missing number or one behind
+      the last backup means the disk is stale, so `/workspace` is restored from R2
+      (`restoreReason` in `packages/core/src/workspace.ts`).
+    - The restore extracts beside `/workspace` and swaps it in, so a failed restore leaves
+      the old disk as it was.
+    - A disk ahead of the last backup (a backup that failed after stamping) is newer than
+      R2, so it's kept.
+    - Concurrent tool calls share one wake, so nothing runs before the restore finishes.
+    - The snapshot still carries everything outside `/workspace` (installed packages and
+      so on). R2 only guarantees `/workspace`.
+    - If the backup and the snapshot both fail, the computer stays awake rather than lose
+      the changes.
+  - **Notices:** restores, unexpected restarts (awake, and we never put it to sleep) and
+    failing backups become notices. Each agent sees them once, as a `<computer_notice>`
+    at the top of its next `shell`, `read_file`, `write_file` or `list_files` result,
+    including when the call failed. The system prompt tells agents that only `/workspace`
+    persists, to keep each project in `/workspace/<project>` as a git repo and commit as
+    they go, and never to say files are safe without checking. Each start sets git's
+    identity and `safe.directory` (restored repos are owned by uid 1001).
 - **Virtual mode** (no container configured, e.g. `wrangler dev --env dev`): files live
   in the DO's SQLite, and `exec` supports a safe built-in set (`ls`, `cat`, `echo`,
   `pwd`, `mkdir`, `rm`, `wc`, `date`, `touch`, `head`, `tail`). Anything else fails

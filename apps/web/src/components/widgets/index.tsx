@@ -5,12 +5,13 @@
 //
 // Widgets can offer follow-up questions ("ask"): they post a chat message, only from a click.
 import { WIDGETS, type ContextMapData, type RunRecord, type Span, type WidgetData, type WidgetName } from "@shipwith/core";
-import { Activity, AlertTriangle, ChevronDown, Layers, Maximize2, MessageCircleQuestion } from "@/components/icons";
+import { Activity, AlertTriangle, ChevronDown, Copy, Layers, Maximize2, MessageCircleQuestion } from "@/components/icons";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useStore } from "../../lib/store";
 import { ContextMap } from "../ContextMap";
+import { copyThreadId } from "../chat/ShareMenu";
 import { fmtCost, fmtDur, TraceWaterfall, type TraceStatus } from "../TraceWaterfall";
 
 /** How a widget posts a follow-up question into its chat. Provided by the chat view. */
@@ -196,6 +197,19 @@ export function RunReceipt({ botId, run }: { botId: string; run: RunRecord }) {
         {failed && <span>· failed</span>}
         <ChevronDown size={11} className={`transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
+      {failed && run.threadId && (
+        <p className="mt-1 flex flex-wrap items-center gap-1.5 pl-2 text-[12px] text-muted-foreground">
+          To report this, quote
+          <button
+            type="button"
+            onClick={() => copyThreadId(run.threadId!)}
+            aria-label={`Copy thread ID ${run.threadId}`}
+            className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11.5px] text-foreground-2 transition-colors hover:bg-secondary hover:text-foreground"
+          >
+            {run.threadId} <Copy size={11} />
+          </button>
+        </p>
+      )}
       {open && (
         <div className="mt-2">
           <TraceWidget botId={botId} runId={run.id} />

@@ -296,7 +296,8 @@ export function ModelMenu({ bot }: { bot: BotSummary }) {
           e.preventDefault();
           (e.currentTarget as HTMLElement | null)?.querySelector<HTMLInputElement>("input")?.focus();
         }}
-        className="flex h-[min(420px,62dvh)] w-[min(380px,calc(100vw-1.5rem))] overflow-hidden rounded-2xl p-0"
+        // flex-row and gap-0 override PopoverContent's own flex-col and gap: the rail sits beside the list.
+        className="h-[min(420px,62dvh)] w-[min(380px,calc(100vw-1.5rem))] flex-row gap-0 overflow-hidden rounded-2xl p-0"
       >
         <div className="flex w-11 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-border bg-card py-2" role="group" aria-label="Providers">
           {PROVIDER_MENU.map((p) => (

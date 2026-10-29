@@ -16,7 +16,6 @@ import {
   ImagePlus,
   MoreHorizontal,
   PanelRight,
-  Share,
   Search,
   Send,
   Sparkles,
@@ -40,6 +39,7 @@ import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigg
 import { AttachmentStrip, SentAttachments, type PendingAttachment } from "./chat/ComposerAttachments";
 import { ComposerStatus } from "./chat/ComposerStatus";
 import { RunStatus } from "./chat/RunStatus";
+import { ShareMenu } from "./chat/ShareMenu";
 import { approvalLabel, isWidgetData, type Approval, type Attachment, type BotSummary, type BrowserResult, type MigrationView, type RunRecord, type SupabaseStatus, type ToolCall, type WidgetData } from "@shipwith/core";
 import type { Entry } from "../lib/api";
 import { api } from "../lib/api";
@@ -243,11 +243,6 @@ function BotHeader({ bot, onTogglePanel, panelOpen, onStartGroup, rows }: { bot:
   useEffect(() => {
     if (!run) actions.loadLatestRun(bot.id).catch(() => {});
   }, [bot.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const copyConversation = () => {
-    const md = transcriptMarkdown(bot, rows);
-    if (!md.trim()) return toast("Nothing to copy yet");
-    navigator.clipboard.writeText(md).then(() => toast("Conversation copied"));
-  };
   const iconBtn = "pointer-events-auto flex h-9 w-9 items-center justify-center rounded-full text-foreground-2 transition-colors hover:bg-accent hover:text-foreground data-[state=open]:bg-accent";
   return (
     <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center gap-1 p-3 pl-16 md:pl-4">
@@ -270,14 +265,7 @@ function BotHeader({ bot, onTogglePanel, panelOpen, onStartGroup, rows }: { bot:
           </motion.button>
         )}
       </AnimatePresence>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <button type="button" className={iconBtn} onClick={copyConversation} aria-label="Copy conversation">
-            <Share size={17} />
-          </button>
-        </TooltipTrigger>
-        <TooltipContent side="bottom">Copy conversation</TooltipContent>
-      </Tooltip>
+      <ShareMenu botId={bot.id} conversation={() => transcriptMarkdown(bot, rows)} className={iconBtn} />
       <Tooltip>
         <TooltipTrigger asChild>
           <button type="button" className={`${iconBtn} aria-pressed:bg-accent aria-pressed:text-foreground`} onClick={onTogglePanel} aria-pressed={panelOpen} aria-label={panelOpen ? "Hide details" : "Show details"}>

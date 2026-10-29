@@ -18,6 +18,8 @@ export interface Computer {
   writeFile(path: string, content: string): Promise<void>;
   listFiles(path: string): Promise<{ name: string; type: "file" | "dir"; size?: number }[]>;
   status(): Promise<{ provider: string; state: "running" | "sleeping" | "unknown"; detail?: string }>;
+  /** What happened to the computer since this agent last asked (a restore, a restart, failing backups), or null. */
+  notices?(): Promise<string | null>;
 }
 
 /** Capabilities the host (BotAgent) provides to tools. */
@@ -121,7 +123,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "shell",
     description:
-      "Run a shell command on your always-on Linux computer (shared with the other bots on this account). Working directory defaults to /workspace. Output is truncated.",
+      "Run a shell command on your always-on Linux computer (shared with the other bots on this account). Working directory defaults to /workspace, the only place files survive a restart. Output is truncated.",
     parameters: {
       type: "object",
       properties: { command: str("Command to run with bash -lc"), cwd: str("Working directory") },

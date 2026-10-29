@@ -273,6 +273,8 @@ export interface RunRecord {
   surface: Surface;
   replyTo?: ReplyTarget | null;
   thread: string;
+  /** The conversation's shareable ID (`thr_…`), quoted when reporting a problem. Runs before thread IDs have none. */
+  threadId?: string;
   steps: number;
   usage: Usage;
   error?: string | null;

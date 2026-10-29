@@ -205,6 +205,8 @@ export const api = {
   deleteBot: (id: string) => req("DELETE", `/api/bots/${id}`),
   /** Clear the chat with an agent (409 while it's working). */
   clearMessages: (id: string) => req("DELETE", `/api/bots/${id}/messages`),
+  /** The conversation's shareable thread ID (minted on first ask, new after a clear). */
+  threadId: (id: string) => req<{ id: string }>("GET", `/api/bots/${id}/thread`),
   messages: (id: string, opts: { before?: number; activity?: boolean } = {}) =>
     req<Entry[]>("GET", `/api/bots/${id}/messages?limit=150${opts.before ? `&before=${opts.before}` : ""}${opts.activity ? "&activity=1" : ""}`),
   send: (id: string, text: string, clientId: string, attachments: Attachment[] = []) =>
