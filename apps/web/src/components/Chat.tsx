@@ -39,7 +39,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 import { AttachmentStrip, SentAttachments, type PendingAttachment } from "./chat/ComposerAttachments";
 import { ComposerStatus } from "./chat/ComposerStatus";
-import { SteeringCard } from "./chat/SteeringCard";
+import { RunStatus } from "./chat/RunStatus";
 import { approvalLabel, isWidgetData, type Approval, type Attachment, type BotSummary, type BrowserResult, type MigrationView, type RunRecord, type SupabaseStatus, type ToolCall, type WidgetData } from "@shipwith/core";
 import type { Entry } from "../lib/api";
 import { api } from "../lib/api";
@@ -684,8 +684,10 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
   useEffect(() => {
     const el = scroller.current;
     if (!el || !content.current) return;
+    // The scroller shrinks too when the composer grows (a long draft, attachments, a notice).
     const ro = new ResizeObserver(() => stickRef.current && (el.scrollTop = el.scrollHeight));
     ro.observe(content.current);
+    ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
@@ -701,22 +703,12 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
   };
 
   const working = bot.status === "working";
-  const stepLabel =
-    activity?.step === "tool"
-      ? `Using ${activity.detail}`
-      : activity?.step === "reviewing"
-        ? `Auto Review is checking ${activity.detail}`
-        : activity?.step === "subagent"
-          ? "A sub-agent is working"
-          : activity?.step === "compacted"
-            ? "Tidying up its memory"
-            : undefined;
 
   return (
     <div className="relative flex h-full min-w-0 flex-1 flex-col">
       <BotHeader bot={bot} onTogglePanel={onTogglePanel} panelOpen={panelOpen} onStartGroup={onStartGroup} rows={rows} />
       <div ref={scroller} onScroll={onScroll} className="scroll-edge flex-1 overflow-y-auto">
-        <div ref={content} className="mx-auto w-full max-w-[760px] space-y-5 px-4 pt-24 pb-40 sm:px-6">
+        <div ref={content} className="mx-auto w-full max-w-[760px] space-y-5 px-4 pt-24 pb-6 sm:px-6">
           {entries && rows.length === 0 && (
             <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="flex flex-col items-center pt-[6vh] text-center">
               <motion.span initial={{ scale: 0.6, rotate: -8 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 260, damping: 16 }}>
@@ -772,14 +764,7 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
           {orphanApprovals.map((a) => (
             <ApprovalCard key={a.id} approval={a} />
           ))}
-          <AnimatePresence>
-            {working && (
-              <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={spring} className="flex items-center gap-2.5">
-                <Avatar bot={bot} size={22} />
-                <Thinking label={stepLabel} />
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <RunStatus bot={bot} />
         </div>
       </div>
       <Composer
@@ -788,7 +773,6 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
         mentions={mentions}
         commands={commands}
         placeholder={working ? `Steer ${bot.name}…` : mentions.length ? "Ask anything, @ for connectors, / for views" : `Message ${bot.name}, or / for views`}
-        above={<SteeringCard bot={bot} />}
         onInterrupt={() => actions.interrupt(bot.id)}
         status={<ComposerStatus bot={bot} project={project} busy={working} />}
         onSend={(t, attachments) => actions.send(bot.id, t, attachments)}
@@ -882,7 +866,7 @@ function ScreenshotStrip({ shots, url }: { shots: Attachment[]; url: string }) {
 /** Largest attachment that isn't an image (the server's cap). */
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 
-/** Floating glass composer. */
+/** The composer, under the messages (in the layout, so it never covers them). */
 export function Composer({
   placeholder,
   onSend,
@@ -893,7 +877,6 @@ export function Composer({
   commands = [],
   chip,
   status,
-  above,
   onInterrupt,
   toolbar,
 }: {
@@ -912,8 +895,6 @@ export function Composer({
   chip?: ReactNode;
   /** A strip tucked behind the composer's top edge (branch, project, context). */
   status?: ReactNode;
-  /** A card above the composer (steering a running agent). */
-  above?: ReactNode;
   /** ⌘/Ctrl+Enter: send, then interrupt the current run so the message acts now. */
   onInterrupt?: () => void;
   /** Controls under the input (Add, Permission, Model, mic), given a handle on the composer. */
@@ -1028,17 +1009,17 @@ export function Composer({
   };
   const tools = toolbar?.(controls);
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-3 pb-3 sm:px-6 sm:pb-5">
-      <div className="pointer-events-auto mx-auto w-full max-w-[760px]">
+    <div className="relative z-20 shrink-0 px-3 pb-3 sm:px-6 sm:pb-5">
+      <div className="relative mx-auto w-full max-w-[760px]">
+        {/* Transient things float above the composer; anything that stays is in the layout. */}
         <AnimatePresence>
           {hint && (
-            <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} className="mb-2 flex justify-center">
+            <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} className="pointer-events-none absolute inset-x-0 bottom-full mb-2 flex justify-center">
               <span className="glass rounded-full px-3 py-1 text-[12px] font-medium text-foreground-2">{hint}</span>
             </motion.div>
           )}
         </AnimatePresence>
         {notice && <div className="mb-2">{notice}</div>}
-        {above}
         <AnimatePresence>
           {open && (
             <motion.div
@@ -1046,7 +1027,7 @@ export function Composer({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 6, scale: 0.98 }}
               transition={{ duration: 0.16 }}
-              className="glass mb-2 w-full max-w-[400px] overflow-hidden rounded-2xl p-1.5"
+              className="glass absolute bottom-full left-0 z-30 mb-2 w-full max-w-[400px] overflow-hidden rounded-2xl p-1.5"
               role="listbox"
             >
               {matches.map((m, i) => (
