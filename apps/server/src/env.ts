@@ -48,6 +48,10 @@ export interface Env {
   INTERNAL_SECRET?: string;
   ENCRYPTION_KEY?: string;
   COMPUTER_SLEEP_AFTER_MINUTES: string;
+  /** Live previews of Computer ports: the wildcard preview domain (preview.shipwith.si), unset to turn them off. See preview/router.ts. */
+  PREVIEW_DOMAIN?: string;
+  /** Local dev only: "true" sends previews to this machine's localhost ports, so they can be tried without a container. */
+  PREVIEW_DEV_HOST_PORTS?: string;
   MAX_ITERATIONS: string;
   /** The shipwith GitHub App (coding agents): id, slug and its private key + webhook secret (Worker secrets). */
   GITHUB_APP_ID?: string;

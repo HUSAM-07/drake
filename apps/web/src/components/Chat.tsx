@@ -2,6 +2,7 @@ import {
   Activity,
   Archive,
   Layers,
+  Monitor,
   ArrowUp,
   Bell,
   Bot as BotIcon,
@@ -37,6 +38,7 @@ import { useBotActions } from "./BotActions";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 import { AttachmentStrip, SentAttachments, type PendingAttachment } from "./chat/ComposerAttachments";
+import { useChatAttachments } from "../lib/preview";
 import { ComposerStatus } from "./chat/ComposerStatus";
 import { RunStatus } from "./chat/RunStatus";
 import { ShareMenu } from "./chat/ShareMenu";
@@ -85,6 +87,9 @@ const TOOL: Record<string, { label: string; verb: string; icon: ReactNode }> = {
   save_skill: { label: "Saved a skill", verb: "save a skill", icon: <Sparkles size={13} /> },
   load_skill: { label: "Loaded a skill", verb: "load a skill", icon: <Sparkles size={13} /> },
   show_widget: { label: "Showed a widget", verb: "show a widget", icon: <Layers size={13} /> },
+  preview_url: { label: "Opened a preview", verb: "open a preview", icon: <Monitor size={13} /> },
+  preview_screenshot: { label: "Screenshot of a preview", verb: "screenshot a preview", icon: <Monitor size={13} /> },
+  preview_console: { label: "Read a preview's console", verb: "read a preview's console", icon: <Monitor size={13} /> },
 };
 const toolMeta = (name: string) => TOOL[name] ?? { label: name, verb: `use ${name}`, icon: <Wrench size={13} /> };
 
@@ -101,6 +106,10 @@ function toolSummary(c: ToolCall): string {
     case "browser":
     case "http_request":
       return a.url;
+    case "preview_url":
+    case "preview_screenshot":
+    case "preview_console":
+      return a.url ?? `localhost:${a.port}${a.path && a.path !== "/" ? a.path : ""}`;
     case "memory_write":
       return a.content;
     case "memory_search":
@@ -141,7 +150,7 @@ function previewPath(call: ToolCall, result?: Entry): string | null {
 /** The screenshots a browser call took, if it took any. */
 function browserResult(call: ToolCall, result?: Entry): BrowserResult | null {
   const data = result?.data as BrowserResult | undefined;
-  return call.function.name === "browser" && data?.kind === "browser" && data.shots.length > 0 ? data : null;
+  return (call.function.name === "browser" || call.function.name === "preview_screenshot") && data?.kind === "browser" && data.shots.length > 0 ? data : null;
 }
 
 /**
@@ -951,6 +960,10 @@ export function Composer({
         .catch((err) => update({ error: (err as Error).message }));
     }
   };
+  // A screenshot from the preview panel ("Attach to chat") lands here, already uploaded.
+  useChatAttachments(allowAttachments, (a) =>
+    setPending((p) => (p.length >= 8 ? p : [...p, { key: `${Date.now()}-${a.id}`, name: a.name, preview: a.kind === "image" ? a.url : undefined, progress: 100, attachment: a }])),
+  );
   const remove = (key: string) =>
     setPending((p) => {
       const x = p.find((y) => y.key === key);

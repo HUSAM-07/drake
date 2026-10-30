@@ -45,6 +45,12 @@ export interface ToolRuntime {
   createTask?: (input: { title: string; body: string; project?: string; agent?: string }) => Promise<string>;
   /** Resolves a widget for the chat (a context snapshot, a trace's run id). Returns text for the model and the widget. */
   showWidget?: (widget: WidgetName, props: Record<string, string>) => Promise<{ output: string; data: WidgetData }>;
+  /** Live previews of dev servers on the computer (needs the preview domain; Browser Rendering for screenshots). */
+  preview?: {
+    url(port: number, path?: string): Promise<string>;
+    screenshot(target: { port?: number; url?: string; path?: string; width?: number }): Promise<{ output: string; data?: BrowserResult }>;
+    console(port: number, path?: string): Promise<string>;
+  };
   /** The account's connected Supabase (Management API). */
   supabase?: (tool: SupabaseToolName, args: Record<string, unknown>, ctx: ToolContext) => Promise<{ ok: boolean; output: string; data?: unknown }>;
 }
@@ -317,6 +323,49 @@ export const TOOLS: ToolDef[] = [
     core: false,
     sensitive: true,
     keywords: ["browser", "website", "click", "login", "web app", "screenshot", "javascript"],
+  },
+  // ---- Previews of dev servers running on the computer ----
+  {
+    name: "preview_url",
+    description:
+      "Get the live preview of a dev server running on your computer, by port. Says whether the port is listening and reachable (servers must bind 0.0.0.0, not 127.0.0.1) and gives the preview address. The user opens previews from shipwith's Preview panel; call this after starting a server so you can tell them it's ready.",
+    parameters: {
+      type: "object",
+      properties: { port: { type: "number", description: "Port the dev server listens on, e.g. 5173" }, path: str("Path to open (default /)") },
+      required: ["port"],
+    },
+    core: false,
+    sensitive: false,
+    keywords: ["preview", "dev server", "localhost", "port", "vite", "next", "running app"],
+  },
+  {
+    name: "preview_screenshot",
+    description:
+      "Screenshot a dev server running on your computer in a real browser (the user sees the image in the chat) and get its title, console errors and page text. Use it to check what you built renders. Pass a port, or a localhost URL.",
+    parameters: {
+      type: "object",
+      properties: {
+        port: { type: "number", description: "Port of the dev server" },
+        url: str("Instead of port: a URL such as http://localhost:5173/settings"),
+        path: str("Path to open (default /)"),
+        width: { type: "number", description: "Viewport width in px: 1280 desktop (default), 768 tablet, 390 phone" },
+      },
+    },
+    core: false,
+    sensitive: false,
+    keywords: ["preview", "screenshot", "dev server", "localhost", "render", "check ui", "visual"],
+  },
+  {
+    name: "preview_console",
+    description: "Load a dev server running on your computer in a real browser and return its console messages, page errors and failed requests, errors first.",
+    parameters: {
+      type: "object",
+      properties: { port: { type: "number", description: "Port of the dev server" }, path: str("Path to open (default /)") },
+      required: ["port"],
+    },
+    core: false,
+    sensitive: false,
+    keywords: ["preview", "console", "errors", "dev server", "debug", "javascript errors"],
   },
   {
     name: "http_request",

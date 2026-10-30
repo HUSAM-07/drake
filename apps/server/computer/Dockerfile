@@ -4,8 +4,9 @@
 # When you change this file, bump IMAGE_REV in src/do/computer.ts (or snapshots keep the old image).
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
+# iproute2 brings `ss`, which the preview panel uses to list running dev servers.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      bash ca-certificates curl wget git jq ripgrep tree unzip zip tar gzip \
+      bash ca-certificates curl wget git jq ripgrep tree unzip zip tar gzip iproute2 \
       python3 python3-pip python3-venv build-essential sqlite3 \
     && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \

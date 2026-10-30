@@ -1,4 +1,4 @@
-import { Activity, Archive, Bell, Brain, ChevronDown, Copy, FolderOpen, Languages, LayoutGrid, Pin, Play, Plus, Repeat, Settings2, Trash2, User, Volume2, X } from "@/components/icons";
+import { Activity, Archive, Bell, Brain, ChevronDown, Copy, FolderOpen, Languages, LayoutGrid, Monitor, Pin, Play, Plus, Repeat, Settings2, Trash2, User, Volume2, X } from "@/components/icons";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { avatarColor, describeCron, isValidCron, parseAvatar, type ApiProviderId, type BotSummary, type MemoryItem, type ProviderId, type Routine, type RunRecord } from "@shipwith/core";
@@ -22,11 +22,14 @@ const TABS = [
   { id: "Routines", icon: Repeat },
   { id: "Runs", icon: Activity },
   { id: "Files", icon: FolderOpen },
+  { id: "Preview", icon: Monitor },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
 /** The computer's files; React Aria (the tree) only downloads with this tab. */
 const FileTree = lazy(() => import("./files/FileTree"));
+/** Live previews of the computer's dev servers. */
+const PreviewPanel = lazy(() => import("./preview/PreviewPanel"));
 
 export function BotPanel({ bot, onClose, initialTab = "Overview" }: { bot: BotSummary; onClose: () => void; initialTab?: Tab }) {
   const [tab, setTab] = useState<Tab>(initialTab);
@@ -38,7 +41,7 @@ export function BotPanel({ bot, onClose, initialTab = "Overview" }: { bot: BotSu
           <X size={15} weight="bold" />
         </button>
       </div>
-      {/* Six views: icons named in a tooltip (and for screen readers); the open one shows its name. Arrow keys move between them. */}
+      {/* Seven views: icons named in a tooltip (and for screen readers); the open one shows its name. Arrow keys move between them. */}
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="min-h-0 flex-1 gap-0">
         <TabsList aria-label="Panel" className="h-auto w-full justify-start gap-1 rounded-none bg-transparent px-3 pb-2">
           {TABS.map(({ id, icon: Icon }) => (
@@ -53,7 +56,13 @@ export function BotPanel({ bot, onClose, initialTab = "Overview" }: { bot: BotSu
             </Tooltip>
           ))}
         </TabsList>
-        <TabsContent value={tab} className="relative min-h-0 overflow-y-auto px-3 pt-1 pb-6">
+        {/* The preview fills the panel edge to edge, with its own toolbar. */}
+        <TabsContent value={tab} className={tab === "Preview" ? "relative flex min-h-0 flex-col border-t border-border" : "relative min-h-0 overflow-y-auto px-3 pt-1 pb-6"}>
+          {tab === "Preview" && (
+            <Suspense fallback={<div className="py-6 text-center text-[13px] text-muted-foreground">Loading the preview…</div>}>
+              <PreviewPanel className="flex-1" />
+            </Suspense>
+          )}
           {tab === "Overview" && <BotOverview bot={bot} onTab={setTab} />}
           {tab === "Profile" && <Profile key={bot.id} bot={bot} />}
           {tab === "Memory" && <Memory bot={bot} />}

@@ -163,6 +163,7 @@ export function GroupPage() {
 // ---------------------------------------------------------------- computer
 
 const TerminalView = lazy(() => import("../components/computer/TerminalView"));
+const PreviewPanel = lazy(() => import("../components/preview/PreviewPanel"));
 
 export function ComputerPage() {
   const [status, setStatus] = useState<{ provider: string; state: string; detail?: string } | null>(null);
@@ -170,7 +171,8 @@ export function ComputerPage() {
   const [items, setItems] = useState<{ name: string; type: "file" | "dir"; size?: number }[] | null>(null);
   const [file, setFile] = useState<string | null>(null);
   const [err, setErr] = useState("");
-  const [view, setView] = useState<"Files" | "Terminal">("Files");
+  const [searchParams] = useSearchParams();
+  const [view, setView] = useState<"Files" | "Terminal" | "Preview">(searchParams.get("view") === "preview" ? "Preview" : "Files");
   const load = async (p = path) => {
     setErr("");
     setFile(null);
@@ -215,16 +217,22 @@ export function ComputerPage() {
         </div>
         <Segmented
           label="View"
-          className="mb-3 w-56"
+          className="mb-3 w-72 max-w-full"
           value={view}
-          options={["Files", "Terminal"] as const}
+          options={["Files", "Terminal", "Preview"] as const}
           onChange={(v) => {
             setView(v);
             // The terminal may have changed files.
             if (v === "Files") load();
           }}
         />
-        {view === "Terminal" ? (
+        {view === "Preview" ? (
+          <div className="rounded-xl bg-card shadow-card flex h-[min(720px,calc(100dvh-260px))] min-h-[420px] flex-col overflow-hidden">
+            <Suspense fallback={<div className="px-4 py-10 text-center text-sm text-muted-foreground">Loading the preview…</div>}>
+              <PreviewPanel className="flex-1" />
+            </Suspense>
+          </div>
+        ) : view === "Terminal" ? (
           <div className="rounded-xl bg-card shadow-card overflow-hidden">
             <Suspense fallback={<div className="px-4 py-10 text-center text-sm text-muted-foreground">Loading the terminal…</div>}>
               <TerminalView />

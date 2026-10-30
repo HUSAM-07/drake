@@ -77,6 +77,7 @@ type OutboxItem =
 import type { Env } from "../env";
 import { browse } from "../browser";
 import { storeImage } from "../files";
+import { agentPreviewTools } from "../preview/service";
 import { findProject, getProject, listProjects } from "../board";
 import { applyMigration, queryFor, resolveSupabase, SupabaseError, supabaseDryRun, supabaseQuery, supabaseSchema, type SupabaseProject } from "../connectors/supabase";
 
@@ -1400,6 +1401,7 @@ export class BotAgent extends DurableObject<Env> {
       browser: this.env.BROWSER
         ? (url, actions) => browse(this.env.BROWSER!, url, actions, (jpeg, name) => storeImage(this.env, this.config().accountId, jpeg, { mime: "image/jpeg", name }))
         : undefined,
+      preview: this.env.PREVIEW_DOMAIN ? agentPreviewTools(this.env, this.config().accountId) : undefined,
     };
   }
 
