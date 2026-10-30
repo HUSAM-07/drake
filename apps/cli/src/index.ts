@@ -41,6 +41,7 @@ ${c.bold("Usage")}
            [--concurrency 1-4]             jobs at once (default 1; the rest queue)
            [--pass-env A,B]                extra env vars agents may see (default: an allowlist)
            [--reset]                       forget this machine's runner credential
+           [--config-fd N]                 read the runner's config (JSON) from file descriptor N
 
 ${c.bold("Env")}  SHIPWITH_URL, SHIPWITH_TOKEN, SHIPWITH_CONFIG (default ${configPath})`;
 
@@ -269,6 +270,11 @@ async function main() {
         const { forgetRunnerCredential } = await import("./client");
         forgetRunnerCredential();
         console.log(`${c.green("✓")} Forgot this machine's runner credential; the next run registers it again.`);
+        return;
+      }
+      if (typeof flags["config-fd"] === "string") {
+        const { runFromFd } = await import("./runner-fd");
+        process.exitCode = await runFromFd(Number(flags["config-fd"]));
         return;
       }
       try {

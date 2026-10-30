@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Generates the shipwith brand assets from one geometry: the SVG and PNG icons in
-// apps/web/public/brand/, the favicon, and the paths the web app's <Logo> draws
-// (apps/web/src/components/logo-paths.ts). PNGs are rasterised here, so there's no image-tool
-// dependency.
+// apps/web/public/brand/, the favicon, the paths the web app's <Logo> draws
+// (apps/web/src/components/logo-paths.ts), and the Mac app's icon, menu bar icon and DMG
+// background (apps/desktop/build, apps/desktop/assets). PNGs are rasterised here, so there's no
+// image-tool dependency.
 //   node scripts/brand-assets.mjs
 //
 // The mark, "Sail": a block hull and a stepped sail on a mast, with a small square pennant at the
@@ -247,5 +248,92 @@ write(
       `export const LOGO_ACCENT = "${ACCENT_D}";\n`,
   ),
 );
+
+// ---------------------------------------------------------------- Mac app (apps/desktop)
+
+/** A w×h PNG where `colour(x, y)` (pixel space) is a hex colour or null; `ss`×`ss` samples per pixel. */
+function rasterBy(w, h, colour, ss = 4) {
+  const px = Buffer.alloc(w * h * 4);
+  const cache = new Map();
+  const rgb = (c) => cache.get(c) ?? (cache.set(c, hex(c)), cache.get(c));
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < w; i++) {
+      let r = 0, g = 0, b = 0, a = 0;
+      for (let sy = 0; sy < ss; sy++)
+        for (let sx = 0; sx < ss; sx++) {
+          const c = colour(i + (sx + 0.5) / ss, j + (sy + 0.5) / ss);
+          if (!c) continue;
+          const [cr, cg, cb] = rgb(c);
+          (r += cr), (g += cg), (b += cb), a++;
+        }
+      if (a) px.set([Math.round(r / a), Math.round(g / a), Math.round(b / a), Math.round((a / (ss * ss)) * 255)], (j * w + i) * 4);
+    }
+  return png(w, h, px);
+}
+
+const inRoundRect = (x, y, rx, ry, w, h, r) => {
+  if (x < rx || y < ry || x > rx + w || y > ry + h) return false;
+  const cx = Math.max(rx + r, Math.min(x, rx + w - r));
+  const cy = Math.max(ry + r, Math.min(y, ry + h - r));
+  return (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
+};
+
+/**
+ * The macOS app icon at `size`: Apple's pre-Tahoe grid, a rounded tile 824/1024 of the canvas with
+ * a 100/1024 transparent inset (macOS 26 crops anything that fills the canvas), the mark centred.
+ */
+function macIcon(size, ss) {
+  const inset = (size * 100) / 1024;
+  const side = size - 2 * inset;
+  const [vx, vy, vw] = iconLayout(side, ICON).vb;
+  return rasterBy(size, size, (x, y) => {
+    if (!inRoundRect(x, y, inset, inset, side, side, side * 0.225)) return null;
+    const hit = at(vx + ((x - inset) / side) * vw, vy + ((y - inset) / side) * vw);
+    return hit === "accent" ? BRAND : hit === "body" ? PAPER : NIGHT;
+  }, ss);
+}
+
+/** The menu bar icon: the mark alone, black on transparent (a template image; macOS tints it). */
+function trayIcon(height) {
+  const lay = markLayout(1);
+  const [vx, vy, vw, vh] = lay.vb;
+  const width = Math.round((height * vw) / vh);
+  return rasterBy(width, height, (x, y) => (at(vx + (x / width) * vw, vy + (y / height) * vh) ? "#000000" : null), 6);
+}
+
+/**
+ * The DMG window's background: Paper (Finder labels the icons in dark text), with an arrow from the
+ * app (x 166) to Applications (x 474).
+ */
+function dmgBackground(scale) {
+  const shaft = [[244, 211], [384, 211], [384, 217], [244, 217]];
+  const head = [[380, 200], [404, 214], [380, 228]];
+  return rasterBy(640 * scale, 432 * scale, (x, y) => {
+    const [ux, uy] = [x / scale, y / scale];
+    return inside(shaft, ux, uy) || inside(head, ux, uy) ? "#b9bec8" : PAPER;
+  }, 4);
+}
+
+const desktop = path.join(root, "apps/desktop");
+const iconset = path.join(desktop, "build/icon.iconset");
+fs.mkdirSync(iconset, { recursive: true });
+fs.mkdirSync(path.join(desktop, "assets"), { recursive: true });
+for (const pt of [16, 32, 128, 256, 512]) {
+  write(path.join(iconset, `icon_${pt}x${pt}.png`), macIcon(pt, 6));
+  write(path.join(iconset, `icon_${pt}x${pt}@2x.png`), macIcon(pt * 2, pt * 2 >= 512 ? 3 : 6));
+}
+write(path.join(desktop, "build/icon.png"), fs.readFileSync(path.join(iconset, "icon_512x512@2x.png")));
+write(path.join(desktop, "assets/trayTemplate.png"), trayIcon(16));
+write(path.join(desktop, "assets/trayTemplate@2x.png"), trayIcon(32));
+write(path.join(desktop, "build/dmg-background.png"), dmgBackground(1));
+write(path.join(desktop, "build/dmg-background@2x.png"), dmgBackground(2));
+// .icns and the two-resolution .tiff the DMG uses come from macOS's own tools.
+if (process.platform === "darwin") {
+  const { execFileSync } = await import("node:child_process");
+  execFileSync("iconutil", ["-c", "icns", iconset, "-o", path.join(desktop, "build/icon.icns")]);
+  execFileSync("tiffutil", ["-cathidpicheck", path.join(desktop, "build/dmg-background.png"), path.join(desktop, "build/dmg-background@2x.png"), "-out", path.join(desktop, "build/dmg-background.tiff")]);
+  console.log("apps/desktop/build/icon.icns, dmg-background.tiff");
+} else console.log("Not on macOS: run this on a Mac to rebuild icon.icns and dmg-background.tiff.");
+fs.rmSync(iconset, { recursive: true, force: true });
 
 export { at, MARK, BODY_D, ACCENT_D, NIGHT, PAPER, BRAND };

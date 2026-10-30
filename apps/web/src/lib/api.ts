@@ -381,6 +381,8 @@ export const api = {
   cancelCoding: (id: string) => req<CodingTask>("POST", `/api/coding/tasks/${id}/cancel`),
   runners: () => req<RunnerInfo[]>("GET", "/api/runners"),
   forgetRunner: (id: string) => req("DELETE", `/api/runners/${id}`),
+  /** Registers a runner (the Mac app pairs itself this way) and returns its credential, shown once. */
+  registerRunner: (name: string, platform: string) => req<{ runnerId: string; secret: string }>("POST", "/api/runners", { name, platform }),
   connectVercel: (token: string, teamId: string) => req<{ label: string }>("PUT", "/api/connectors/vercel", { token, teamId }),
   connectCloudflare: (apiToken: string, accountId: string) => req<{ label: string }>("PUT", "/api/connectors/cloudflare", { apiToken, accountId }),
   connectCloudflareLogin: (accountId: string) => req<{ label: string }>("PUT", "/api/connectors/cloudflare", { useWranglerLogin: true, accountId: accountId || undefined }),

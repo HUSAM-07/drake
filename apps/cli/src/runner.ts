@@ -96,9 +96,20 @@ export interface RunnerOptions {
   /** Extra environment variables agents may see (`--pass-env`). */
   passEnv?: string[];
   log?: (line: string) => void;
+  /** A credential handed in (the Mac app's, from fd 3): used instead of runner.json and never re-registered. */
+  credential?: RunnerCredential;
+  /** Called when the socket connects or drops and when the number of held jobs changes. */
+  onStatus?: (s: { online: boolean; active: number }) => void;
 }
 
-class RunnerError extends Error {}
+class RunnerError extends Error {
+  constructor(
+    message: string,
+    readonly reason?: "revoked" | "outdated",
+  ) {
+    super(message);
+  }
+}
 
 async function post<T>(server: string, path: string, auth: string, body?: unknown): Promise<{ status: number; json: T | null }> {
   const res = await fetch(`${server}${path}`, { method: "POST", headers: { authorization: `Bearer ${auth}`, "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
@@ -160,7 +171,9 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
   /** Chat turns: a lane of their own (a chat reply never waits behind a build), one per bot. */
   const chats = new Map<string, { job: ChatJob; ctrl: AbortController }>();
   const activeIds = () => [...held.keys(), ...chats.keys()];
-  let cred = await credential(cfg, name);
+  let cred = opts.credential ?? (await credential(cfg, name));
+  let online = false;
+  const status = (on = online) => opts.onStatus?.({ online: (online = on), active: activeIds().length });
   let backoff = 1000;
   let sendNow: (m: RunnerMessage) => void = () => {};
 
@@ -171,6 +184,7 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
     // A ticket per connection: the secret stays in a header, the URL carries a single-use ticket.
     const t = await post<{ ticket: string }>(cfg.server, "/api/runner/ticket", cred.secret).catch(() => null);
     if (t?.status === 401) {
+      if (opts.credential) throw new RunnerError("This runner was removed from shipwith.", "revoked");
       forgetRunnerCredential();
       log("This runner was removed or its credential revoked. Registering it again…");
       cred = await credential(cfg, name);
@@ -190,6 +204,7 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
         ws.addEventListener("open", async () => {
           backoff = 1000;
           sendNow = send;
+          status(true);
           const h = await hello();
           send(h);
           if (h.type === "hello") {
@@ -242,10 +257,11 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
         });
       });
       sendNow = () => {};
-      if (closed.code === 4426) throw new RunnerError(closed.reason || "This shipwith CLI is out of date. Run: npx shipwith@latest runner");
+      status(false);
+      if (closed.code === 4426) throw new RunnerError(closed.reason || "This shipwith CLI is out of date. Run: npx shipwith@latest runner", "outdated");
       if (closed.code === 4401) {
-        forgetRunnerCredential();
-        throw new RunnerError("This runner was removed from shipwith. Run `npx shipwith@latest runner` again to add it back.");
+        if (!opts.credential) forgetRunnerCredential();
+        throw new RunnerError("This runner was removed from shipwith. Run `npx shipwith@latest runner` again to add it back.", "revoked");
       }
     }
     log(`Disconnected. Reconnecting in ${Math.round(backoff / 1000)}s…`);
@@ -266,16 +282,19 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
       free--;
       void runJob(h.job, h.ctrl, unlock);
     }
+    status();
   }
 
   async function runChat(job: ChatJob, ctrl: AbortController) {
     log(`→ chat for a bot (${drivers.get(job.driver).label})`);
+    status();
     try {
       const result = await runChatJob(job, { host, root, drivers, denyPaths, signal: ctrl.signal, emit: (event) => sendNow({ type: "event", jobId: job.jobId, event }) });
       log(result.ok ? "✓ chat reply sent" : `✗ chat failed: ${result.error?.split("\n")[0]}`);
       sendNow({ type: "result", jobId: job.jobId, result });
     } finally {
       chats.delete(job.jobId);
+      status();
     }
   }
 

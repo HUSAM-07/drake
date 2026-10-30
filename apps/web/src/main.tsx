@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { Toasts } from "./components/ui";
 import "./index.css";
+import { initDesktop } from "./lib/desktop";
 import { initTheme } from "./lib/theme";
 
 // Each route group is its own chunk: the landing page doesn't download the app, and the app
@@ -18,6 +19,7 @@ const BrandPage = lazy(() => import("./pages/BrandPage").then((m) => ({ default:
 const ContextDemoPage = lazy(() => import("./pages/ContextDemo").then((m) => ({ default: m.ContextDemoPage })));
 
 initTheme();
+initDesktop();
 
 // After a deploy, a tab opened earlier can ask for a chunk that no longer exists. Reload once
 // onto the new build instead of showing a blank route.
