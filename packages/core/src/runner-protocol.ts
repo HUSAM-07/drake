@@ -1,8 +1,17 @@
 // Parsing what a runner sends. A runner is code on someone's machine: every field is checked for
 // shape and size before the server stores, broadcasts or acts on it.
+//
+// Protocol v4 opened the agent list: any `driver[:flavor]` id is accepted and flagged when this
+// server doesn't support it (instead of dropping the socket), so a new driver needs a CLI release,
+// not a protocol bump. A v3 `hello.drivers` is mapped to the same shape.
 import type { AgentEvent } from "./adapters/agent";
 import type { DriverId } from "./adapters/agent";
-import type { JobResult, RunnerDriver, RunnerMessage } from "./coding";
+import type { JobResult, RunnerAgent, RunnerDriver, RunnerMessage } from "./coding";
+import { redact } from "./runtime/failure";
+import { DRIVER_ID } from "./runtime/ids";
+import { agentProbe, driverStatus } from "./runtime/probes";
+import { defaultRuntime, type RuntimeRegistry } from "./runtime/registry";
+import type { AuthState, FailureReason, Model, ModelTier, RunFailure, UsageLimits } from "./runtime/types";
 
 export const RUNNER_LIMITS = {
   /** One WebSocket frame. */
@@ -22,6 +31,13 @@ const SHA = /^[0-9a-f]{40}$/;
 /** Agent session ids (Claude, Codex) are UUID-like; never anything git or a shell could misread. */
 const SESSION = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const DRIVERS: DriverId[] = ["claude-code", "codex", "shipwith"];
+/** Agents one runner may report, and models per agent. */
+const MAX_AGENTS = 32;
+const MAX_MODELS = 200;
+
+let registry: RuntimeRegistry | null = null;
+/** Whether this server version supports a reported id. */
+export const supportedAgent = (id: string) => (registry ??= defaultRuntime()).isKnown(id);
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown, max: number): string | null => (typeof v === "string" && v.length <= max ? v : null);
@@ -31,29 +47,84 @@ function jobIds(v: unknown): string[] | null {
   return v.every((x) => typeof x === "string" && JOB_ID.test(x)) ? (v as string[]) : null;
 }
 
-function drivers(v: unknown): RunnerDriver[] | null {
-  if (!Array.isArray(v) || v.length > 8) return null;
-  const out: RunnerDriver[] = [];
+/** v3: `[{ id, status }]`. Unknown ids are no longer fatal: they come back as unsupported agents. */
+function driversV3(v: unknown): RunnerAgent[] | null {
+  if (!Array.isArray(v) || v.length > MAX_AGENTS) return null;
+  const out: RunnerAgent[] = [];
   for (const d of v) {
-    if (!isObj(d) || !DRIVERS.includes(d.id as DriverId) || !isObj(d.status)) return null;
+    if (!isObj(d) || typeof d.id !== "string" || !DRIVER_ID.test(d.id) || !isObj(d.status)) return null;
     const s = d.status;
+    const status = { installed: s.installed === true, version: str(s.version, 80), signedIn: typeof s.signedIn === "boolean" ? s.signedIn : null, account: str(s.account, 120) };
+    out.push({ ...agentProbe(d.id, status), supported: supportedAgent(d.id) });
+  }
+  return out;
+}
+
+const AUTH: AuthState[] = ["authenticated", "unauthenticated", "unknown"];
+const WINDOW_KINDS = ["session", "weekly", "monthly", "budget", "other"];
+const TIERS: ModelTier[] = ["frontier", "strong", "fast"];
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+function usage(v: unknown): UsageLimits | null {
+  if (!isObj(v) || !Array.isArray(v.windows) || v.windows.length > 8) return null;
+  const windows: UsageLimits["windows"] = [];
+  for (const w of v.windows) {
+    if (!isObj(w) || !str(w.id, 40) || !WINDOW_KINDS.includes(w.kind as string) || str(w.label, 80) === null || num(w.usedPercent) === null) return null;
+    windows.push({ id: w.id as string, kind: w.kind as UsageLimits["windows"][number]["kind"], label: w.label as string, usedPercent: Math.max(0, Math.min(100, w.usedPercent as number)), ...(num(w.resetsAt) !== null ? { resetsAt: w.resetsAt as number } : {}) });
+  }
+  return { checkedAt: num(v.checkedAt) ?? Date.now(), windows };
+}
+
+function models(v: unknown): Model[] | null {
+  if (!Array.isArray(v) || v.length > MAX_MODELS) return null;
+  const out: Model[] = [];
+  for (const m of v) {
+    const id = isObj(m) ? str(m.id, 200) : null;
+    if (!id || !isObj(m)) return null;
     out.push({
-      id: d.id as DriverId,
-      status: {
-        installed: s.installed === true,
-        version: str(s.version, 80),
-        signedIn: typeof s.signedIn === "boolean" ? s.signedIn : null,
-        account: str(s.account, 120),
-      },
+      id,
+      label: str(m.label, 120) ?? id,
+      vendor: str(m.vendor, 40) ?? "other",
+      tier: TIERS.includes(m.tier as ModelTier) ? (m.tier as ModelTier) : "strong",
+      ...(num(m.contextWindow) !== null ? { contextWindow: m.contextWindow as number } : {}),
     });
   }
   return out;
 }
 
+/** v4: `AgentProbe[]`, every field checked and capped. */
+function agentsV4(v: unknown): RunnerAgent[] | null {
+  if (!Array.isArray(v) || v.length > MAX_AGENTS) return null;
+  const out: RunnerAgent[] = [];
+  for (const a of v) {
+    if (!isObj(a) || typeof a.id !== "string" || !DRIVER_ID.test(a.id) || typeof a.installed !== "boolean" || !AUTH.includes(a.auth as AuthState)) return null;
+    const acct = isObj(a.account) ? { ...(str(a.account.email, 120) ? { email: a.account.email as string } : {}), ...(str(a.account.plan, 60) ? { plan: a.account.plan as string } : {}), ...(str(a.account.org, 120) ? { org: a.account.org as string } : {}) } : null;
+    const u = a.usage === undefined || a.usage === null ? null : usage(a.usage);
+    const ms = a.models === undefined ? undefined : models(a.models);
+    if (ms === null) return null;
+    out.push({ id: a.id, installed: a.installed, version: str(a.version, 80), auth: a.auth as AuthState, account: acct, ...(u ? { usage: u } : {}), ...(ms ? { models: ms } : {}), supported: supportedAgent(a.id) });
+  }
+  return out;
+}
+
+/** The known agents in v3's DriverStatus shape (what older server code and web builds read). */
+export const knownDrivers = (agents: RunnerAgent[]): RunnerDriver[] => agents.filter((a) => DRIVERS.includes(a.id as DriverId)).map((a) => ({ id: a.id as DriverId, status: driverStatus(a) }));
+
+const REASONS: FailureReason[] = ["usage_limit", "unauthenticated", "provider_error", "transport_error", "permission_error", "validation_error", "not_installed", "unknown"];
+
+function failure(v: unknown): RunFailure | null {
+  if (!isObj(v) || !REASONS.includes(v.reason as FailureReason) || typeof v.message !== "string") return null;
+  return { reason: v.reason as FailureReason, message: redact(v.message.slice(0, 2000)), retryable: v.retryable === true, ...(num(v.resetAt) !== null ? { resetAt: v.resetAt as number } : {}) };
+}
+
 function result(v: unknown): JobResult | null {
   if (!isObj(v) || typeof v.ok !== "boolean") return null;
   const r: JobResult = { ok: v.ok };
-  if (v.error !== undefined) r.error = String(v.error).slice(0, 4000);
+  if (v.error !== undefined) r.error = redact(String(v.error).slice(0, 4000));
+  if (v.failure !== undefined) {
+    const f = failure(v.failure);
+    if (f) r.failure = f;
+  }
   if (v.text !== undefined) {
     if (typeof v.text !== "string" || v.text.length > RUNNER_LIMITS.text) return null;
     r.text = v.text;
@@ -102,10 +173,14 @@ export function parseRunnerMessage(raw: string | ArrayBuffer): RunnerMessage | n
       const name = str(m.name, 80);
       const platform = str(m.platform, 40);
       const version = str(m.version, 40);
-      const ds = drivers(m.drivers);
+      const agents = m.agents !== undefined ? agentsV4(m.agents) : driversV3(m.drivers);
       const active = jobIds(m.active ?? []);
-      if (typeof m.protocol !== "number" || name === null || platform === null || version === null || !ds || !active) return null;
-      return { type: "hello", protocol: m.protocol, name, platform, version, drivers: ds, active };
+      if (typeof m.protocol !== "number" || name === null || platform === null || version === null || !agents || !active) return null;
+      return { type: "hello", protocol: m.protocol, name, platform, version, drivers: knownDrivers(agents), agents, active };
+    }
+    case "status": {
+      const agents = agentsV4(m.agents);
+      return agents ? { type: "status", agents } : null;
     }
     case "heartbeat": {
       const active = jobIds(m.active);

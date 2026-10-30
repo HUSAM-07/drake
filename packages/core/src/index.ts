@@ -10,6 +10,8 @@ export * from "./llm/openrouter";
 export * from "./llm/openai-compatible";
 export * from "./llm/anthropic";
 export * from "./llm/providers";
+export * from "./llm/sse";
+export * from "./runtime";
 export * from "./harness/tools";
 export * from "./harness/execute";
 export * from "./harness/plan";

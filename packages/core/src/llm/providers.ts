@@ -1,11 +1,15 @@
 // Where a bot's model calls go. OpenRouter is the default (any model, one key); the others are the
 // providers people already pay: Anthropic, OpenAI and xAI directly, or their own LiteLLM proxy.
 // Each account brings its own key, stored encrypted on the server.
+//
+// These are the old `ProviderId` names. New code routes by connection (runtime/), and this module is
+// a thin layer over it: createLLM builds through the runtime's createApiLLM.
 import { isSubscriptionProvider, type ProviderId, type SubscriptionProviderId, type Usage } from "../types";
-import { Anthropic } from "./anthropic";
+import { createApiLLM, LEGACY_PROVIDERS } from "../runtime/api";
+import { FLAVORS, v1Base } from "../runtime/flavors";
 import type { LLM } from "./base";
-import { OpenAICompatible } from "./openai-compatible";
-import { OpenRouter } from "./openrouter";
+
+export { createApiLLM, LEGACY_PROVIDERS, legacyProviderFor, type ApiDriverId, type ApiLlmSpec } from "../runtime/api";
 
 /** API providers: an account's own key (everything but the subscriptions). */
 export type ApiProviderId = Exclude<ProviderId, SubscriptionProviderId>;
@@ -25,9 +29,9 @@ export interface ProviderInfo {
 export const PROVIDERS: Record<ApiProviderId, ProviderInfo> = {
   openrouter: { id: "openrouter", label: "OpenRouter", keyHint: "sk-or-v1-…", keyUrl: "https://openrouter.ai/keys", models: null },
   anthropic: { id: "anthropic", label: "Anthropic", keyHint: "sk-ant-…", keyUrl: "https://platform.claude.com/settings/keys", models: { main: "claude-sonnet-5-5", fast: "claude-haiku-5-5" } },
-  openai: { id: "openai", label: "OpenAI", keyHint: "sk-…", keyUrl: "https://platform.openai.com/api-keys", models: { main: "gpt-5.6-terra", fast: "gpt-5.6-luna" } },
-  xai: { id: "xai", label: "xAI", keyHint: "xai-…", keyUrl: "https://console.x.ai", models: { main: "grok-4.7", fast: "grok-4.7" } },
-  litellm: { id: "litellm", label: "LiteLLM", keyHint: "sk-… (your proxy's key)", keyUrl: "https://docs.litellm.ai/docs/proxy/virtual_keys", models: null },
+  openai: { id: "openai", label: "OpenAI", keyHint: "sk-…", keyUrl: FLAVORS.openai.keyUrl, models: FLAVORS.openai.models ?? null },
+  xai: { id: "xai", label: "xAI", keyHint: "xai-…", keyUrl: FLAVORS.xai.keyUrl, models: FLAVORS.xai.models ?? null },
+  litellm: { id: "litellm", label: "LiteLLM", keyHint: FLAVORS.litellm.keyHint, keyUrl: FLAVORS.litellm.keyUrl, models: null },
 };
 
 export const API_PROVIDERS = Object.keys(PROVIDERS) as ApiProviderId[];
@@ -41,32 +45,11 @@ export interface ProviderCredentials {
   baseUrl?: string;
 }
 
-/** The OpenAI-compatible base for each provider (Anthropic has its own client). */
-const BASES: Record<Exclude<ApiProviderId, "anthropic" | "litellm">, string> = {
-  openrouter: "https://openrouter.ai/api/v1",
-  openai: "https://api.openai.com/v1",
-  xai: "https://api.x.ai/v1",
-};
-
 /** LiteLLM's OpenAI-compatible routes live under /v1 on the proxy. */
-export const litellmBase = (url: string) => {
-  const u = url.replace(/\/+$/, "");
-  return /\/v1$/.test(u) ? u : `${u}/v1`;
-};
+export const litellmBase = v1Base;
 
 export function createLLM(provider: ApiProviderId, creds: ProviderCredentials, opts: { fetch?: typeof fetch; appUrl?: string } = {}): LLM {
-  const { apiKey, baseUrl } = creds;
-  switch (provider) {
-    case "openrouter":
-      return new OpenRouter({ apiKey, baseUrl: baseUrl ?? BASES.openrouter, appUrl: opts.appUrl, appName: "shipwith", fetch: opts.fetch });
-    case "anthropic":
-      return new Anthropic({ apiKey, baseUrl, fetch: opts.fetch });
-    case "litellm":
-      // The proxy forwards cache_control to Claude and Gemini models.
-      return new OpenAICompatible({ apiKey, baseUrl: litellmBase(baseUrl ?? ""), name: "LiteLLM", explicitCache: (m) => /claude|gemini/i.test(m), fetch: opts.fetch });
-    default:
-      return new OpenAICompatible({ apiKey, baseUrl: baseUrl ?? BASES[provider], name: PROVIDERS[provider].label, fetch: opts.fetch });
-  }
+  return createApiLLM({ ...LEGACY_PROVIDERS[provider], apiKey: creds.apiKey, baseUrl: creds.baseUrl }, opts);
 }
 
 /**

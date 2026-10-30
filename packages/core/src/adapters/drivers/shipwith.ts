@@ -1,11 +1,16 @@
-// shipwith driver: our own coding agent, for people who bring an API key (OpenRouter today) rather
-// than a Claude or ChatGPT plan. It's a tool-calling loop over the LLM interface, with tools that
-// act on the worktree through the ProcessHost, so it runs wherever the job runs (the user's runner
-// or their Computer) exactly like the Claude Code and Codex drivers. The key arrives with the job.
+// shipwith driver: our own coding agent, for people who bring an API key (any api connection:
+// OpenRouter, Anthropic, any OpenAI-compatible flavor) rather than a Claude or ChatGPT plan. It's a
+// tool-calling loop over the LLM interface, with tools that act on the worktree through the
+// ProcessHost, so it runs wherever the job runs (the user's runner or their Computer) exactly like
+// the Claude Code and Codex drivers. The connection's key arrives with the job.
 //
 // plan turns get read-only tools; build turns may also write and edit files and run commands.
 import type { ChatMessage, ToolCall } from "../../types";
-import { OpenRouter, type LLM, type ToolSchema } from "../../llm/openrouter";
+import { LLMError, type LLM, type ToolSchema } from "../../llm/base";
+import { collectStream } from "../../llm/sse";
+import { createApiLLM } from "../../runtime/api";
+import { HARNESS_CAPABILITIES } from "../../runtime/capabilities";
+import { failedTurn } from "../../runtime/failure";
 import type { AgentDriver, AgentEvent, AgentSession, ItemKind, SessionOptions, TurnInput } from "../agent";
 import { Channel, shq, type ProcessHost } from "../process";
 
@@ -153,7 +158,16 @@ class ShipwithSession implements AgentSession {
     try {
       for (let step = 0; step < MAX_STEPS; step++) {
         if (this.stop) return out.push({ type: "turn.terminal", status: "interrupted", result: "" });
-        const res = await this.llm.chat({ model: this.model, messages, tools, cacheBreakpoints: [0] });
+        const req = { model: this.model, messages, tools, cacheBreakpoints: [0] };
+        // Streamed when the client can, so the reply shows as it's written; the same result either way.
+        let streamed = "";
+        const res = this.llm.stream
+          ? await collectStream(this.llm.stream(req), this.model, (d) => {
+              if (d.type !== "text") return;
+              streamed += d.text;
+              out.push({ type: "message.updated", id: `m${step}`, text: streamed, done: false });
+            })
+          : await this.llm.chat(req);
         usage.tokensIn += res.usage.promptTokens;
         usage.tokensOut += res.usage.completionTokens;
         usage.cachedTokens += res.usage.cachedTokens;
@@ -172,7 +186,8 @@ class ShipwithSession implements AgentSession {
       }
       out.push({ type: "turn.terminal", status: "failed", result: "", error: `Stopped after ${MAX_STEPS} steps without finishing` });
     } catch (err) {
-      out.push({ type: "turn.terminal", status: "failed", result: "", error: (err as Error).message });
+      const e = err as Error;
+      out.push({ type: "turn.terminal", status: "failed", result: "", ...failedTurn(e.message, e instanceof LLMError ? { status: e.status, retryAfter: e.retryAfter } : {}) });
     }
   }
 
@@ -186,18 +201,19 @@ class ShipwithSession implements AgentSession {
 }
 
 type LlmFactory = (llm: NonNullable<SessionOptions["llm"]>) => LLM;
-const openRouter: LlmFactory = (l) => new OpenRouter({ apiKey: l.apiKey, baseUrl: l.baseUrl, appName: "shipwith", appUrl: "https://app.shipwith.si" });
+/** The job's connection; without a driver (a job from a server before protocol 4) it's OpenRouter. */
+const fromConnection: LlmFactory = (l) => createApiLLM({ driver: l.driver ?? "openrouter", flavor: l.flavor ?? null, apiKey: l.apiKey, baseUrl: l.baseUrl }, { appUrl: "https://app.shipwith.si" });
 
 /** The driver; `makeLlm` is swappable for tests. */
-export function makeShipwithDriver(makeLlm: LlmFactory = openRouter): AgentDriver {
+export function makeShipwithDriver(makeLlm: LlmFactory = fromConnection): AgentDriver {
   return {
     id: "shipwith",
     label: "shipwith agent",
-    capabilities: { hosts: ["node", "container"], subscriptionLogin: false, resume: false, interrupt: true },
+    capabilities: { ...HARNESS_CAPABILITIES, hosts: ["node", "container"], subscriptionLogin: false, resume: false, interrupt: true },
     // Built in: it needs nothing installed, only the API key that arrives with each job.
     probe: async () => ({ installed: true, version: "built-in", signedIn: null }),
     openSession(opts) {
-      if (!opts.llm) throw new Error("The shipwith agent needs an API key (connect OpenRouter)");
+      if (!opts.llm) throw new Error("The shipwith agent needs an API key (connect a model provider)");
       return new ShipwithSession(opts, makeLlm(opts.llm), opts.llm.model);
     },
   };

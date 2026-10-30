@@ -1,7 +1,10 @@
-// What every model client implements: one non-streaming chat call with tool calling, in the
-// OpenAI message format the harness speaks. Clients: openai-compatible.ts (OpenRouter, OpenAI, xAI,
-// a LiteLLM proxy) and anthropic.ts (Anthropic's Messages API).
+// What every model client implements: a chat call with tool calling, in the OpenAI message format
+// the harness speaks, and optionally the same call streamed. Clients: openai-compatible.ts
+// (OpenRouter and every OpenAI-compatible flavor) and anthropic.ts (Anthropic's Messages API).
 import type { ChatMessage, ContentPart, ToolCall, Usage } from "../types";
+import type { ChatDelta } from "../runtime/types";
+
+export type { ChatDelta } from "../runtime/types";
 
 export interface ToolSchema {
   type: "function";
@@ -37,6 +40,8 @@ export interface ChatResult {
 
 export interface LLM {
   chat(req: ChatRequest): Promise<ChatResult>;
+  /** The same call, streamed. Optional: callers fall back to `chat` (see collectStream). */
+  stream?(req: ChatRequest, signal?: AbortSignal): AsyncIterable<ChatDelta>;
 }
 
 export class LLMError extends Error {
@@ -44,6 +49,8 @@ export class LLMError extends Error {
     message: string,
     public status: number,
     public retryable: boolean,
+    /** The vendor's Retry-After header, when it sent one (usage limits carry their reset time). */
+    public retryAfter: string | null = null,
   ) {
     super(message);
     this.name = "LLMError";
