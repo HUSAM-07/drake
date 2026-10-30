@@ -236,7 +236,7 @@ function Timeline({ s, events, onTab }: { s: TaskState; events: TaskEventRow[]; 
       ) : (
         <Trace>
           {items.map((it) => (
-            <button key={it.id} type="button" onClick={() => it.tab && onTab(it.tab)} disabled={!it.tab} className="disabled:cursor-default">
+            <button key={it.id} type="button" onClick={() => it.tab && onTab(it.tab)} disabled={!it.tab} className="w-full! flex-col items-start gap-0.5 disabled:cursor-default">
               <TraceLine status={it.status === "active" ? "running" : it.status === "failed" ? "error" : it.status === "pending" ? "pending" : undefined}>
                 <TraceIcon>{it.status === "active" ? <Loader2 size={14} className="animate-spin" /> : it.status === "failed" ? <AlertTriangle size={14} /> : <Check size={14} />}</TraceIcon>
                 <TraceTitle>{it.title}</TraceTitle>

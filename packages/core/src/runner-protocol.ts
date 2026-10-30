@@ -153,6 +153,18 @@ function result(v: unknown): JobResult | null {
     const u = v.usage;
     r.usage = { tokensIn: Number(u.tokensIn) || 0, tokensOut: Number(u.tokensOut) || 0, cachedTokens: Number(u.cachedTokens) || 0, costUsd: typeof u.costUsd === "number" ? u.costUsd : null };
   }
+  // Pipeline v2 verify: each check's result, bounded (a malformed list fails the whole result,
+  // so a red check can never read as "no checks").
+  if (v.checks !== undefined) {
+    if (!Array.isArray(v.checks) || v.checks.length > 20) return null;
+    const checks = [];
+    for (const c of v.checks) {
+      if (!isObj(c) || typeof c.name !== "string" || typeof c.command !== "string" || !Number.isInteger(c.exitCode)) return null;
+      checks.push({ name: c.name.slice(0, 120), command: c.command.slice(0, 1000), exitCode: c.exitCode as number, durationMs: Math.max(0, Number(c.durationMs) || 0), tail: redact(String(c.tail ?? "").slice(-16_000)) });
+    }
+    r.checks = checks;
+  }
+  if (v.diffStat !== undefined) r.diffStat = String(v.diffStat).slice(0, 8000);
   // Inline build artifacts are for the cloud host only; a runner uploads through /api/runner/artifacts.
   return r;
 }

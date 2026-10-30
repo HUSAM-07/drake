@@ -22,7 +22,7 @@ function fakeGitHub() {
   net.on(GH, async (req) => {
     const url = new URL(req.url);
     const p = url.pathname;
-    const body = req.method === "GET" ? null : await req.json().catch(() => null);
+    const body: any = req.method === "GET" ? null : await req.json().catch(() => null);
     if (/^\/app\/installations\/\d+\/access_tokens$/.test(p)) {
       gh.tokens.push(body);
       return json(201, { token: `ghs_${gh.tokens.length}`, expires_at: new Date(Date.now() + 3600e3).toISOString() });

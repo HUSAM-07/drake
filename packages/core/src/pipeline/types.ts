@@ -140,6 +140,8 @@ export interface SpecFinding {
   response?: string;
   /** The spec version that fixed it. */
   fixedIn?: number;
+  /** A reviewer closed it (a writer's "fixed" alone is a claim the next round checks). */
+  verified?: boolean;
 }
 
 export interface CodeFinding {
@@ -159,6 +161,8 @@ export interface CodeFinding {
   response?: string;
   /** Not on a line of the diff: posted in the review summary instead of inline. */
   outOfHunk?: boolean;
+  /** A reviewer closed it (the builder's "fixed" alone is a claim the next round checks). */
+  verified?: boolean;
 }
 
 export type Finding = SpecFinding | CodeFinding;

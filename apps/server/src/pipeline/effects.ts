@@ -12,6 +12,7 @@ import {
   GUIDE_SYSTEM,
   guidePrompt,
   isApiDriver,
+  joinDriverId,
   parseGuide,
   parseResponses,
   pickReviewers,
@@ -31,6 +32,7 @@ import {
   type RoleId,
   type TaskState,
 } from "@shipwith/core";
+import { dispatchApp } from "../coding-api";
 import { scm } from "../connectors/github";
 import { getCatalog } from "../connections/catalog";
 import { resolveLLM, resolveRole } from "../connections/resolve";
@@ -100,7 +102,8 @@ async function pickRunner(env: Env, s: TaskState, job: JobSpec): Promise<Pick | 
     const api = isApiDriver(conn.driver);
     // Agent connections run where they live; api connections run the shipwith harness where the project's agent runs.
     const target = api ? agentTarget : conn.host === "computer" ? "cloud" : conn.host.startsWith("runner:") ? conn.host : "runner:*";
-    return { selection: { connectionId: conn.id, model }, connection: conn, driver: api ? "shipwith" : conn.driver, model: api ? null : model || null, label: `${conn.label} · ${model}`, target };
+    // An agent connection runs its registry driver ("claude-code", "acp:gemini"…).
+    return { selection: { connectionId: conn.id, model }, connection: conn, driver: api ? "shipwith" : joinDriverId(conn.driver, conn.flavor), model: api ? null : model || null, label: `${conn.label} · ${model}`, target };
   };
   if (job.reviewer) {
     const conn = await getConnection(env, s.accountId, job.reviewer.connectionId);
@@ -380,7 +383,9 @@ export async function runEffect(ctx: EffectContext, e: Effect): Promise<CommandB
     case "monitor.probe": {
       if (!/^https?:\/\//.test(e.url)) return [{ type: "monitor.result", ok: false, status: null, error: "No production URL" }];
       try {
-        const res = await fetch(e.url, { redirect: "follow", signal: AbortSignal.timeout(15_000), headers: { "user-agent": "shipwith-monitor" } });
+        // Local tests: managed apps aren't on DNS; the dispatcher serves them as it does in dev.
+        const managed = env.CF_API_BASE && env.APPS_DOMAIN && new URL(e.url).hostname.endsWith(`.${env.APPS_DOMAIN}`) ? await dispatchApp(new Request(e.url), env) : null;
+        const res = managed ?? (await fetch(e.url, { redirect: "follow", signal: AbortSignal.timeout(15_000), headers: { "user-agent": "shipwith-monitor" } }));
         return [{ type: "monitor.result", ok: res.status >= 200 && res.status < 300, status: res.status, ...(res.ok ? {} : { error: `HTTP ${res.status}` }) }];
       } catch (err) {
         return [{ type: "monitor.result", ok: false, status: null, error: (err as Error).message.slice(0, 300) }];

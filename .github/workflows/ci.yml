@@ -120,4 +120,4 @@ jobs:
       - name: End-to-end suites
         run: pnpm e2e:ci
         env:
-          E2E_SUITES: providers,coding,subscription,social
+          E2E_SUITES: providers,coding,subscription,social,pipeline-v2

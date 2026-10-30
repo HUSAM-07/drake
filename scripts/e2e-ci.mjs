@@ -4,7 +4,7 @@
 // process per suite. Never writes apps/server/.dev.vars (given --env-file, wrangler ignores it).
 //   node scripts/e2e-ci.mjs
 //   E2E_SUITES=providers,coding E2E_PORT=8797 E2E_FAKE_PORT=8796 node scripts/e2e-ci.mjs
-// The coding and subscription suites spawn the CLI: build it first (pnpm --filter shipwith build).
+// The coding, subscription and pipeline-v2 suites spawn the CLI: build it first (pnpm --filter shipwith build).
 // Supabase needs Postgres (fake-supabase.mjs), so it stays a local-only run of e2e.mjs.
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
@@ -16,7 +16,7 @@ import { join } from "node:path";
 const root = new URL("..", import.meta.url).pathname;
 const server = join(root, "apps/server");
 const wrangler = join(server, "node_modules/.bin/wrangler");
-const suites = (process.env.E2E_SUITES ?? "providers,coding,subscription,social").split(",").map((s) => s.trim()).filter(Boolean);
+const suites = (process.env.E2E_SUITES ?? "providers,coding,subscription,social,pipeline-v2").split(",").map((s) => s.trim()).filter(Boolean);
 const port = Number(process.env.E2E_PORT ?? 8797);
 const fakePort = Number(process.env.E2E_FAKE_PORT ?? 8796);
 const BASE = `http://127.0.0.1:${port}`;
@@ -32,12 +32,12 @@ function portFree(p) {
   });
 }
 
-const known = ["providers", "coding", "subscription", "social"];
+const known = ["providers", "coding", "subscription", "social", "pipeline-v2"];
 const unknown = suites.filter((s) => !known.includes(s));
 const preflight = unknown.length
   ? `unknown suite(s): ${unknown.join(", ")} (one of ${known.join(", ")})`
-  : suites.some((s) => s === "coding" || s === "subscription") && !existsSync(join(root, "apps/cli/dist/index.js"))
-    ? "the coding and subscription suites run the CLI: build it first (pnpm --filter shipwith build)"
+  : suites.some((s) => s === "coding" || s === "subscription" || s === "pipeline-v2") && !existsSync(join(root, "apps/cli/dist/index.js"))
+    ? "the coding, subscription and pipeline-v2 suites run the CLI: build it first (pnpm --filter shipwith build)"
     : null;
 const busy = preflight ? [] : (await Promise.all([port, fakePort].map(async (p) => ((await portFree(p)) ? null : p)))).filter(Boolean);
 if (preflight || busy.length) {

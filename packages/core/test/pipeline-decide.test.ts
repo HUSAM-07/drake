@@ -157,9 +157,12 @@ describe("the council", () => {
     expect(t.s.spec).not.toMatch(/responses/);
     expect(t.s.findings[0]).toMatchObject({ status: "fixed", response: "Now in localStorage", fixedIn: 2 });
     expect(t.effects("llm.call").map((e) => e.round)).toEqual([2, 2]);
+    // The re-review sees the writer's claim and can close it (a regression: it used to be hidden, re-raised and reopened).
+    expect(t.effects("llm.call")[0].prompt).toMatch(/This is round 2[\s\S]*\[S1\][\s\S]*writer \(fixed\): Now in localStorage/);
     t.send({ type: "llm.finished", callId: "cr2-0", ok: true, text: councilReply([], [], ["S1"]) });
     t.send({ type: "llm.finished", callId: "cr2-1", ok: true, text: councilReply() });
     expect(t.s).toMatchObject({ stage: "spec_approval", council: { clean: true, round: 2 } });
+    expect(t.s.findings[0]).toMatchObject({ status: "fixed", verified: true });
   });
 
   it("a blocker still disputed after three rounds becomes a question for the human", () => {
@@ -347,8 +350,8 @@ describe("AI review and the human gate", () => {
     t.finish({ ok: true, sha: "b".repeat(40), text: 'Saved it.\n<responses>{"responses":[{"id":"C1","status":"fixed","note":"Writes localStorage"}]}</responses>' });
     expect(t.s.pr?.headSha).toBe("b".repeat(40));
     t.finish({ ok: true, checks: [] });
-    // Round 2 sees only what changed since round 1.
-    expect(t.effects("review.run")[0]).toMatchObject({ round: 2, from: "a".repeat(40), to: "b".repeat(40), open: [] });
+    // Round 2 sees only what changed since round 1, plus the finding the builder says it fixed.
+    expect(t.effects("review.run")[0]).toMatchObject({ round: 2, from: "a".repeat(40), to: "b".repeat(40), open: ["C1"] });
     t.send({ type: "llm.finished", callId: "rr2-0", ok: true, text: JSON.stringify({ verdict: "approve", summary: "Fixed.", findings: [], close: ["C1"] }) });
     expect(t.s.stage).toBe("human_review");
     expect(t.effects("guide.write")).toEqual([{ type: "guide.write", sha: "b".repeat(40) }]);

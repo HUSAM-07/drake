@@ -170,6 +170,7 @@ export function mergeFindings<F extends Finding>(known: F[], incoming: { finding
       if (dup.status === "fixed") {
         dup.status = "open";
         dup.round = round;
+        dup.verified = false;
       }
       continue;
     }
@@ -191,8 +192,14 @@ export function applyResponses<F extends Finding>(findings: F[], responses: { id
 /** Findings a reviewer closed in a re-review round are fixed; disputed ones it keeps stay open for another round. */
 export function closeFindings<F extends Finding>(findings: F[], closed: string[]): F[] {
   const set = new Set(closed);
-  return findings.map((f) => (set.has(f.id) && f.status !== "wontfix" ? { ...f, status: "fixed" as FindingStatus } : f));
+  return findings.map((f) => (set.has(f.id) && f.status !== "wontfix" ? { ...f, status: "fixed" as FindingStatus, verified: true } : f));
 }
+
+/**
+ * What the next review round must see: open and disputed findings, and ones the writer or builder
+ * says are fixed that no reviewer has closed yet (so a reviewer can close them or keep them).
+ */
+export const toReReview = <F extends Finding>(fs: F[]) => fs.filter((f) => f.status === "open" || f.status === "disputed" || (f.status === "fixed" && !f.verified && !!f.response));
 
 /** Unresolved blockers: open, or disputed (the writer disagreed, the reviewers haven't agreed yet). */
 export const blockers = <F extends Finding>(fs: F[]) => fs.filter((f) => f.severity === "blocker" && (f.status === "open" || f.status === "disputed"));

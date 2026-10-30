@@ -80,6 +80,30 @@ function reply(body) {
   const u = text(lastUser);
   const has = (name) => (body.tools ?? []).some((t) => t.function.name === name);
 
+  // Pipeline v2 (02): the spec council finds a blocker in round 1 and closes it in round 2; the
+  // code reviewer flags the first added line of index.html, then closes it; PR text and the guide.
+  if (sys.startsWith("You review technical specs for shipwith's spec council")) {
+    if (/This is round 2/.test(u)) return { content: JSON.stringify({ verdict: "approve", findings: [], questions: [], close: ["S1"] }) };
+    return { content: JSON.stringify({ verdict: "revise", findings: [{ id: "f1", severity: "blocker", section: "Changes", problem: "The toggle's state is never persisted", proposal: "Remember the choice in localStorage" }], questions: [] }) };
+  }
+  if (sys.startsWith("You are a code reviewer for shipwith")) {
+    if (/Round 2\./.test(u)) return { content: JSON.stringify({ verdict: "approve", summary: "The fix persists the choice.", findings: [], close: ["C1"] }) };
+    // The first added line of index.html in the diff, so the comment lands inline.
+    const hunk = /\+\+\+ b\/index\.html\n@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@[^\n]*\n((?:[ +-][^\n]*\n?)*)/.exec(u);
+    let line = 1;
+    if (hunk) {
+      let n = Number(hunk[1]);
+      for (const l of hunk[2].split("\n")) {
+        if (l.startsWith("+")) break;
+        if (!l.startsWith("-")) n++;
+      }
+      line = n;
+    }
+    return { content: JSON.stringify({ verdict: "revise", summary: "The toggle doesn't remember the choice.", findings: [{ id: "c1", severity: "blocker", file: "index.html", line, title: "The choice isn't saved", body: "Reloading the page loses dark mode.", confidence: "high" }] }) };
+  }
+  if (sys.startsWith("You write clear, honest pull request descriptions")) return { content: JSON.stringify({ title: "Add a dark mode toggle", body: "## Summary\n\nA dark mode toggle in the header (fake PR writer).\n\n## Testing\n\n- `test -f FEATURE.md`" }) };
+  if (sys.startsWith("You write a review guide")) return { content: JSON.stringify({ summary: "Adds a dark mode toggle.", stops: [{ file: "index.html", startLine: 1, endLine: 3, why: "The toggle itself", attention: "product" }], notes: ["FEATURE.md documents it."] }) };
+
   // shipwith's coding agent (the API-key driver): read, then spec; or edit + write + ls, then summarise.
   if (sys.startsWith("You are shipwith's coding agent")) {
     const rounds = msgs.filter((m) => m.role === "tool").length;

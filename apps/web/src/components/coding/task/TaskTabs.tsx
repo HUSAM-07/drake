@@ -77,7 +77,7 @@ export function SpecTab({ s, busy, send }: { s: TaskState; busy: string | null; 
             </div>
           </div>
         ) : s.spec ? (
-          <div className="rounded-xl bg-document p-4 inset-ring inset-ring-border">
+          <div className="rounded-xl bg-muted/50 p-4 inset-ring inset-ring-border">
             <Markdown text={s.spec} />
           </div>
         ) : (

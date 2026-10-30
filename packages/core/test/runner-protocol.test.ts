@@ -11,6 +11,14 @@ describe("runner protocol", () => {
     expect(parseRunnerMessage(JSON.stringify(result))).toMatchObject({ type: "result", result: { ok: true, sha: "a".repeat(40) } });
   });
 
+  it("keeps v2 verify results (bounded, redacted); a malformed check list fails the result", () => {
+    const res = (checks: unknown) => parseRunnerMessage(JSON.stringify({ type: "result", jobId: "job_01abcdef", result: { ok: true, checks, diffStat: " 2 files changed" } }));
+    expect(res([{ name: "test", command: "pnpm test", exitCode: 1, durationMs: 900, tail: "FAIL\nAuthorization: Bearer sk-ant-api03-secretsecretsecret" }])).toMatchObject({ result: { ok: true, diffStat: " 2 files changed", checks: [{ name: "test", command: "pnpm test", exitCode: 1, durationMs: 900 }] } });
+    expect(JSON.stringify(res([{ name: "t", command: "c", exitCode: 0, tail: "Bearer sk-ant-api03-secretsecretsecret" }]))).not.toContain("secretsecret");
+    expect(res([{ name: "test", command: "pnpm test", exitCode: "1" }])).toBeNull();
+    expect(res("all green")).toBeNull();
+  });
+
   it("ignores the runner id a client claims", () => {
     const m = parseRunnerMessage(JSON.stringify({ ...hello, runnerId: "rnr_someone_else" }));
     expect(m && "runnerId" in m).toBe(false);

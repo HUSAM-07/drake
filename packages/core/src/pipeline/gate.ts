@@ -97,6 +97,14 @@ export function waitingLabel(s: TaskState): string {
       return "Opening the pull request";
     case "ai_review":
       return `AI review round ${s.review.round}`;
+    case "spec_approval":
+      return "Waiting for your approval";
+    case "human_review":
+      return turn ? "The agent is updating the PR" : "Waiting for your review";
+    case "merging":
+      return "Merging";
+    case "failed":
+      return "Stopped";
     case "deploying":
       return "Deploying";
     case "monitoring":
