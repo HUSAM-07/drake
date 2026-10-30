@@ -8,6 +8,7 @@ import { handlePreview, isPreviewHost } from "./preview/router";
 export { BotAgent } from "./do/bot";
 export { AccountHub } from "./do/hub";
 export { Computer } from "./do/computer";
+export { SpecTask } from "./do/spec-task";
 export { AgentRunWorkflow } from "./engine/workflows";
 
 /**

@@ -6,6 +6,7 @@ import { boardTasks, getProject, toTask, type TaskRow } from "../board";
 import { resolveLLM } from "../connectors/llm";
 import type { Env } from "../env";
 import { CodingPipeline, type RunnerAttachment } from "./coding";
+import type { TaskJobTemplate } from "../pipeline/effects";
 import { DONE_KINDS, notify } from "../notifications";
 
 export type TaskOutcome = { status: "done" | "failed" | "cancelled"; cost: number; runId: string; summary: string | null };
@@ -157,6 +158,16 @@ export class AccountHub extends DurableObject<Env> {
   }
   scmEvent(accountId: string, ev: ScmEvent): Promise<void> {
     return this.forAccount(accountId).scmEvent(ev);
+  }
+  /** Pipeline v2: a SpecTask's job, queued and sent like any coding job (its results go back to the task). */
+  taskDispatch(accountId: string, input: { taskId: string; target: string; template: TaskJobTemplate }): Promise<{ jobId: string }> {
+    return this.forAccount(accountId).taskDispatch(input);
+  }
+  taskCancel(accountId: string, taskId: string, turnId: string): void {
+    this.forAccount(accountId).taskCancel(taskId, turnId);
+  }
+  taskDeploy(accountId: string, taskId: string, sha: string): Promise<void> {
+    return this.forAccount(accountId).taskDeploy(taskId, sha);
   }
   runners(accountId: string): RunnerInfo[] {
     return this.forAccount(accountId).runners();

@@ -30,3 +30,4 @@ export * from "./sidebar";
 export * from "./run-status";
 export * from "./workspace";
 export * from "./desktop";
+export * from "./pipeline";

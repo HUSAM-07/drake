@@ -1,7 +1,7 @@
 // HTTP routes for coding agents (spec → PR → deploy): GitHub App install + repos, a project's
 // coding setup, its spec tasks and their human gates, runners, deploy-target connectors, the cloud
 // Claude Code sign-in, and the public side (GitHub webhooks, the runner socket).
-import { appLabel, appSlug, scriptName, type AgentHost, type DeployKind, type DriverId, type ProjectCoding, type ProjectRepo } from "@shipwith/core";
+import { appLabel, appSlug, parseAutonomy, scriptName, USER_COMMANDS, type AgentHost, type CommandBody, type DeployKind, type DriverId, type ProjectCoding, type ProjectRepo, type TaskState } from "@shipwith/core";
 import { Hono, type Context } from "hono";
 import type { AppEnv } from "./auth";
 import { issueSocketTicket, redeemSocketTicket, registerRunner, revokeRunner, runnerForSecret } from "./sockets";
@@ -10,7 +10,7 @@ import { cloudflareConnector, connectCloudflare, connectCloudflareLogin, connect
 import { accountForInstallation, accountRepos, githubAvailable, InstallationError, installations, installState, readInstallState, removeInstallation, saveInstallation, scm } from "./connectors/github";
 import { once } from "./connectors/store";
 import { getConnection } from "./connections/store";
-import { parseCoding } from "./do/coding";
+import { parseCoding, parseCodingConfig } from "./do/coding";
 import type { Env } from "./env";
 import { entitlements } from "./plans";
 
@@ -102,11 +102,37 @@ async function freeAppSlug(env: Env, repo: string, projectId: string): Promise<s
   return `${base}-${projectId.slice(-6).toLowerCase()}`;
 }
 
+/** A project's pipeline-v2 settings (02 §4, §7): which pipeline, its autonomy, setup and checks. */
+async function pipelineSettings(env: Env, projectId: string) {
+  const r = await env.DB.prepare(`SELECT pipeline, autonomy, coding_config FROM projects WHERE id = ?`).bind(projectId).first<{ pipeline: string | null; autonomy: string | null; coding_config: string | null }>();
+  let autonomy: unknown = null;
+  try {
+    autonomy = r?.autonomy ? JSON.parse(r.autonomy) : null;
+  } catch {
+    autonomy = null;
+  }
+  return { pipeline: r?.pipeline === "v2" ? "v2" : "v1", autonomy: parseAutonomy(autonomy), config: parseCodingConfig(r?.coding_config) };
+}
+
 codingApi.get("/projects/:id/coding", async (c) => {
   const a = c.get("account");
   const p = await getProject(c.env, a.id, c.req.param("id"));
   if (!p) return send({ error: "not_found" }, 404);
-  return send({ coding: parseCoding(p as never), tasks: await hubStub(c.env, a.id).codingList(a.id, p.id) });
+  return send({ coding: parseCoding(p as never), ...(await pipelineSettings(c.env, p.id)), tasks: await hubStub(c.env, a.id).codingList(a.id, p.id) });
+});
+
+codingApi.put("/projects/:id/pipeline", async (c) => {
+  const a = c.get("account");
+  const p = await getProject(c.env, a.id, c.req.param("id"));
+  if (!p) return send({ error: "not_found" }, 404);
+  const b = await body<{ pipeline: "v1" | "v2"; autonomy: unknown; config: unknown }>(c);
+  const cur = await pipelineSettings(c.env, p.id);
+  if (b.pipeline !== undefined && b.pipeline !== "v1" && b.pipeline !== "v2") return send({ error: "unknown_pipeline" }, 400);
+  const pipeline = b.pipeline ?? cur.pipeline;
+  const autonomy = b.autonomy !== undefined ? parseAutonomy(b.autonomy) : cur.autonomy;
+  const config = b.config !== undefined ? parseCodingConfig(JSON.stringify(b.config ?? {})) : cur.config;
+  await c.env.DB.prepare(`UPDATE projects SET pipeline = ?, autonomy = ?, coding_config = ? WHERE id = ?`).bind(pipeline, JSON.stringify(autonomy), JSON.stringify(config), p.id).run();
+  return send({ pipeline, autonomy, config });
 });
 
 codingApi.put("/projects/:id/coding", async (c) => {
@@ -201,6 +227,89 @@ codingApi.post("/coding/tasks/:id/changes", async (c) => {
 });
 codingApi.post("/coding/tasks/:id/retry", (c) => call(() => hubStub(c.env, c.get("account").id).codingRetry(c.get("account").id, c.req.param("id"))));
 codingApi.post("/coding/tasks/:id/cancel", (c) => call(() => hubStub(c.env, c.get("account").id).codingCancel(c.get("account").id, c.req.param("id"))));
+
+// ------------------------------------------------------------------- pipeline v2 tasks
+
+const taskStub = (env: Env, taskId: string) => env.TASK.get(env.TASK.idFromName(taskId));
+
+/** The task, if it's this account's and run by v2. */
+async function ownTask(env: Env, accountId: string, taskId: string): Promise<boolean> {
+  return !!(await env.DB.prepare(`SELECT 1 FROM tasks WHERE id = ? AND account_id = ? AND kind = 'spec_to_pr' AND pipeline = 'v2'`).bind(taskId, accountId).first());
+}
+
+/** The snapshot plus the events after `after` (at most 128; further behind, a fresh snapshot). */
+codingApi.get("/coding/v2/tasks/:id", async (c) => {
+  if (!(await ownTask(c.env, c.get("account").id, c.req.param("id")))) return send({ error: "not_found" }, 404);
+  const after = c.req.query("after");
+  return send(await taskStub(c.env, c.req.param("id")).snapshot(after !== undefined && /^\d+$/.test(after) ? Number(after) : undefined));
+});
+
+const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+
+/** A person's command. Idempotent by `commandId` (a retried click doesn't run twice). */
+codingApi.post("/coding/v2/tasks/:id/commands", async (c) => {
+  if (!(await ownTask(c.env, c.get("account").id, c.req.param("id")))) return send({ error: "not_found" }, 404);
+  const b = (await body<Record<string, unknown>>(c)) as Record<string, unknown>;
+  const type = String(b.type ?? "") as CommandBody["type"];
+  if (!USER_COMMANDS.includes(type)) return send({ error: "unknown_command" }, 400);
+  let cmd: CommandBody;
+  switch (type) {
+    case "spec.edit":
+      if (!str(b.spec, 100_000).trim()) return send({ error: "spec_required" }, 400);
+      if (typeof b.spec === "string" && b.spec.length > 100_000) return send({ error: "too_long", detail: "Specs are limited to 100,000 characters" }, 413);
+      cmd = { type, spec: str(b.spec, 100_000), baseVersion: Number.isInteger(b.baseVersion) ? (b.baseVersion as number) : -1 };
+      break;
+    case "question.answer":
+      cmd = { type, questionId: str(b.questionId, 40), ...(b.skip ? { skip: true } : { answer: str(b.answer, 4000) }) };
+      break;
+    case "spec.request_changes":
+    case "pr.request_changes":
+      if (!str(b.feedback, 20_000).trim()) return send({ error: "feedback_required" }, 400);
+      cmd = { type, feedback: str(b.feedback, 20_000) };
+      break;
+    default:
+      cmd = { type } as CommandBody;
+  }
+  const commandId = typeof b.commandId === "string" && /^[\w-]{8,80}$/.test(b.commandId) ? `web:${b.commandId}` : undefined;
+  const r = await taskStub(c.env, c.req.param("id")).command({ ...cmd, ...(commandId ? { id: commandId } : {}) });
+  if (r.status === "refused") {
+    const m = /^\[(\w+)\] (.*)$/s.exec(r.error ?? "");
+    return send({ error: m?.[1] ?? "refused", detail: m?.[2] ?? r.error, receipt: r }, 409);
+  }
+  return send({ receipt: r });
+});
+
+/** The diff for the Changes tab: all changes, the latest turn, one turn, or one commit (03 §6.2). */
+codingApi.get("/coding/v2/tasks/:id/diff", async (c) => {
+  const a = c.get("account");
+  if (!(await ownTask(c.env, a.id, c.req.param("id")))) return send({ error: "not_found" }, 404);
+  const s = (await taskStub(c.env, c.req.param("id")).snapshot(Number.MAX_SAFE_INTEGER)).task as TaskState | null;
+  if (!s) return send({ error: "not_found" }, 404);
+  const project = await getProject(c.env, a.id, s.projectId);
+  const repo = project ? parseCoding(project as never).repo : null;
+  if (!repo) return send({ error: "no_repo" }, 400);
+  const source = c.req.query("source") ?? "all";
+  const commits = s.turns.filter((t) => t.sha && (t.purpose === "build" || t.purpose === "fix" || t.purpose === "rebase") && t.status === "completed");
+  let base = s.config.baseBranch;
+  let head = s.pr?.headSha ?? commits.at(-1)?.sha ?? s.config.branch;
+  if (source === "latest" || source.startsWith("turn:")) {
+    const i = source === "latest" ? commits.length - 1 : commits.findIndex((t) => t.id === source.slice(5));
+    if (i < 0) return send({ error: "no_such_turn" }, 404);
+    head = commits[i].sha!;
+    base = i > 0 ? commits[i - 1].sha! : s.config.baseBranch;
+  } else if (source.startsWith("commit:")) {
+    const sha = source.slice(7);
+    if (!/^[0-9a-f]{7,40}$/.test(sha)) return send({ error: "bad_commit" }, 400);
+    head = sha;
+    base = `${sha}~1`;
+  }
+  try {
+    const diff = await scm(c.env).compare(repo.installationId, repo.fullName, base, head, 2_000_000);
+    return send({ source, base, head, diff, turns: commits.map((t) => ({ id: t.id, sha: t.sha, purpose: t.purpose, summary: t.summary ?? null })) });
+  } catch (err) {
+    return send({ error: "github", detail: (err as Error).message }, 502);
+  }
+});
 
 codingApi.get("/runners", async (c) => send(await hubStub(c.env, c.get("account").id).runners(c.get("account").id)));
 

@@ -1,6 +1,7 @@
 // GitHub as a GitHub App: the user installs it on the repositories they pick (like Claude Code's
 // GitHub app). We act as the installation with short-lived tokens minted from an RS256 app JWT, so
 // no user token is stored. Webhooks (pull_request, installation) are HMAC-SHA256 signed.
+import type { CiCheck, CiStatus, Remark } from "../../pipeline/types";
 import type { PullRequest, Repo, ScmEvent, SourceControl } from "../scm";
 
 export interface GitHubAppConfig {
@@ -75,7 +76,36 @@ const toPr = (p: any): PullRequest => ({
   headBranch: p.head?.ref ?? "",
   headSha: p.head?.sha ?? "",
   mergeSha: p.merge_commit_sha ?? null,
+  mergeable: typeof p.mergeable === "boolean" ? p.mergeable : null,
+  ...(p.base?.ref ? { baseBranch: p.base.ref } : {}),
 });
+
+/** A check run's state as the watch reads it. */
+function runStatus(r: { status?: string; conclusion?: string | null }): CiStatus {
+  if (r.status !== "completed") return "pending";
+  switch (r.conclusion) {
+    case "success":
+    case "neutral":
+      return "success";
+    case "skipped":
+      return "skipped";
+    case "cancelled":
+      return "cancelled";
+    case "action_required":
+      return "action_required";
+    default:
+      return "failure";
+  }
+}
+
+const statusState = (s: string): CiStatus => (s === "success" ? "success" : s === "pending" ? "pending" : "failure");
+const ms = (iso: string | null | undefined) => (iso ? Date.parse(iso) || 0 : 0);
+const isBot = (u: any) => u?.type === "Bot" || /\[bot\]$/.test(u?.login ?? "");
+
+async function shortHash(text: string): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+  return [...d.slice(0, 10)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 export class GitHubError extends Error {
   constructor(
@@ -92,44 +122,69 @@ export function github(cfg: GitHubAppConfig): SourceControl {
   const f = cfg.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
   const tokens = new Map<string, { token: string; expiresAt: number }>();
 
-  async function call<T>(path: string, auth: string, init: RequestInit = {}): Promise<T> {
-    const res = await f(`${api}${path}`, {
+  async function raw(path: string, auth: string, init: RequestInit = {}): Promise<Response> {
+    return f(`${api}${path}`, {
       signal: AbortSignal.timeout(30_000),
       ...init,
       headers: { authorization: auth, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": "shipwith", "content-type": "application/json", ...(init.headers ?? {}) },
     });
+  }
+
+  async function call<T>(path: string, auth: string, init: RequestInit = {}): Promise<T> {
+    const res = await raw(path, auth, init);
     const text = await res.text();
-    const body = text ? JSON.parse(text) : null;
+    let body: any = null;
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      body = text;
+    }
     if (!res.ok) throw new GitHubError(body?.message ? `GitHub: ${body.message}` : `GitHub ${path} failed (${res.status})`, res.status);
     return body as T;
   }
 
   const asApp = async () => `Bearer ${await appJwt(cfg.appId, cfg.privateKey)}`;
 
-  /** Least privilege: a repo's token can write its contents and PRs; an unscoped one only reads metadata. */
-  async function accessToken(installationId: string, repo?: string) {
-    const key = `${installationId}:${repo ?? "*"}`;
+  /**
+   * Least privilege: a repo's token can write its contents and PRs; an unscoped one only reads
+   * metadata. The "ci" scope (pipeline v2's watch) only reads checks, Actions logs and statuses, and
+   * is its own token so an installation without those permissions still opens PRs.
+   */
+  async function accessToken(installationId: string, repo?: string, scope: "write" | "ci" = "write") {
+    const key = `${installationId}:${repo ?? "*"}${scope === "ci" ? ":ci" : ""}`;
     const cached = tokens.get(key);
     if (cached && cached.expiresAt - Date.now() > 5 * 60_000) return cached;
-    const body = repo
-      ? { repositories: [repo.split("/").pop()], permissions: { contents: "write", pull_requests: "write", metadata: "read" } }
-      : { permissions: { metadata: "read" } };
+    const body = !repo
+      ? { permissions: { metadata: "read" } }
+      : scope === "ci"
+        ? { repositories: [repo.split("/").pop()], permissions: { checks: "read", actions: "read", statuses: "read", pull_requests: "read", metadata: "read" } }
+        : { repositories: [repo.split("/").pop()], permissions: { contents: "write", pull_requests: "write", metadata: "read" } };
     const r = await call<{ token: string; expires_at: string }>(`/app/installations/${installationId}/access_tokens`, await asApp(), { method: "POST", body: JSON.stringify(body) });
     const t = { token: r.token, expiresAt: Date.parse(r.expires_at) || Date.now() + 3_600_000 };
     tokens.set(key, t);
     return t;
   }
   /** A call as the installation; a revoked cached token (app reinstalled…) gets one fresh retry. */
-  async function asInstallationCall<T>(installationId: string, path: string, init: RequestInit = {}, repo?: string): Promise<T> {
-    const key = `${installationId}:${repo ?? "*"}`;
+  async function asInstallationCall<T>(installationId: string, path: string, init: RequestInit = {}, repo?: string, scope: "write" | "ci" = "write"): Promise<T> {
+    const key = `${installationId}:${repo ?? "*"}${scope === "ci" ? ":ci" : ""}`;
     try {
-      return await call<T>(path, `token ${(await accessToken(installationId, repo)).token}`, init);
+      return await call<T>(path, `token ${(await accessToken(installationId, repo, scope)).token}`, init);
     } catch (err) {
       if ((err as GitHubError).status !== 401 || !tokens.has(key)) throw err;
       tokens.delete(key);
-      return call<T>(path, `token ${(await accessToken(installationId, repo)).token}`, init);
+      return call<T>(path, `token ${(await accessToken(installationId, repo, scope)).token}`, init);
     }
   }
+
+  /** A text body (a diff, a raw file, a job log) as the installation; null on 404. */
+  async function asInstallationText(installationId: string, repo: string, path: string, accept: string, scope: "write" | "ci" = "write"): Promise<string | null> {
+    const res = await raw(path, `token ${(await accessToken(installationId, repo, scope)).token}`, { headers: { accept } });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new GitHubError(`GitHub ${path} failed (${res.status})`, res.status);
+    return res.text();
+  }
+
+  const ci = <T>(inst: string, repo: string, path: string) => asInstallationCall<T>(inst, path, {}, repo, "ci");
 
   return {
     provider: "github",
@@ -185,6 +240,102 @@ export function github(cfg: GitHubAppConfig): SourceControl {
       await asInstallationCall(installationId, `/repos/${repo}/issues/${number}/comments`, { method: "POST", body: JSON.stringify({ body }) }, repo);
     },
 
+    async findPullRequest(installationId, repo, head) {
+      const owner = repo.split("/")[0];
+      const list = await asInstallationCall<any[]>(installationId, `/repos/${repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${head}`)}&per_page=5`, {}, repo);
+      const pr = (list ?? []).find((p) => p.head?.ref === head);
+      return pr ? toPr(pr) : null;
+    },
+
+    async compare(installationId, repo, base, head, maxBytes = 2_000_000) {
+      const text = await asInstallationText(installationId, repo, `/repos/${repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`, "application/vnd.github.diff");
+      return (text ?? "").slice(0, maxBytes);
+    },
+
+    async readFile(installationId, repo, path, ref) {
+      const q = ref ? `?ref=${encodeURIComponent(ref)}` : "";
+      return asInstallationText(installationId, repo, `/repos/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}${q}`, "application/vnd.github.raw");
+    },
+
+    async getChecks(installationId, repo, sha, base) {
+      const [runs, status, required] = await Promise.all([
+        ci<{ check_runs: any[] }>(installationId, repo, `/repos/${repo}/commits/${sha}/check-runs?per_page=100`),
+        ci<{ statuses: any[] }>(installationId, repo, `/repos/${repo}/commits/${sha}/status`).catch(() => ({ statuses: [] })),
+        // Branch protection needs admin read on some plans; without it, no check is "required".
+        base
+          ? ci<{ contexts?: string[]; checks?: { context: string }[] }>(installationId, repo, `/repos/${repo}/branches/${encodeURIComponent(base)}/protection/required_status_checks`)
+              .then((r) => new Set([...(r.contexts ?? []), ...(r.checks ?? []).map((c) => c.context)]))
+              .catch(() => new Set<string>())
+          : Promise.resolve(new Set<string>()),
+      ]);
+      // A re-run check has several runs with one name: the newest wins.
+      const byName = new Map<string, CiCheck>();
+      for (const r of [...(runs.check_runs ?? [])].sort((a, b) => ms(a.started_at) - ms(b.started_at))) {
+        byName.set(r.name, { id: r.id, name: r.name, required: required.has(r.name), status: runStatus(r), url: r.html_url ?? "" });
+      }
+      for (const st of status.statuses ?? []) {
+        if (!byName.has(st.context)) byName.set(st.context, { name: st.context, required: required.has(st.context), status: statusState(st.state), url: st.target_url ?? "" });
+      }
+      return [...byName.values()];
+    },
+
+    async getFailedLogTail(installationId, repo, checkRunId, lines = 200) {
+      // An Actions check run's id is its job's id; the log endpoint redirects to the text.
+      const log = await asInstallationText(installationId, repo, `/repos/${repo}/actions/jobs/${checkRunId}/logs`, "application/vnd.github+json", "ci").catch(() => null);
+      if (log) return log.split("\n").slice(-lines).join("\n");
+      const run = await ci<any>(installationId, repo, `/repos/${repo}/check-runs/${checkRunId}`).catch(() => null);
+      return [run?.output?.title, run?.output?.summary, run?.output?.text].filter(Boolean).join("\n\n").split("\n").slice(-lines).join("\n");
+    },
+
+    async listRemarks(installationId, repo, pr, since) {
+      const iso = new Date(Math.max(0, since)).toISOString();
+      const [reviews, comments, issue] = await Promise.all([
+        asInstallationCall<any[]>(installationId, `/repos/${repo}/pulls/${pr}/reviews?per_page=100`, {}, repo),
+        asInstallationCall<any[]>(installationId, `/repos/${repo}/pulls/${pr}/comments?per_page=100&since=${encodeURIComponent(iso)}`, {}, repo),
+        asInstallationCall<any[]>(installationId, `/repos/${repo}/issues/${pr}/comments?per_page=100&since=${encodeURIComponent(iso)}`, {}, repo),
+      ]);
+      const out: Remark[] = [
+        ...(reviews ?? []).filter((r) => r.state !== "PENDING").map((r): Remark => ({ id: `rv${r.id}`, kind: "review", author: r.user?.login ?? "", association: r.author_association ?? "NONE", body: r.body ?? "", at: ms(r.submitted_at), state: r.state, ...(isBot(r.user) ? { bot: true } : {}) })),
+        ...(comments ?? []).map((c): Remark => ({ id: `rc${c.id}`, kind: "review_comment", author: c.user?.login ?? "", association: c.author_association ?? "NONE", body: c.body ?? "", at: ms(c.created_at), ...(c.path ? { path: c.path } : {}), ...((c.line ?? c.original_line) ? { line: c.line ?? c.original_line } : {}), ...(isBot(c.user) ? { bot: true } : {}) })),
+        ...(issue ?? []).map((c): Remark => ({ id: `ic${c.id}`, kind: "issue_comment", author: c.user?.login ?? "", association: c.author_association ?? "NONE", body: c.body ?? "", at: ms(c.created_at), ...(isBot(c.user) ? { bot: true } : {}) })),
+      ];
+      return out.filter((r) => r.at >= since).sort((a, b) => a.at - b.at);
+    },
+
+    async submitReview(installationId, repo, pr, review) {
+      const r = await asInstallationCall<{ id: number }>(
+        installationId,
+        `/repos/${repo}/pulls/${pr}/reviews`,
+        { method: "POST", body: JSON.stringify({ event: review.event, body: review.body, comments: review.comments, ...(review.commitId ? { commit_id: review.commitId } : {}) }) },
+        repo,
+      );
+      return { id: r.id };
+    },
+
+    async merge(installationId, repo, pr, opts) {
+      try {
+        const r = await asInstallationCall<{ merged: boolean; sha?: string; message?: string }>(
+          installationId,
+          `/repos/${repo}/pulls/${pr}/merge`,
+          { method: "PUT", body: JSON.stringify({ merge_method: opts.method, sha: opts.sha, ...(opts.title ? { commit_title: opts.title } : {}), ...(opts.message !== undefined ? { commit_message: opts.message } : {}) }) },
+          repo,
+        );
+        return { merged: !!r.merged, ...(r.sha ? { sha: r.sha } : {}), ...(r.message ? { message: r.message } : {}) };
+      } catch (err) {
+        // Not mergeable (405), the head moved (409), checks required (405): an answer, not an error.
+        const status = (err as GitHubError).status;
+        if (status === 405 || status === 409 || status === 422) return { merged: false, message: (err as Error).message.replace(/^GitHub: /, "") };
+        throw err;
+      }
+    },
+
+    async watchFingerprint(installationId, repo, pr) {
+      const p = await asInstallationCall<any>(installationId, `/repos/${repo}/pulls/${pr}`, {}, repo);
+      const runs = await ci<{ check_runs: any[] }>(installationId, repo, `/repos/${repo}/commits/${p.head?.sha}/check-runs?per_page=100`).catch(() => ({ check_runs: [] }));
+      const checks = (runs.check_runs ?? []).map((r) => `${r.name}:${r.status}:${r.conclusion ?? ""}`).sort().join(",");
+      return shortHash(`${p.updated_at}|${p.head?.sha}|${p.mergeable_state}|${p.state}|${checks}`);
+    },
+
     async verifyWebhook(signature, rawBody) {
       if (!signature?.startsWith("sha256=") || !cfg.webhookSecret) return false;
       const expected = `sha256=${await hmacHex(cfg.webhookSecret, rawBody)}`;
@@ -209,6 +360,16 @@ export function github(cfg: GitHubAppConfig): SourceControl {
           association: p.review?.author_association ?? "NONE",
         };
       }
+      // Pipeline v2's watch: anything that may change a PR's checks, head or conversation.
+      const repo = p?.repository?.full_name ?? "";
+      const nums = (list: any[] | undefined) => (list ?? []).map((x) => Number(x?.number)).filter((n) => Number.isInteger(n));
+      if (event === "check_run" && p?.action === "completed") return { type: "pr.poke", repo, numbers: nums(p.check_run?.pull_requests), sha: p.check_run?.head_sha ?? null, reason: "check_run" };
+      if (event === "check_suite" && p?.action === "completed") return { type: "pr.poke", repo, numbers: nums(p.check_suite?.pull_requests), sha: p.check_suite?.head_sha ?? null, reason: "check_suite" };
+      if (event === "workflow_run" && p?.action === "completed") return { type: "pr.poke", repo, numbers: nums(p.workflow_run?.pull_requests), sha: p.workflow_run?.head_sha ?? null, reason: "workflow_run" };
+      if (event === "status" && p?.sha) return { type: "pr.poke", repo, numbers: [], sha: p.sha, reason: "status" };
+      if (event === "pull_request" && ["synchronize", "ready_for_review", "reopened"].includes(p?.action)) return { type: "pr.poke", repo, numbers: nums([p.pull_request]), sha: p.pull_request?.head?.sha ?? null, reason: `pull_request.${p.action}` };
+      if (event === "pull_request_review_comment" && (p?.action === "created" || p?.action === "edited")) return { type: "pr.poke", repo, numbers: nums([p.pull_request]), sha: null, reason: "review_comment" };
+      if (event === "issue_comment" && p?.issue?.pull_request && (p?.action === "created" || p?.action === "edited")) return { type: "pr.poke", repo, numbers: nums([p.issue]), sha: null, reason: "issue_comment" };
       if ((event === "installation" || event === "installation_repositories") && p?.installation) {
         return { type: "installation", installationId: String(p.installation.id), action: p.action ?? "", accountLogin: p.installation.account?.login ?? "" };
       }

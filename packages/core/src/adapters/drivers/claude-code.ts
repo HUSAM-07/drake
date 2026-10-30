@@ -32,7 +32,7 @@ function resultText(content: unknown): string {
 /** The bot's persona can be long; argv has limits. */
 const MAX_SYSTEM = 100_000;
 
-export function claudeArgs(input: TurnInput, opts: Pick<SessionOptions, "model" | "denyPaths" | "chat">, resume: string | null): string[] {
+export function claudeArgs(input: TurnInput, opts: Pick<SessionOptions, "model" | "denyPaths" | "chat" | "mcpConfigPath">, resume: string | null): string[] {
   const args = ["-p", input.prompt, "--output-format", "stream-json", "--verbose"];
   if (opts.chat) {
     // shipwith's tools are reviewed by shipwith when they're called, so they never prompt here.
@@ -41,7 +41,11 @@ export function claudeArgs(input: TurnInput, opts: Pick<SessionOptions, "model" 
     args.push("--allowedTools", [`mcp__${AGENT_MCP_SERVER}`, ...AGENT_READ_TOOLS].join(","), "--permission-prompt-tool", `mcp__${AGENT_MCP_SERVER}__approve`);
     if (opts.chat.permission === "plan") args.push("--permission-mode", "plan");
   } else if (input.mode === "plan") args.push("--permission-mode", "plan");
-  else args.push("--permission-mode", "acceptEdits", "--allowedTools", BUILD_TOOLS.join(","));
+  else {
+    // A coding turn may get shipwith's task tools (report_acceptance, request_human…), always allowed.
+    if (opts.mcpConfigPath) args.push("--mcp-config", opts.mcpConfigPath);
+    args.push("--permission-mode", "acceptEdits", "--allowedTools", [...BUILD_TOOLS, ...(opts.mcpConfigPath ? [`mcp__${AGENT_MCP_SERVER}`] : [])].join(","));
+  }
   // Claude's own file tools can't open these (the runner's credentials). Bash still runs as you:
   // see "Runner security" in docs/coding-agents.md.
   if (opts.denyPaths?.length) args.push("--disallowedTools", opts.denyPaths.flatMap((p) => [`Read(${p}/**)`, `Edit(${p}/**)`, `Write(${p}/**)`]).join(","));

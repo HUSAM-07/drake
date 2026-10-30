@@ -9,6 +9,7 @@ import type {
   TranscriptEntry,
 } from "./types";
 import type { CodingEvent } from "./coding";
+import type { AgentEvent } from "./adapters/agent";
 
 /** Events pushed over the realtime WebSocket (/api/realtime). */
 export type ServerEvent =
@@ -38,6 +39,10 @@ export type ServerEvent =
   | { type: "coding.updated"; projectId: string; taskId: string }
   /** What a coding agent is doing (an AgentEvent, as stored). */
   | { type: "coding.event"; taskId: string; event: CodingEvent }
+  /** A pipeline-v2 task committed events up to `seq`; clients fetch what's after their own seq. */
+  | { type: "task.updated"; projectId: string; taskId: string; seq: number }
+  /** What a v2 task's agent is doing right now (deltas included; the stored activity drops them). */
+  | { type: "task.activity"; taskId: string; turnId: string; event: AgentEvent }
   /** A runner connected, disconnected or re-probed its agents. */
   | { type: "runners.updated" }
   | { type: "notification.created"; notification: Notification }

@@ -46,10 +46,15 @@
     "bindings": [
       { "name": "BOT", "class_name": "BotAgent" },
       { "name": "HUB", "class_name": "AccountHub" },
-      { "name": "COMPUTER", "class_name": "Computer" }
+      { "name": "COMPUTER", "class_name": "Computer" },
+      // Pipeline v2: one per spec task (event log, receipts, effect outbox; its alarm runs effects).
+      { "name": "TASK", "class_name": "SpecTask" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BotAgent", "AccountHub", "Computer"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["BotAgent", "AccountHub", "Computer"] },
+    { "tag": "v2", "new_sqlite_classes": ["SpecTask"] }
+  ],
   "workflows": [{ "name": "drake-agent-run", "binding": "RUN_WORKFLOW", "class_name": "AgentRunWorkflow" }],
   "containers": [{ "class_name": "Computer", "image": "./computer/Dockerfile", "instance_type": "standard-1", "max_instances": 50 }],
   "browser": { "binding": "BROWSER" },
@@ -84,7 +89,8 @@
         "bindings": [
           { "name": "BOT", "class_name": "BotAgent" },
           { "name": "HUB", "class_name": "AccountHub" },
-          { "name": "COMPUTER", "class_name": "Computer" }
+          { "name": "COMPUTER", "class_name": "Computer" },
+          { "name": "TASK", "class_name": "SpecTask" }
         ]
       },
       "workflows": [{ "name": "drake-agent-run-dev", "binding": "RUN_WORKFLOW", "class_name": "AgentRunWorkflow" }],
