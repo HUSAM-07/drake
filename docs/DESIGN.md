@@ -4,7 +4,8 @@ shipwith uses one visual language on every surface: the landing page, the app, d
 and the iPhone mockups. It looks like this:
 
 - white and neutral ink, after cloudflare.com;
-- one orange (`#ff5e1f`), for the one action and used sparingly otherwise;
+- one electric blue (`#0297de`), the brand, for the one action and used sparingly otherwise;
+- one orange flare (`#ff5e1f`), the secondary accent: the sunrise under the blue, never an action;
 - Hanken Grotesk for words and Fragment Mono for machines;
 - Phosphor icons;
 - flat surfaces stepped by tone, with hairlines instead of shadows.
@@ -26,11 +27,16 @@ and component from the real code, so check it after any change here.
 
 The palette is [Cloudflare's](https://www.cloudflare.com), measured from its live CSS: white and
 neutral near-black (`#262626`), grey surface tones stepped a few percent apart, hairlines mixed
-from the ink colour, and its orange `#ff5e1f`. The shipwith name, mark, voice and copy are our own.
+from the ink colour, and its orange `#ff5e1f`. The electric blue `#0297de` is ours: it took over the
+brand from the orange, which stays as the flare. The shipwith name, mark, voice and copy are our own.
+
+**Blue is the brand, orange is the flare.** The brand story is a night shift ending at dawn: agents
+work through the night (`--night`), the blue rises, and the orange flare breaks when one needs you.
+Blue carries every brand moment and action; the flare is rare on purpose, so it stays memorable.
 
 The tokens come in three layers, and **components only use the third**:
 
-1. **Primitives** (`--paper`, `--ink`, `--tone-1…4`, `--orange`, `--green`, `--red`). These are
+1. **Primitives** (`--paper`, `--ink`, `--tone-1…4`, `--blue`, `--orange`, `--green`, `--red`). These are
    values only, and are never referenced by components.
 2. **Semantic tokens.** These use shadcn's names, so library components work unmodified, plus
    a few of our own. Light and dark mode each set them.
@@ -49,8 +55,11 @@ The tokens come in three layers, and **components only use the third**:
 | `foreground-2` · `muted-foreground` · `text-tertiary` | ink at 80 / 66 / 40% (66% clears 4.5:1) | same | Secondary text and hints |
 | `border-faint` · `border` · `border-strong` | ink at 5 / 10 / 20% | same | Hairlines |
 | `primary` | ink | ink | Primary buttons and my chat bubbles (pills) |
-| `brand` | `#ff5e1f` | `#ff5e1f` | Brand moments, mentions, the "Ask" state. **Use sparingly.** |
-| `running` | orange | orange | Work in progress (running tasks, spinners) |
+| `brand` | `#0297de` | `#0297de` | Brand moments, mentions, the "Ask" state, the one action. **Use sparingly.** |
+| `brand-deep` | `#0277b0` | | The brand as text on a light ground (4.9:1) |
+| `flare` | `#ff5e1f` | `#ff5e1f` | The secondary accent: the sunrise on the landing blocks. **Never an action, rarer than the brand.** |
+| `night` | `#05070d` | `#05070d` | The sky at the top of the landing blocks, in both themes |
+| `running` | brand blue | brand blue | Work in progress (running tasks, spinners) |
 | `success` | `#1f8a65` | `#1f8a65` | Done, free, applied, allowed |
 | `warning` | orange | orange | Needs attention |
 | `destructive` | `#cf2d56` | `#cf2d56` | Errors and destructive actions |
@@ -62,8 +71,8 @@ The tokens come in three layers, and **components only use the third**:
 
 Rules:
 
-- **Status uses one meaning per colour.** Orange means in progress or needs attention, green
-  means done, red means failed, and neutral means idle.
+- **Status uses one meaning per colour.** Blue means in progress, orange means needs attention,
+  green means done, red means failed, and neutral means idle.
 - **Depth comes from tone, not shadow.** Cards are `bg-card` on `bg-background` with a hairline
   where needed. Only floating things (menus, dialogs, the composer, a dragged card) get
   `shadow-flyout`.
@@ -212,7 +221,7 @@ context map, so ours stay our own designs.
 
 **Controls:**
 
-- **Buttons:** pills, as on cloudflare.com. `btn-primary` is the orange pill with near-black text,
+- **Buttons:** pills, as on cloudflare.com. `btn-primary` is the blue pill with near-black text,
   for the one main action on a screen (`btn-brand` is the same). There's also a tone
   `btn-secondary`, a hairline `btn-outline` on the page colour, and `btn-ghost`. `btn-ink` is for
   buttons another brand fixes in black ("Continue with Apple"). Inline action buttons that use
@@ -230,8 +239,8 @@ for avatars only: never use it for UI chrome, states or charts. Shapes are flat,
 copy behind for depth, and faces are drawn in `--avatar-ink`.
 
 **Notifications.** Three tabs: Needs you (approvals, reviews, failures), Scheduled (routines)
-and everything else. An unread notice gets a `bg-card` row and an orange dot; the bell's badge is
-the one place orange counts something. Approvals carry Allow / Don't allow inline. Opening an
+and everything else. An unread notice gets a `bg-card` row and a brand dot; the bell's badge is
+the one place the brand counts something. Approvals carry Allow / Don't allow inline. Opening an
 agent's chat marks its background notices read. Pop-up toasts are opt-in per category in
 Settings → Notifications (Needs you is on by default).
 
@@ -254,14 +263,17 @@ Settings → Notifications (Needs you is on by default).
   rescopes the semantic tokens to white and neutral greys for that page only. It has one 1200px
   column (`.cf-col`) framed by hairlines over a dotted page, with square markers (`.cf-mark`)
   where the lines meet. Headlines are centred Hanken Grotesk 500. The hero and
-  closing blocks are `.cf-flare`: orange, with a dot screen and a sunrise glow (`.cf-sun`).
+  closing blocks are `.cf-flare`: dawn, the same in both themes. Night `#05070d` at the top, the
+  electric blue rising from the bottom, the orange flare breaking under it with a sunrise glow
+  (`.cf-sun`), a fine dot screen, and light rays (three hairline screens at different pitches).
+  Keep the orange low and tight: laid over the blue it turns grey. Text on these blocks is white.
   Buttons are `.cf-pill` (hairline), `-brand`, `-light` and `-glass`. Once you scroll, the nav
-  folds down to the mark and one orange pill.
-- **Contrast on orange:** white on `#ff5e1f` is 3.06:1. That's enough for display type (24px and
-  up) and icons, but not for reading. So only headlines use white (`text-on-brand`); body text,
-  buttons, selected tabs and labels on orange use near-black `#1f1f1f` (`--cf-ink-on-brand`,
-  5.2:1). Orange as text on a light ground uses `text-brand-ink`, the deep orange `#d63c01`
-  (4.66:1).
+  folds down to the mark and one blue pill.
+- **Contrast on the blue:** white on `#0297de` is 3.2:1. That's enough for display type (24px and
+  up) and icons, but not for reading. So body text, buttons, selected tabs and labels on a flat
+  blue use near-black `#1f1f1f` (`--brand-foreground`, 5.1:1). The blue as text on a light ground
+  uses `text-brand-ink`, the deep blue `#0277b0` (4.9:1). On the dawn blocks the text sits on
+  night and deep blue, so it is white (`--cf-ink-on-brand` is rescoped there).
 
 ## 6. Motion
 
@@ -274,7 +286,7 @@ Settings → Notifications (Needs you is on by default).
 - **Dithers** are drawn with the dithercn engine in `apps/web/src/lib/dither` (vendored; the agent
   skill is in `.agents/skills/dithercn`). They are ink dots on paper (`--dither-ink`,
   `--dither-paper`, 3px cells), and the named dither colours map onto our tokens in `index.css`.
-  The landing page no longer uses one; its hero is a flat orange block (see "Landing page").
+  The landing page no longer uses one; its hero is the dawn block (see "Landing page").
 
 ## 7. Theme
 
@@ -291,12 +303,12 @@ inner ones 3. The pennant is the one
 accent.
 
 - **Colours (Night palette):**
-  - in light mode, a Night tile `#14161c`, a paper mark `#f4f5f7` and a flare pennant in the
-    brand orange `#ff5e1f`;
-  - in dark mode the tile inverts (paper tile, Night mark); the pennant stays orange, which holds
+  - in light mode, a Night tile `#14161c`, a paper mark `#f4f5f7` and a pennant in the brand
+    electric blue `#0297de`;
+  - in dark mode the tile inverts (paper tile, Night mark); the pennant stays blue, which holds
     on both grounds;
   - these are the `--logo-tile`, `--logo-mark` and `--logo-accent` tokens, plus
-    `--logo-accent-bare` for the bare mark; both accents point at `--orange`, so the pennant and
+    `--logo-accent-bare` for the bare mark; both accents point at `--brand`, so the pennant and
     the UI accent are one colour.
 - **Components:**
   - `<Logo />` draws the mark on its tile; `<Logo tile={false} />` draws the bare mark in the
