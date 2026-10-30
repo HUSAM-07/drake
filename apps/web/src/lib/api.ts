@@ -1,5 +1,5 @@
 // Thin REST client for the shipwith app server.
-import type { AgentHost, CodingEvent, CodingTask, DeployKind, DriverId, DriverStatus, ProjectCoding, Repo, RunnerInfo, SpecEditResult, SpecMessage } from "@shipwith/core";
+import type { AgentEvent, AgentHost, Autonomy, CodingEvent, CodingTask, CommandBody, DeployKind, DriverId, DriverStatus, ProjectCoding, Repo, RunnerInfo, SpecEditResult, SpecMessage, TaskState, TurnPurpose } from "@shipwith/core";
 import type { ProviderId } from "@shipwith/core";
 import type { Approval, Attachment, BotSummary, ContextMapData, Group, MemoryItem, Notification, Project, Routine, RunRecord, Skill, Span, Task, TranscriptEntry } from "@shipwith/core";
 import type { PreparedImage } from "./images";
@@ -365,7 +365,7 @@ export const api = {
   githubInstall: () => req<{ url: string }>("POST", "/api/github/install"),
   githubRepos: () => req<Repo[]>("GET", "/api/github/repos"),
   removeGithubInstallation: (id: string) => req("DELETE", `/api/github/installations/${id}`),
-  projectCoding: (projectId: string) => req<{ coding: ProjectCoding; tasks: CodingTask[] }>("GET", `/api/projects/${projectId}/coding`),
+  projectCoding: (projectId: string) => req<{ coding: ProjectCoding; tasks: CodingTask[] } & Partial<PipelineSettings>>("GET", `/api/projects/${projectId}/coding`),
   setProjectCoding: (projectId: string, b: { repo?: string | null; agent?: { driver: DriverId; host: AgentHost; runnerId?: string | null; model?: string | null } | null; deploy?: { kind: DeployKind | "none" } }) =>
     req<ProjectCoding>("PUT", `/api/projects/${projectId}/coding`, b),
   createSpec: (projectId: string, b: { title: string; body: string; docs: { name: string; text: string }[] }) => req<CodingTask>("POST", `/api/projects/${projectId}/specs`, b),
@@ -379,6 +379,11 @@ export const api = {
   requestChanges: (id: string, feedback: string) => req<CodingTask>("POST", `/api/coding/tasks/${id}/changes`, { feedback }),
   retryCoding: (id: string) => req<CodingTask>("POST", `/api/coding/tasks/${id}/retry`),
   cancelCoding: (id: string) => req<CodingTask>("POST", `/api/coding/tasks/${id}/cancel`),
+  // pipeline v2 (a SpecTask per task)
+  setPipeline: (projectId: string, b: { pipeline?: "v1" | "v2"; autonomy?: Partial<Autonomy>; config?: Partial<PipelineConfig> }) => req<PipelineSettings>("PUT", `/api/projects/${projectId}/pipeline`, b),
+  taskV2: (id: string, after?: number) => req<TaskSnapshot>("GET", `/api/coding/v2/tasks/${id}${after !== undefined ? `?after=${after}` : ""}`),
+  taskCommand: (id: string, body: TaskCommandBody & { commandId?: string }) => req<{ receipt: TaskReceipt }>("POST", `/api/coding/v2/tasks/${id}/commands`, body),
+  taskDiff: (id: string, source: string) => req<TaskDiff>("GET", `/api/coding/v2/tasks/${id}/diff?source=${encodeURIComponent(source)}`),
   runners: () => req<RunnerInfo[]>("GET", "/api/runners"),
   forgetRunner: (id: string) => req("DELETE", `/api/runners/${id}`),
   /** Registers a runner (the Mac app pairs itself this way) and returns its credential, shown once. */
@@ -394,6 +399,52 @@ export const api = {
 };
 
 export type CloudClaude = DriverStatus & { available: boolean };
+
+export interface PipelineConfig {
+  setup: string | null;
+  checks: { name: string; command: string }[] | null;
+  monitorWindowMin: number;
+}
+export interface PipelineSettings {
+  pipeline: "v1" | "v2";
+  autonomy: Autonomy;
+  config: PipelineConfig;
+}
+/** What a person may send a v2 task (the server refuses everything else). */
+export type TaskCommandBody = Extract<CommandBody, { type: "spec.edit" | "question.answer" | "council.confirm" | "spec.approve" | "spec.request_changes" | "pr.approve" | "pr.request_changes" | "merge.request" | "retry" | "cancel" | "settle" }>;
+export interface TaskReceipt {
+  commandId: string;
+  status: "applied" | "refused" | "duplicate";
+  seq: number;
+  error?: string;
+}
+export interface TaskEventRow {
+  seq: number;
+  type: string;
+  data: Record<string, any>;
+  at: number;
+}
+export interface TaskActivityRow {
+  seq: number;
+  turnId: string;
+  event: AgentEvent;
+  at: number;
+}
+export interface TaskSnapshot {
+  task: TaskState | null;
+  seq: number;
+  events: TaskEventRow[];
+  reset: boolean;
+  activity: TaskActivityRow[];
+  outbox: { id: string; type: string; status: string; attempts: number; lastError: string | null }[];
+}
+export interface TaskDiff {
+  source: string;
+  base: string;
+  head: string;
+  diff: string;
+  turns: { id: string; sha: string; purpose: TurnPurpose; summary: string | null }[];
+}
 
 export interface CodingSetup {
   entitlements: { plan: "free" | "starter" | "pro" | "max"; codingAgents: boolean; managedDeploys: boolean };
