@@ -185,7 +185,7 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
     return { type: "hello", protocol: RUNNER_PROTOCOL, name, platform: platform(), version: VERSION, drivers: [], agents: reported.map((a) => ({ ...a, supported: true })), active: activeIds() };
   };
   /** Sends `status` when the agents changed (or always, when the server asked). */
-  const status = async (send: (m: RunnerMessage) => void, force: boolean) => {
+  const sendStatus = async (send: (m: RunnerMessage) => void, force: boolean) => {
     const now = await probe();
     if (!force && !probesDiffer(now, reported)) return;
     reported = now;
@@ -232,7 +232,7 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
           // Heartbeats keep the leases on held jobs; without them shipwith hands the work to another runner.
           beat = setInterval(() => send({ type: "heartbeat", active: activeIds() }), 20_000);
           // A sign-in or update on this machine shows up within a minute, without a reconnect.
-          watch = setInterval(() => void status(send, false).catch(() => {}), 60_000);
+          watch = setInterval(() => void sendStatus(send, false).catch(() => {}), 60_000);
         });
         ws.addEventListener("message", async (ev) => {
           let m: ServerToRunner;
@@ -247,7 +247,7 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
             finish({ code: m.type === "revoked" ? 4401 : 4426, reason: m.message });
             return;
           }
-          if (m.type === "probe") await status(send, true);
+          if (m.type === "probe") await sendStatus(send, true);
           if (m.type === "cancel") {
             chats.get(m.jobId)?.ctrl.abort();
             const h = held.get(m.jobId);
