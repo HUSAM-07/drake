@@ -1,7 +1,8 @@
 # Checks every pull request and push to main, one job per layer (docs/plans/next-phase/06-testing.md
 # §8): types, core (unit, contract, replay), the server in the Workers runtime, the web app (unit in
 # Node, components in Chromium), the web build with its design guard, a packed CLI that installs and
-# runs, and the end-to-end suites against `wrangler dev` and the fake vendor APIs.
+# runs, the Mac app's unit tests and bundle, and the end-to-end suites against `wrangler dev` and
+# the fake vendor APIs.
 name: ci
 
 on:
@@ -87,6 +88,21 @@ jobs:
           npm install "$GITHUB_WORKSPACE/apps/cli/"shipwith-*.tgz
           npx shipwith --version
           npx shipwith --help >/dev/null
+
+  # The Mac app on Linux: its unit tests (shell env, runner supervisor, origin rules) and the
+  # main/preload bundle with the CLI's runner.mjs. Packaging and the smoke test need macOS
+  # (release-desktop.yml).
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @shipwith/desktop test
+      - run: pnpm --filter shipwith build
+      - run: pnpm --filter @shipwith/desktop build
 
   e2e:
     needs: [core, server]
