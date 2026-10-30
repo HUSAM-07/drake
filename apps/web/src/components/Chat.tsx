@@ -32,7 +32,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { AddMenu, GoalChip, MicButton, ModelMenu, PermissionMenu, type ComposerControls } from "./chat/ComposerTools";
+import { ConnectionBanner } from "./chat/ConnectionBanner";
+import { AddMenu, BotModelPicker, GoalChip, MicButton, PermissionMenu, type ComposerControls } from "./chat/ComposerTools";
 import { MessageActions } from "./chat/MessageActions";
 import { useBotActions } from "./BotActions";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -42,7 +43,7 @@ import { useChatAttachments } from "../lib/preview";
 import { ComposerStatus } from "./chat/ComposerStatus";
 import { RunStatus } from "./chat/RunStatus";
 import { ShareMenu } from "./chat/ShareMenu";
-import { approvalLabel, isWidgetData, type Approval, type Attachment, type BotSummary, type BrowserResult, type MigrationView, type RunRecord, type SupabaseStatus, type ToolCall, type WidgetData } from "@shipwith/core";
+import { approvalLabel, isWidgetData, joinDriverId, LEGACY_PROVIDERS, type Approval, type Attachment, type BotSummary, type BrowserResult, type MigrationView, type RunRecord, type SupabaseStatus, type ToolCall, type WidgetData } from "@shipwith/core";
 import type { Entry } from "../lib/api";
 import { api } from "../lib/api";
 import { ACCEPTED_IMAGES, prepareImage } from "../lib/images";
@@ -782,7 +783,7 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
           ),
           right: (
             <>
-              <ModelMenu bot={bot} />
+              <BotModelPicker bot={bot} />
               <MicButton c={c} language={bot.language} />
             </>
           ),
@@ -805,13 +806,13 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
               </span>
             </div>
           ) : (
-            <Link to={`/app/settings/marketplace/${provider}`} className="flex items-center justify-between gap-3 rounded-2xl bg-card px-4 py-2.5 text-[13px] ring-1 ring-border hover:text-foreground">
+            <Link to={`/app/settings/models/new?source=${encodeURIComponent(joinDriverId(LEGACY_PROVIDERS[provider].driver, LEGACY_PROVIDERS[provider].flavor))}`} className="flex items-center justify-between gap-3 rounded-2xl bg-card px-4 py-2.5 text-[13px] ring-1 ring-border hover:text-foreground">
               <span className="text-foreground-2">
                 Connect your {providerLabel(provider)} {provider === "litellm" ? "proxy" : "key"} so {bot.name} can reply.
               </span>
               <span className="shrink-0 font-medium">Connect →</span>
             </Link>
-          ))
+          )) || <ConnectionBanner bot={bot} />
         }
       />
     </div>

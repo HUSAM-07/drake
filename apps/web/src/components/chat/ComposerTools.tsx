@@ -1,18 +1,18 @@
 // The composer's toolbar for an agent chat: Add (files, goal, plan mode, connectors),
-// Permission (how much the agent may do without asking), Model, and voice input.
+// Permission (how much the agent may do without asking), Model (the shared ModelPicker), and voice input.
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { modelLabel, type BotSummary, type ModelVendor, type PermissionMode, type ProviderId } from "@shipwith/core";
-import { useNavigate } from "react-router-dom";
-import { ChevronDown, Copy, Gauge, GitBranch, LayoutGrid, ListChecks, Mic, Paperclip, Plus, Route, Search, ShieldCheck, Sparkles, Target, X, type IconComponent } from "@/components/icons";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { modelLabel, type BotSummary, type PermissionMode } from "@shipwith/core";
+import { Gauge, GitBranch, ListChecks, Mic, Paperclip, Plus, Route, ShieldCheck, Target, X, type IconComponent } from "@/components/icons";
 import { IntegrationLogo } from "../IntegrationLogo";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { api, type GoogleStatus } from "../../lib/api";
-import { PROVIDER_MENU, providerLabel, providerModels, recommendedFor, VENDORS, vendorOf, type ModelChoice } from "../../lib/models";
-import { ProviderMark, ProviderTile } from "../ProviderMark";
+import { api, type ConnectionView, type GoogleStatus } from "../../lib/api";
+import { SHARED_OPENROUTER } from "../../lib/connections";
+import { botProviderOf, botSelection } from "../../lib/connections.logic";
 import { actions, toast, useStore } from "../../lib/store";
+import { ModelPicker } from "./ModelPicker/ModelPicker";
+import { usePickerSources } from "./ModelPicker/usePickerSources";
 import { Modal } from "../controls";
 
 /** What the toolbar can do to the composer it sits in. */
@@ -205,193 +205,30 @@ export function PermissionMenu({ bot }: { bot: BotSummary }) {
 
 // ---------------------------------------------------------------- Model
 
-function VendorMark({ vendor, size = 15 }: { vendor: ModelVendor | "all"; size?: number }) {
-  if (vendor === "anthropic") return <IntegrationLogo name="claude" size={size} />;
-  if (vendor === "openai") return <IntegrationLogo name="openai" size={size} />;
-  if (vendor === "google") return <IntegrationLogo name="gemini" size={size} />;
-  if (vendor === "all") return <LayoutGrid size={size} />;
-  return <Sparkles size={size} />;
-}
-
 /**
- * The model menu. The rail's top section picks who serves the model (OpenRouter, or Anthropic,
- * OpenAI, xAI or a LiteLLM proxy on the account's own key); for OpenRouter, the section below
- * narrows its catalogue by vendor. A provider without a key offers to connect one.
+ * The bot's model, in the shared picker. Bots still store a provider name and a model id (a
+ * ModelSelection replaces them later), so a connection a bot can't name yet is listed but disabled.
+ * Chat history is shipwith's own, so a bot may switch connections between turns: no lock here.
  */
-export function ModelMenu({ bot }: { bot: BotSummary }) {
-  const navigate = useNavigate();
-  const me = useStore((s) => s.me);
-  const statuses = me?.providers;
-  const currentProvider: ProviderId = bot.provider ?? "openrouter";
-  const current = bot.model ?? null;
-  const [open, setOpen] = useState(false);
-  const [provider, setProvider] = useState<ProviderId>(currentProvider);
-  const [vendor, setVendor] = useState<ModelVendor | "all">("all");
-  const [q, setQ] = useState("");
-  const [live, setLive] = useState<ModelChoice[]>([]);
-  const [loading, setLoading] = useState(false);
-  const connected = statuses?.[provider]?.connected ?? provider === "openrouter";
-  // A direct provider's key may not reach every recommended model: once its list is in, keep those it can.
-  const recommended = useMemo(() => {
-    const r = recommendedFor(provider);
-    return provider !== "openrouter" && live.length ? r.filter((m) => live.some((l) => l.id === m.id)) : r;
-  }, [provider, live]);
-  const label = recommendedFor(currentProvider).find((m) => m.id === current)?.label ?? (current ? (currentProvider === "litellm" ? current : modelLabel(current)) : "Default model");
-
-  useEffect(() => {
-    if (open) setProvider(currentProvider);
-    else setQ("");
-    // The Claude plan follows your runner, which comes and goes: check again on every open.
-    if (open && me)
-      api
-        .modelProviders()
-        .then((providers) => actions.setMe({ ...me, providers }))
-        .catch(() => {});
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    setLive([]);
-    if (!open || !connected) return;
-    let alive = true;
-    setLoading(true);
-    providerModels(provider)
-      .then((m) => alive && setLive(m))
-      .finally(() => alive && setLoading(false));
-    return () => {
-      alive = false;
-    };
-  }, [open, provider, connected]);
-
-  const list = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    // OpenRouter's catalogue is huge, so it shows only on search; a direct provider's own list is short.
-    const extra = live.filter((m) => !recommended.some((r) => r.id === m.id));
-    const pool = needle || provider !== "openrouter" ? [...recommended, ...extra] : recommended;
-    return pool.filter((m) => (provider !== "openrouter" || vendor === "all" || vendorOf(m.id) === vendor) && (!needle || `${m.label} ${m.id}`.toLowerCase().includes(needle))).slice(0, 60);
-  }, [q, live, vendor, provider, recommended]);
-
-  const pick = (id: string) => {
-    setOpen(false);
-    if (id === current && provider === currentProvider) return;
-    const name = recommended.find((m) => m.id === id)?.label ?? id;
-    updateBot(bot, { model: id, provider }, `${bot.name} now runs on ${name}${provider === "openrouter" ? "" : ` via ${providerLabel(provider)}`}`);
-  };
-  const railBtn = (on: boolean) => cn("flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent", on && "bg-accent text-foreground");
-
+export function BotModelPicker({ bot }: { bot: BotSummary }) {
+  const unusable = useCallback((c: ConnectionView) => (botProviderOf(c) || c.id === SHARED_OPENROUTER ? null : `Chat doesn't run on ${c.label} yet`), []);
+  const { sources, loading, failed } = usePickerSources(unusable);
+  const value = useMemo(() => botSelection(bot, sources.map((s) => s.conn)), [bot, sources]);
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button type="button" className={toolBtn} aria-label={`Model: ${label}${currentProvider === "openrouter" ? "" : ` via ${providerLabel(currentProvider)}`}`}>
-          {currentProvider !== "openrouter" && <ProviderMark provider={currentProvider} size={13} />}
-          <span className="max-w-[130px] truncate">{label}</span>
-          <ChevronDown size={13} className={cn("transition-transform", open && "rotate-180")} />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent
-        side="top"
-        align="end"
-        sideOffset={10}
-        collisionPadding={12}
-        // Focus the search, not the first rail button (its focus ring would read as the selection).
-        onOpenAutoFocus={(e) => {
-          e.preventDefault();
-          (e.currentTarget as HTMLElement | null)?.querySelector<HTMLInputElement>("input")?.focus();
-        }}
-        // flex-row and gap-0 override PopoverContent's own flex-col and gap: the rail sits beside the list.
-        className="h-[min(420px,62dvh)] w-[min(380px,calc(100vw-1.5rem))] flex-row gap-0 overflow-hidden rounded-2xl p-0"
-      >
-        <div className="flex w-11 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-border bg-card py-2" role="group" aria-label="Providers">
-          {PROVIDER_MENU.map((p) => (
-            <button key={p.id} type="button" title={`${p.label}: ${p.note}`} aria-label={p.label} aria-pressed={provider === p.id} onClick={() => setProvider(p.id)} className={cn(railBtn(provider === p.id), "relative")}>
-              <ProviderMark provider={p.id} />
-              {statuses?.[p.id]?.connected && p.id !== "openrouter" && <span className="absolute right-1 bottom-1 h-1.5 w-1.5 rounded-full bg-success ring-2 ring-card" aria-hidden />}
-            </button>
-          ))}
-          {provider === "openrouter" && connected && (
-            <>
-              <span className="my-1 h-px w-6 shrink-0 bg-border" aria-hidden />
-              {VENDORS.map((v) => (
-                <button key={v.id} type="button" title={v.label} aria-label={`OpenRouter: ${v.label}`} aria-pressed={vendor === v.id} onClick={() => setVendor(v.id)} className={railBtn(vendor === v.id)}>
-                  <VendorMark vendor={v.id} />
-                </button>
-              ))}
-            </>
-          )}
-        </div>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-            <span className="shrink-0 text-[12px] text-muted-foreground">{providerLabel(provider)}</span>
-            {connected && (
-              <label className="ml-auto flex min-w-0 flex-1 items-center gap-1.5 text-muted-foreground">
-                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Quick search" className="min-w-0 flex-1 bg-transparent text-right text-[13px] text-foreground outline-none placeholder:text-muted-foreground" />
-                <Search size={13} />
-              </label>
-            )}
-          </div>
-          {!connected && provider === "claude-code" ? (
-            <PlanSetup botName={bot.name} update={!!statuses?.["claude-code"]?.update} />
-          ) : !connected ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-              <ProviderTile provider={provider} size={40} />
-              <p className="text-[13px] text-foreground-2">{provider === "litellm" ? "Point shipwith at your LiteLLM proxy to use its models." : `Add your ${providerLabel(provider)} key to run ${bot.name} on its models. You pay ${providerLabel(provider)} directly.`}</p>
-              <button
-                type="button"
-                className="btn btn-primary h-9 text-[13px]"
-                onClick={() => {
-                  setOpen(false);
-                  navigate(`/app/settings/marketplace/${provider}`);
-                }}
-              >
-                Connect {providerLabel(provider)}
-              </button>
-            </div>
-          ) : (
-            <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
-              {list.map((m) => {
-                const on = m.id === current && provider === currentProvider;
-                return (
-                  <button key={m.id} type="button" onClick={() => pick(m.id)} className={cn("flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-accent", on && "bg-accent")}>
-                    {provider === "openrouter" ? <VendorMark vendor={vendorOf(m.id)} size={14} /> : <ProviderMark provider={provider} size={14} />}
-                    <span className="min-w-0 flex-1 truncate text-[14px]">{m.label}</span>
-                    {m.tier && <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">{m.tier}</span>}
-                    <span className={cn("flex h-4 w-4 shrink-0 items-center justify-center rounded-full border", on ? "border-foreground" : "border-strong")}>{on && <span className="h-2 w-2 rounded-full bg-foreground" />}</span>
-                  </button>
-                );
-              })}
-              {list.length === 0 && <p className="px-3 py-6 text-center text-[13px] text-muted-foreground">{loading ? `Loading ${providerLabel(provider)}'s models…` : q ? "No model matches." : "No models found on this key."}</p>}
-              {provider === "claude-code" && (
-                <p className="px-2.5 pt-2 pb-1 text-[12px] leading-snug text-muted-foreground">
-                  Runs in your own Claude Code on {statuses?.["claude-code"]?.runner ?? "your runner"}
-                  {statuses?.["claude-code"]?.account ? ` (${statuses["claude-code"].account})` : ""}. Routines, heartbeats and webhooks run on your API provider.
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-/** The Claude plan before a runner is there: how to start one. We never hold the plan's sign-in. */
-function PlanSetup({ botName, update }: { botName: string; update: boolean }) {
-  const cmd = "npx shipwith@latest runner";
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-      <ProviderTile provider="claude-code" size={40} />
-      <p className="text-[13px] text-foreground-2">
-        {update ? "Your runner's shipwith CLI is too old to answer chat. Restart it to update:" : `${botName} can answer in your own Claude Code, on your Claude plan. On the machine where you're signed in to Claude Code, run:`}
-      </p>
-      <button
-        type="button"
-        className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 font-mono text-[12px] text-foreground transition-colors hover:bg-accent"
-        onClick={() => void navigator.clipboard?.writeText(cmd).then(() => toast("Copied"), () => {})}
-        aria-label={`Copy ${cmd}`}
-      >
-        {cmd}
-        <Copy size={13} className="text-muted-foreground" />
-      </button>
-      <p className="text-[12px] text-muted-foreground">Your commands and file edits there ask you first, here in chat.</p>
-    </div>
+    <ModelPicker
+      sources={sources}
+      value={value}
+      loading={loading}
+      failed={failed}
+      placeholder={bot.model ? modelLabel(bot.model) : "Default model"}
+      onChange={([sel]) => {
+        const source = sources.find((s) => s.conn.id === sel?.connectionId);
+        const provider = source ? (source.conn.id === SHARED_OPENROUTER ? "openrouter" : botProviderOf(source.conn)) : null;
+        if (!sel || !source || !provider || (sel.model === bot.model && provider === (bot.provider ?? "openrouter"))) return;
+        const name = source.models?.find((m) => m.id === sel.model)?.label ?? modelLabel(sel.model);
+        void updateBot(bot, { model: sel.model, provider }, `${bot.name} now runs on ${name} via ${source.conn.label}`);
+      }}
+    />
   );
 }
 

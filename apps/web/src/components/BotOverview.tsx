@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { PERMISSIONS } from "./chat/ComposerTools";
 import { IntegrationTile } from "./IntegrationLogo";
 import { api } from "../lib/api";
-import { useConnections, type AppId, type Connection } from "../lib/connections";
+import { useAppConnections, type AppId, type Connection } from "../lib/connections";
 import { useStore } from "../lib/store";
 import { timeAgo } from "./ui";
 
@@ -78,7 +78,7 @@ export function BotOverview({ bot, onTab }: { bot: BotSummary; onTab: (tab: "Pro
   const [ctx, setCtx] = useState<(ContextMapData & { defaultModel: string }) | null>(null);
   const [runs, setRuns] = useState<RunRecord[] | null>(null);
   const [tasks, setTasks] = useState<CodingTask[] | null>(null);
-  const connections = useConnections();
+  const connections = useAppConnections();
 
   useEffect(() => {
     api.context(bot.id).then(setCtx, () => setCtx(null));

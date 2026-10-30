@@ -72,6 +72,8 @@ import {
   SlidersHorizontal as PSlidersHorizontal,
   Sparkle as PSparkle,
   SquaresFour as PSquaresFour,
+  Star as PStar,
+  Plugs as PPlugs,
   Stack as PStack,
   Stop as PStop,
   Sun as PSun,
@@ -228,6 +230,8 @@ export const Sparkle = icon(PSparkle, "Sparkle");
 export const Sparkles = icon(PSparkle, "Sparkles");
 export const Square = icon(PStop, "Square");
 export const SquareKanban = icon(PKanban, "SquareKanban");
+export const Star = icon(PStar, "Star");
+export const Plugs = icon(PPlugs, "Plugs");
 export const Sun = icon(PSun, "Sun");
 export const Table2 = icon(PTable, "Table2");
 export const Terminal = icon(PTerminalWindow, "Terminal");
