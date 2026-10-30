@@ -69,6 +69,34 @@ async function bytes(path: string): Promise<ArrayBuffer> {
   return res.arrayBuffer();
 }
 
+/** A port listening on the computer (apps/server/src/preview/proxy.ts). */
+export interface PreviewServer {
+  port: number;
+  process: string | null;
+  pid: number | null;
+  cwd: string | null;
+  /** Bound to 0.0.0.0; a 127.0.0.1-only server can't be previewed. */
+  reachable: boolean;
+}
+export interface PreviewServers {
+  state: "running" | "sleeping" | "unavailable";
+  servers: PreviewServer[];
+}
+/** `enterUrl` works for a minute: it sets the preview's cookie and redirects to `path`. */
+export interface PreviewLink {
+  port: number;
+  path: string;
+  origin: string;
+  host: string;
+  enterUrl: string;
+}
+export interface PreviewShot {
+  attachment: Attachment | null;
+  title: string;
+  label: string;
+  console: { type: string; text: string }[];
+}
+
 export type Entry = TranscriptEntry & { seq?: number };
 
 /** The Queue view: each agent's active run, waiting wakes and its runs over the last day. */
@@ -288,6 +316,9 @@ export const api = {
   files: (path: string) => req<{ name: string; type: "file" | "dir"; size?: number }[]>("GET", `/api/computer/files?path=${encodeURIComponent(path)}`),
   rawFile: (path: string) => bytes(`/api/computer/raw?path=${encodeURIComponent(path)}`),
   sleepComputer: () => req("POST", "/api/computer/sleep"),
+  previewServers: () => req<PreviewServers>("GET", "/api/computer/servers"),
+  openPreview: (port: number, path = "/") => req<PreviewLink>("POST", "/api/computer/previews", { port, path }),
+  previewScreenshot: (b: { port: number; path: string; width: number; height: number }) => req<PreviewShot>("POST", "/api/computer/previews/screenshot", b),
 
   google: () => req<GoogleStatus>("GET", "/api/connectors/google"),
   startGoogle: () => req<{ url: string }>("POST", "/api/connectors/google/start"),

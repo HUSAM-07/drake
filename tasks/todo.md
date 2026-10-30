@@ -78,3 +78,16 @@ end of turn.
   - `supabase` stays local-only (Postgres).
   - The full e2e run without `E2E_ONLY`: images, tools, widgets, notifications. It reuses the CI
     harness but isn't wired in, because it hasn't been run headless yet.
+
+## P4 · Previews (04-previews.md §7)
+
+- [x] Preview origin `c-<key>-<port>.<PREVIEW_DOMAIN>` (`apps/server/src/preview/`): 60 s `pv1` ticket →
+      `__Host-swp` Partitioned cookie per label, hardening headers. No KV: the cookie is a signed grant naming
+      the account, and the Computer re-checks its preview key.
+- [x] `Computer.fetch` proxy via `getTcpPort(port).fetch` (Host → `localhost:<port>`, WebSockets bridged so
+      HMR counts as activity), `ss` discovery, `/api/computer/servers` and `/previews(/screenshot)`.
+- [x] Panel (`components/preview/*`) on Computer → Preview and beside the chat; agent tools `preview_url`,
+      `preview_screenshot`, `preview_console`. Tests: `apps/server/test/preview-router.test.ts`,
+      `apps/web/src/lib/preview.test.ts`. Vite HMR verified through the proxy in local `wrangler dev`.
+- [ ] Deploy needs O3: wildcard DNS and a certificate for `*.preview.shipwith.si`, the Worker route, then
+      `PREVIEW_DOMAIN` in the top-level vars (previews stay off until it's set). Then check a real container.
