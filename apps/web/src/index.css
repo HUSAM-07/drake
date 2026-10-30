@@ -576,6 +576,30 @@
   }
 }
 
+/* ---------------------------------------------------------------- Mac app (apps/desktop)
+   Its window has no title bar. A strip along the top drags the window (clicks pass through it,
+   and controls carve themselves out of the drag area), and the sidebar header clears the traffic
+   lights. lib/desktop.ts sets [data-desktop] and adds the strip. */
+[data-desktop] {
+  --desktop-titlebar-inset: 36px;
+}
+.desktop-titlebar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 60;
+  height: var(--desktop-titlebar-inset);
+  pointer-events: none;
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+[data-desktop] :is(button, a, input, textarea, select, [role="button"], [role="menuitem"], [role="tab"], [contenteditable="true"]) {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+[data-desktop] [data-slot="sidebar-header"] {
+  padding-top: var(--desktop-titlebar-inset);
+}
+
 /* ---------------------------------------------------------------- components */
 @layer components {
   /* Page canvas. (Was the glass wallpaper; now plain paper.) */

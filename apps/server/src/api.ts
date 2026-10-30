@@ -69,6 +69,7 @@ import { catalogPublic, connectionsApi } from "./connections/routes";
 import { mcpPublic } from "./mcp";
 import { listNotifications, markNotificationsRead, pruneNotifications } from "./notifications";
 import { runMaintenance } from "./maintenance";
+import { previewApi } from "./preview/api";
 
 export const app = new Hono<AppEnv>();
 
@@ -1212,6 +1213,8 @@ api.get("/computer/raw", async (c) => {
   }
 });
 api.post("/computer/sleep", async (c) => c.json(await computer(c).sleep()));
+// Live previews of the computer's dev servers (preview/api.ts, preview/router.ts).
+api.route("/computer", previewApi);
 
 // ---------------------------------------------------------------- connectors
 

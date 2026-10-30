@@ -119,6 +119,10 @@ import {
   SpeakerHigh as PSpeakerHigh,
   Waveform as PWaveform,
   Monitor as PMonitor,
+  Camera as PCamera,
+  DeviceMobile as PDeviceMobile,
+  DeviceTablet as PDeviceTablet,
+  DeviceRotate as PDeviceRotate,
   TextB as PTextB,
   TextItalic as PTextItalic,
   TextStrikethrough as PTextStrikethrough,
@@ -270,6 +274,10 @@ export const UsersThree = icon(PUsersThree, "UsersThree");
 export const Volume2 = icon(PSpeakerHigh, "Volume2");
 export const Waveform = icon(PWaveform, "Waveform");
 export const Monitor = icon(PMonitor, "Monitor");
+export const Camera = icon(PCamera, "Camera");
+export const Smartphone = icon(PDeviceMobile, "Smartphone");
+export const Tablet = icon(PDeviceTablet, "Tablet");
+export const RotateDevice = icon(PDeviceRotate, "RotateDevice");
 export const Bold = icon(PTextB, "Bold");
 export const Italic = icon(PTextItalic, "Italic");
 export const Strikethrough = icon(PTextStrikethrough, "Strikethrough");

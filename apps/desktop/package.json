@@ -1,0 +1,27 @@
+{
+  "name": "@shipwith/desktop",
+  "productName": "shipwith",
+  "version": "0.1.0",
+  "description": "shipwith for Mac: your machine as an always-on runner, from the menu bar.",
+  "private": true,
+  "author": "shipwith",
+  "homepage": "https://shipwith.si",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "tsup && node scripts/copy-runner.mjs",
+    "dev": "pnpm --filter shipwith build && tsup --watch --onSuccess \"electron .\"",
+    "dist": "pnpm build && electron-builder --mac --arm64 --publish never -c.mac.identity=-",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@shipwith/core": "workspace:*",
+    "@types/node": "22.20.5",
+    "electron": "45.1.0",
+    "electron-builder": "26.18.0",
+    "electron-updater": "6.8.11",
+    "tsup": "8.5.1",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7"
+  }
+}

@@ -226,6 +226,17 @@ async function runTool(name: string, args: Record<string, unknown>, rt: ToolRunt
         const r = await rt.browser(String(args.url ?? ""), Array.isArray(args.actions) ? (args.actions as any) : []);
         return { ok: true, output: truncate(r.output, MAX_OUTPUT), data: r.data };
       }
+      case "preview_url":
+      case "preview_screenshot":
+      case "preview_console": {
+        if (!rt.preview) return { ok: false, output: "Previews aren't available on this server." };
+        const port = args.port == null ? undefined : Number(args.port);
+        const path = args.path == null ? undefined : String(args.path);
+        if (name === "preview_url") return { ok: true, output: await rt.preview.url(Number(port), path) };
+        if (name === "preview_console") return { ok: true, output: truncate(await rt.preview.console(Number(port), path), MAX_OUTPUT) };
+        const r = await rt.preview.screenshot({ port, url: args.url == null ? undefined : String(args.url), path, width: args.width == null ? undefined : Number(args.width) });
+        return { ok: true, output: truncate(r.output, MAX_OUTPUT), data: r.data };
+      }
       default:
         if ((GOOGLE_TOOLS as readonly string[]).includes(name)) {
           if (!rt.google) return { ok: false, output: "Google isn't set up on this server." };

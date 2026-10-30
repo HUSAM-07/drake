@@ -1,0 +1,272 @@
+// The shipwith Mac app: a window on app.shipwith.si, this Mac as an always-on runner, and a menu
+// bar item. Closing the window keeps the runner online; Quit stops it. Design:
+// docs/plans/next-phase/05-desktop.md.
+import { app, type BrowserWindow, Menu } from "electron";
+import { execFile, spawn } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { hostname, userInfo } from "node:os";
+import { join } from "node:path";
+import type { DesktopRunnerStatus, RunnerFdConfig } from "@shipwith/core";
+import { CH } from "./channels";
+import { API_URL, APP_URL, isDev, SCHEME, SMOKE_TEST } from "./config";
+import { registerIpc } from "./ipc";
+import { deepLinkTarget } from "./origin";
+import { forgetRunner, loadPrefs, loadRunner, savePrefs, saveRunner } from "./pairing";
+import { PreviewManager } from "./preview";
+import { type RunnerChild, RunnerSupervisor } from "./runner";
+import { hydrateEnv } from "./shell-env";
+import { MenuBar } from "./tray";
+import { Updater } from "./updates";
+import { createWindow } from "./window";
+
+// `pnpm dev` keeps its own profile (and scheme, config.ts) so it runs beside the installed app.
+if (isDev) {
+  app.setPath("userData", join(app.getPath("appData"), "shipwith-dev"));
+  app.setAppLogsPath(join(app.getPath("home"), "Library/Logs/shipwith-dev"));
+}
+// Dev: SHIPWITH_REMOTE_DEBUGGING_PORT=9223 opens the window to DevTools-protocol scripts.
+if (isDev && process.env.SHIPWITH_REMOTE_DEBUGGING_PORT) app.commandLine.appendSwitch("remote-debugging-port", process.env.SHIPWITH_REMOTE_DEBUGGING_PORT);
+
+let win: BrowserWindow | null = null;
+let quitting = false;
+let pendingLink: string | null = null;
+let runnerEnv: NodeJS.ProcessEnv = process.env;
+
+// ------------------------------------------------------------------ logs
+
+const logFile = join(app.getPath("logs"), "main.log");
+function log(line: string) {
+  const stamped = `${new Date().toISOString()} ${line}\n`;
+  if (isDev) process.stdout.write(stamped);
+  try {
+    appendFileSync(logFile, stamped);
+  } catch {
+    // logs are best effort
+  }
+}
+try {
+  mkdirSync(app.getPath("logs"), { recursive: true });
+  if (existsSync(logFile) && statSync(logFile).size > 2_000_000) writeFileSync(logFile, "");
+} catch {
+  // ignore
+}
+
+// ------------------------------------------------------------------ single instance, deep links
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", (_e, argv) => {
+    const link = argv.find((a) => a.startsWith(`${SCHEME}://`));
+    if (link) openLink(link);
+    else showWindow();
+  });
+  app.on("open-url", (e, url) => {
+    e.preventDefault();
+    if (app.isReady()) openLink(url);
+    else pendingLink = url;
+  });
+  if (isDev && process.argv[1]) app.setAsDefaultProtocolClient(SCHEME, process.execPath, [process.argv[1]]);
+  else app.setAsDefaultProtocolClient(SCHEME);
+  void app.whenReady().then(boot);
+}
+
+function openLink(link: string) {
+  const target = deepLinkTarget(link, SCHEME, APP_URL);
+  if (!target) return log(`ignored link ${link}`);
+  showWindow();
+  void win?.loadURL(target);
+}
+
+function showWindow() {
+  if (!win || win.isDestroyed()) win = makeWindow();
+  if (app.dock && !app.dock.isVisible()) void app.dock.show();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+// ------------------------------------------------------------------ runner child
+
+/** Where runner.mjs is: copied into the app (unpacked from the asar so Node's ESM loader reads a real file), or apps/cli/dist in dev. */
+function runnerScript(): string {
+  if (isDev) return join(app.getAppPath(), "../cli/dist/runner.mjs");
+  return join(app.getAppPath().replace(/app\.asar$/, "app.asar.unpacked"), "runner/runner.mjs");
+}
+
+const runnerLog = join(app.getPath("logs"), "runner.log");
+/** The runner's name: the one the web app registered it under (window.ts gives the renderer the same). */
+const machineName = hostname().replace(/\.local$/, "");
+
+function launchRunner(config: RunnerFdConfig): RunnerChild {
+  const child = spawn(process.execPath, [runnerScript(), "--config-fd", "3"], {
+    env: { ...runnerEnv, ELECTRON_RUN_AS_NODE: "1" },
+    // stdin, stdout, stderr, the config pipe (fd 3), the IPC channel for status (fd 4).
+    stdio: ["ignore", "pipe", "pipe", "pipe", "ipc"],
+    // Its own process group, so stopping it also stops the agents it started.
+    detached: true,
+  });
+  const toLog = (d: Buffer) => {
+    for (const l of d.toString("utf8").split("\n")) if (l.trim()) appendFileSync(runnerLog, `${new Date().toISOString()} ${l}\n`);
+  };
+  child.stdout?.on("data", toLog);
+  child.stderr?.on("data", toLog);
+  child.on("error", (err) => log(`runner spawn error: ${err.message}`));
+  // The secret goes over the pipe, never argv or env.
+  const pipe = child.stdio[3] as NodeJS.WritableStream;
+  pipe.end(JSON.stringify(config));
+  return {
+    on: (event: "message" | "exit", cb: (...a: never[]) => void) => child.on(event, cb as never),
+    kill: (signal) => {
+      try {
+        process.kill(-child.pid!, signal);
+      } catch {
+        child.kill(signal);
+      }
+    },
+  } as RunnerChild;
+}
+
+function broadcastRunner(s: DesktopRunnerStatus) {
+  menuBar?.setRunner(s);
+  win?.webContents.send(CH.runnerOnStatus, s);
+  if (s.state !== "starting") log(`runner ${s.state}${s.error ? `: ${s.error}` : ""}`);
+}
+
+const supervisor = new RunnerSupervisor({
+  launch: launchRunner,
+  onStatus: broadcastRunner,
+  onRevoked: () => forgetRunner(),
+  log: (line) => appendFileSync(runnerLog, `${new Date().toISOString()} ${line}\n`),
+});
+
+const runnerApi = {
+  status: () => supervisor.status,
+  async pair({ runnerId, secret }: { runnerId: string; secret: string }) {
+    saveRunner({ apiUrl: API_URL, runnerId, secret });
+    await supervisor.start({ apiUrl: API_URL, runnerId, secret, name: machineName });
+  },
+  async unpair() {
+    forgetRunner();
+    await supervisor.clear();
+  },
+  async pause(on: boolean) {
+    savePrefs({ paused: on });
+    await supervisor.pause(on);
+  },
+};
+
+// ------------------------------------------------------------------ boot
+
+let menuBar: MenuBar | null = null;
+let previews: PreviewManager | null = null;
+let updater: Updater | null = null;
+
+function makeWindow(): BrowserWindow {
+  const w = createWindow(app.getVersion());
+  // Close keeps the runner online: the window hides and the app lives in the menu bar.
+  w.on("close", (e) => {
+    if (quitting) return;
+    e.preventDefault();
+    w.hide();
+    app.dock?.hide();
+  });
+  w.on("closed", () => {
+    if (win === w) win = null;
+  });
+  previews = new PreviewManager(w, (ev) => w.webContents.send(CH.previewOnEvent, ev));
+  return w;
+}
+
+function shellExec(file: string, args: string[], timeoutMs: number): Promise<string | null> {
+  return new Promise((resolve) => {
+    execFile(file, args, { timeout: timeoutMs, maxBuffer: 1024 * 1024, env: process.env }, (err, stdout) => resolve(err && !stdout ? null : stdout));
+  });
+}
+
+async function boot() {
+  const hydrated = await hydrateEnv({ env: process.env, exec: shellExec, shell: process.env.SHELL || userInfo().shell || undefined });
+  runnerEnv = hydrated.env;
+  log(`PATH from ${hydrated.source}`);
+
+  Menu.setApplicationMenu(appMenu());
+  win = makeWindow();
+
+  updater = new Updater(
+    (s) => {
+      menuBar?.setUpdate(s);
+      win?.webContents.send(CH.updatesOnState, s);
+    },
+    () => supervisor.stop(),
+    log,
+  );
+  registerIpc({
+    win: () => win,
+    get previews() {
+      return previews!;
+    },
+    updater,
+    runner: runnerApi,
+  });
+  menuBar = new MenuBar({
+    open: showWindow,
+    pause: (on) => void runnerApi.pause(on),
+    checkUpdates: () => void updater?.check(),
+    installUpdate: () => void updater?.install(),
+    quit: () => app.quit(),
+  });
+  updater.schedule();
+
+  if (SMOKE_TEST) return smokeTest();
+
+  const saved = loadRunner(API_URL);
+  if (loadPrefs().paused) await supervisor.pause(true);
+  if (saved) await supervisor.start({ apiUrl: API_URL, runnerId: saved.runnerId, secret: saved.secret, name: machineName });
+  else broadcastRunner(supervisor.status);
+  if (pendingLink) openLink(pendingLink);
+}
+
+/** `--smoke-test` (CI, on the packaged app): exit 0 once the window has painted and a runner child is alive. */
+async function smokeTest() {
+  const timeout = setTimeout(() => {
+    log("smoke test: timed out");
+    app.exit(1);
+  }, 60_000);
+  const shown = new Promise<void>((r) => (win!.isVisible() ? r() : win!.once("show", () => r())));
+  // A credential that can't connect: the runner starts, fails to reach the server and keeps retrying.
+  await supervisor.start({ apiUrl: "http://127.0.0.1:9", runnerId: "smoke-test", secret: "smoke-test" });
+  await shown;
+  await new Promise((r) => setTimeout(r, 3000));
+  const ok = supervisor.running && supervisor.status.state !== "offline";
+  log(`smoke test: window shown, runner ${supervisor.status.state}${ok ? "" : " (not running)"}`);
+  clearTimeout(timeout);
+  await supervisor.stop();
+  app.exit(ok ? 0 : 1);
+}
+
+function appMenu(): Menu {
+  return Menu.buildFromTemplate([
+    { role: "appMenu" },
+    { role: "editMenu" },
+    {
+      label: "View",
+      submenu: [{ role: "reload" }, ...(isDev ? [{ role: "toggleDevTools" } as const] : []), { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }],
+    },
+    { role: "windowMenu" },
+  ]);
+}
+
+// ------------------------------------------------------------------ lifecycle
+
+app.on("activate", showWindow);
+app.on("window-all-closed", () => {
+  // Stay in the menu bar.
+});
+
+// Quit waits for the runner to stop (SIGTERM, 5 s grace), so jobs end cleanly and no orphan keeps them.
+app.on("before-quit", (e) => {
+  quitting = true;
+  if (!supervisor.running) return;
+  e.preventDefault();
+  void supervisor.stop().finally(() => app.quit());
+});

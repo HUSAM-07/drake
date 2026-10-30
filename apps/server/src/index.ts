@@ -3,6 +3,7 @@ import { app } from "./api";
 import { dispatchApp } from "./coding-api";
 import type { Env } from "./env";
 import { runMaintenance } from "./maintenance";
+import { handlePreview, isPreviewHost } from "./preview/router";
 
 export { BotAgent } from "./do/bot";
 export { AccountHub } from "./do/hub";
@@ -34,6 +35,8 @@ const LEGACY_HOSTS = new Set(["drake.ihusam.tech", "drake.morrow-invitations.wor
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+    // Live previews (c-<key>-<port>.<PREVIEW_DOMAIN>) are their own origin; see preview/router.ts.
+    if (isPreviewHost(url.host, env)) return handlePreview(request, env);
     // Managed apps (<app>.apps.shipwith.si) are user Workers in the dispatch namespace.
     const appResponse = await dispatchApp(request, env);
     if (appResponse) return appResponse;

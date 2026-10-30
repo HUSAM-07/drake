@@ -34,6 +34,10 @@ import {
   type ProcessHost,
 } from "@shipwith/core";
 import type { Env } from "../env";
+import { KEY_HEADER, LISTENERS_COMMAND, parseListeners, PORT_HEADER, proxyToPort, type Listener, type PortHost } from "../preview/proxy";
+import { isPreviewHost } from "../preview/router";
+import { errorPage } from "../preview/pages";
+import { newPreviewKey } from "../preview/ticket";
 import { Terminals, type TerminalProcess } from "./terminal";
 
 const dec = new TextDecoder();
@@ -54,7 +58,7 @@ const MAX_NOTICES = 5;
  * taken on, so after an image change it would hide the new image; a different revision makes the
  * next wake start clean on the new image and bring /workspace back from the R2 backup.
  */
-const IMAGE_REV = "2026-10-25-claude-code";
+const IMAGE_REV = "2026-10-30-iproute2";
 /** Back up this long after the last command... */
 const BACKUP_DEBOUNCE_MS = 2 * 60_000;
 /** ...but no later than this after the first unsaved change. */
@@ -82,6 +86,9 @@ const RESTORE = [
   "mv /workspace.restoring/workspace /workspace",
   "rm -rf /workspace.restoring /workspace.previous",
 ].join("\n");
+
+/** Ports local dev probes for servers (wrangler dev's own 8787 left out). */
+const DEV_PORTS = [3000, 3001, 4000, 4173, 4321, 5000, 5173, 5174, 5175, 8000, 8080, 8888];
 
 interface Notice {
   id: number;
@@ -116,6 +123,7 @@ export class Computer extends DurableObject<Env> {
   /** The owner's terminals (Computer page → Terminal); see terminal.ts. */
   private terminals: Terminals;
   private lastTerminalTouch = 0;
+  private lastPreviewTouch = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -549,11 +557,74 @@ export class Computer extends DurableObject<Env> {
 
   // ------------------------------------------------------------- terminals
 
-  /** The Worker forwards terminal sockets here once it has checked the ticket (api.ts). */
+  /**
+   * The Worker forwards terminal sockets here once it has checked the ticket (api.ts), and preview
+   * requests once the preview router has checked the cookie (preview/router.ts). A preview request
+   * is told apart by its hostname, which only the router can forward, never by a header alone.
+   */
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    const port = request.headers.get(PORT_HEADER);
+    if (port && isPreviewHost(url.host, this.env)) return this.preview(request, Number(port), request.headers.get(KEY_HEADER));
     if (url.pathname === "/api/computer/terminal" && request.headers.get("upgrade") === "websocket") return this.terminals.connect(url);
     return new Response("not found", { status: 404 });
+  }
+
+  // ------------------------------------------------------------- previews (docs/plans/next-phase/04-previews.md)
+
+  /** This computer's preview key, the <key> in c-<key>-<port>.<preview domain>. Minted on first use. */
+  async previewKey(): Promise<string> {
+    let key = this.kvGet("preview_key");
+    if (!key) {
+      key = newPreviewKey();
+      this.kvSet("preview_key", key);
+    }
+    return key;
+  }
+
+  /**
+   * Where previews reach ports: the container, or in local dev (PREVIEW_DEV_HOST_PORTS) the
+   * developer's own localhost, so the proxy, cookies and HMR can be tried without a container.
+   */
+  private get portHost(): PortHost | null {
+    if (this.container) return this.container;
+    if (this.env.PREVIEW_DEV_HOST_PORTS !== "true") return null;
+    return { running: true, getTcpPort: () => ({ fetch: (req) => fetch(req) }) };
+  }
+
+  private async preview(request: Request, port: number, key: string | null): Promise<Response> {
+    // The router checked the cookie against the hostname's key; this checks the key is still ours.
+    if (!key || key !== this.kvGet("preview_key")) return errorPage(404, "No such preview", "This preview address is no longer valid. Open it again from shipwith.");
+    const host = this.portHost;
+    if (!host) return errorPage(503, "Previews need the cloud computer", "This server runs a virtual computer, which can't run dev servers.");
+    return proxyToPort(host, request, port, () => {
+      // An open preview keeps the computer awake; recording it once every half minute is enough.
+      if (Date.now() - this.lastPreviewTouch < 30_000) return;
+      this.lastPreviewTouch = Date.now();
+      this.touch(false);
+    });
+  }
+
+  /** Ports something listens on, for the preview panel's Servers list. Never wakes the computer, and isn't activity. */
+  async servers(): Promise<{ state: "running" | "sleeping" | "unavailable"; servers: Listener[] }> {
+    const c = this.container;
+    if (c) {
+      if (!c.running || this.waking) return { state: "sleeping", servers: [] };
+      return { state: "running", servers: parseListeners(await this.shell(LISTENERS_COMMAND).catch(() => "")) };
+    }
+    if (this.env.PREVIEW_DEV_HOST_PORTS !== "true") return { state: "unavailable", servers: [] };
+    // Local dev: no `ss` to run, so knock on the usual dev-server ports of this machine.
+    const probe = async (port: number): Promise<Listener | null> => {
+      try {
+        const res = await fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(500), redirect: "manual" });
+        await res.body?.cancel();
+        return { port, process: null, pid: null, cwd: null, reachable: true };
+      } catch {
+        return null;
+      }
+    };
+    const found = await Promise.all(DEV_PORTS.map(probe));
+    return { state: "running", servers: found.filter((l): l is Listener => !!l) };
   }
 
   /** A login shell in a real PTY, as the same user and in the same place as the agents' commands. */

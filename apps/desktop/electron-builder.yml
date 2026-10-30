@@ -1,0 +1,61 @@
+# Static electron-builder config (docs/plans/next-phase/05-desktop.md §6). Unsigned until the
+# Apple Developer account exists: CSC_IDENTITY_AUTO_DISCOVERY=false skips signing; with CSC_LINK
+# and the APPLE_API_* variables set, the same config signs and notarizes.
+appId: si.shipwith.desktop
+productName: shipwith
+artifactName: shipwith-${version}-${arch}.${ext}
+copyright: Copyright © 2026 shipwith
+electronLanguages: [en-US]
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**
+  - runner/**
+  - assets/**
+  - package.json
+  - "!**/*.map"
+# Node's ESM loader reads real files, so the runner lives beside the asar, not in it.
+asarUnpack:
+  - runner/**
+# All code is bundled into dist/ and package.json has no dependencies, so no node_modules ship.
+npmRebuild: false
+nodeGypRebuild: false
+mac:
+  target:
+    - target: dmg
+    - target: zip # Squirrel.Mac updates from the zip
+  category: public.app-category.developer-tools
+  icon: build/icon.icns
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  minimumSystemVersion: "12.0"
+  protocols:
+    - name: shipwith
+      schemes: [shipwith]
+  extendInfo:
+    NSLocalNetworkUsageDescription: shipwith previews the dev servers your agents start.
+    NSMicrophoneUsageDescription: shipwith uses the microphone for voice input when you ask it to.
+    LSApplicationCategoryType: public.app-category.developer-tools
+dmg:
+  # Finder caches DMG backgrounds by volume name, so the title carries the version.
+  title: shipwith ${version}
+  background: build/dmg-background.tiff # @1x and @2x in one file
+  iconSize: 112
+  window:
+    width: 640
+    height: 432
+  contents:
+    - x: 166
+      y: 214
+      type: file
+    - x: 474
+      y: 214
+      type: link
+      path: /Applications
+publish:
+  provider: generic
+  url: https://dl.shipwith.si/desktop
+  channel: latest
