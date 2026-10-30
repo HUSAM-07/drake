@@ -2,6 +2,46 @@
 
 Specs: `docs/plans/next-phase/`. Each phase keeps its checklist and review notes here.
 
+## P1 · Runtime layer (01-runtimes.md §9)
+
+- [x] `packages/core/src/runtime/`: types, one registry over api + agent drivers, capabilities with
+      fallbacks, option descriptors, failure reasons + `redact`. Old modules re-export.
+- [x] `openai-compatible` flavors: google, groq, deepseek, mistral, together, fireworks, cerebras,
+      ollama, lmstudio (plus openai, xai, litellm, custom). Vendor differences are `quirks`.
+- [x] `LLM.stream` for openai-compatible and anthropic; the shipwith driver streams.
+- [x] The shipwith driver and spec quick edit run on any api connection (`resolveCodingLLM`).
+- [x] Migration `0012`, `scripts/backfill-connections.mjs` and a lazy per-account migration,
+      `apps/server/src/connections/*` and the §3.3 routes; `/api/providers*` and `/api/keys/*` are adapters.
+- [x] Runner protocol v4: open agent ids, `status` / `probe { ids }`, side-effect-free probes, job failures.
+- [x] Catalog: bundled JSON, R2 copy, merge, `GET /api/catalog`, `scripts/push-catalog.mjs`.
+- [x] Roles: table, `resolveRole`, failover policy and cooldowns, deterministic handoff builder.
+- [x] Sign-in flows (server): credentials, OpenRouter PKCE, terminal on the runner.
+- [x] Tests: driver contract suite, replay reader + 11 converted fixtures, runtime unit tests, server
+      `connections.test.ts`, e2e connections checks.
+- [ ] Replace the converted fixtures with recordings from the real CLIs (`scripts/record/*`, a developer login).
+- [ ] Before deploy: apply 0012, run the backfill dry run then `--apply`, deploy the server before a protocol 4 CLI.
+
+### Review
+
+**Verified.** Root typecheck and tests green: core 18 files (3 skipped by design: the harness can't
+resume), server 57 tests in workerd (11 for connections: validation, AAD binding, scoping, delete
+blocked by roles, default roles, credentials and PKCE flows, backfill once, the `/api/keys` adapters),
+and e2e `providers` (plus the new connections checks), `subscription` (Claude plan on a protocol v4
+runner) and `coding` against `wrangler dev` with 0012 applied.
+
+**Decisions.** Old `connectors` rows migrate lazily on first read under derived ids, the same ids the
+backfill script uses, so either can run first and a deleted connection doesn't come back. OpenRouter
+jobs leave `llm.driver` unset so v3 runners still run them; other connections need protocol 4. Agent
+connections come from runner reports, since runners live in the hub DO, not D1.
+
+**Behaviour changes.** The shipwith agent streams (the e2e fixture answers SSE now). With no OpenRouter
+key it and quick edits use another api connection instead of failing. Failed Claude Code turns carry
+the redacted reason in `error` and `failure`, not in `result`. OpenAI reasoning models get
+`max_completion_tokens` and no `temperature`.
+
+**Left for later.** The runner-side PTY for terminal sign-in (the Mac app opens it locally), the web UI
+(P2), ACP/OpenCode/Cursor (P7).
+
 ## P6 · Testing infrastructure (06-testing.md §9)
 
 - [x] `apps/server`: Workers-runtime tests (`@cloudflare/vitest-plugin` 1.4.11, the renamed
