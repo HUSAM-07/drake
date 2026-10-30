@@ -142,6 +142,8 @@ export interface ProjectAgent {
   /** local: the runner to use (null = any connected runner that has the driver). */
   runnerId: string | null;
   model: string | null;
+  /** shipwith driver: the api connection it runs on (unset: OpenRouter, else the account's first api connection). */
+  connectionId?: string | null;
 }
 
 export interface ProjectDeploy {

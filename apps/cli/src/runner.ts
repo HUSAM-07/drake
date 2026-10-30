@@ -13,7 +13,7 @@ import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from 
 import { readFile } from "node:fs/promises";
 import { hostname, homedir, platform } from "node:os";
 import { join } from "node:path";
-import { defaultDrivers, RUNNER_PROTOCOL, runChatJob, runCodingJob, splitLines, type ChatJob, type CodingJob, type ProcessHandle, type ProcessHost, type RunnerMessage, type ServerToRunner } from "@shipwith/core";
+import { agentProbe, defaultDrivers, probeLocalModelServers, probesDiffer, RUNNER_PROTOCOL, runChatJob, runCodingJob, splitLines, type AgentProbe, type ChatJob, type CodingJob, type ProcessHandle, type ProcessHost, type RunnerMessage, type ServerToRunner } from "@shipwith/core";
 import { configDir, forgetRunnerCredential, loadRunnerCredential, saveRunnerCredential, type Config, type RunnerCredential } from "./client";
 import { VERSION } from "./version";
 
@@ -164,8 +164,20 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
   let backoff = 1000;
   let sendNow: (m: RunnerMessage) => void = () => {};
 
-  const probe = async () => Promise.all(drivers.forHost("node").map(async (d) => ({ id: d.id, status: await d.probe(host) })));
-  const hello = async (): Promise<RunnerMessage> => ({ type: "hello", protocol: RUNNER_PROTOCOL, name, platform: platform(), version: VERSION, drivers: await probe(), active: activeIds() });
+  // Probes have no side effects: version and status commands, GETs to local model servers.
+  const probe = async (): Promise<AgentProbe[]> => [...(await Promise.all(drivers.forHost("node").map(async (d) => agentProbe(d.id, await d.probe(host))))), ...(await probeLocalModelServers())];
+  let reported: AgentProbe[] = [];
+  const hello = async (): Promise<Extract<RunnerMessage, { type: "hello" }>> => {
+    reported = await probe();
+    return { type: "hello", protocol: RUNNER_PROTOCOL, name, platform: platform(), version: VERSION, drivers: [], agents: reported.map((a) => ({ ...a, supported: true })), active: activeIds() };
+  };
+  /** Sends `status` when the agents changed (or always, when the server asked). */
+  const status = async (send: (m: RunnerMessage) => void, force: boolean) => {
+    const now = await probe();
+    if (!force && !probesDiffer(now, reported)) return;
+    reported = now;
+    send({ type: "status", agents: now.map((a) => ({ ...a, supported: true })) });
+  };
 
   for (;;) {
     // A ticket per connection: the secret stays in a header, the URL carries a single-use ticket.
@@ -183,8 +195,10 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
           if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
         };
         let beat: ReturnType<typeof setInterval> | null = null;
+        let watch: ReturnType<typeof setInterval> | null = null;
         const finish = (r: { code: number; reason: string }) => {
           if (beat) clearInterval(beat);
+          if (watch) clearInterval(watch);
           resolve(r);
         };
         ws.addEventListener("open", async () => {
@@ -192,13 +206,18 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
           sendNow = send;
           const h = await hello();
           send(h);
-          if (h.type === "hello") {
-            log(`Connected to ${cfg.server} as runner "${name}" (${concurrency === 1 ? "one job at a time" : `${concurrency} jobs at a time`}).`);
-            for (const d of h.drivers) log(`  ${drivers.get(d.id).label}: ${d.status.installed ? `${d.status.version ?? "installed"}${d.status.signedIn ? `, signed in${d.status.account ? ` (${d.status.account})` : ""}` : d.status.signedIn === false ? ", not signed in" : ""}` : "not installed"}`);
+          log(`Connected to ${cfg.server} as runner "${name}" (${concurrency === 1 ? "one job at a time" : `${concurrency} jobs at a time`}).`);
+          for (const a of h.agents) {
+            if (!a.installed && a.id.includes(":")) continue; // local model servers that aren't running
+            const label = drivers.has(a.id) ? drivers.get(a.id).label : a.id.split(":").pop();
+            const who = a.account?.email ?? a.account?.plan;
+            log(`  ${label}: ${a.installed ? `${a.version ?? "installed"}${a.auth === "authenticated" ? (a.id.includes(":") ? `, ${a.models?.length ?? 0} models` : `, signed in${who ? ` (${who})` : ""}`) : a.auth === "unauthenticated" ? ", not signed in" : ""}` : "not installed"}`);
           }
           log("Waiting for work. Leave this running; Ctrl+C to stop.");
           // Heartbeats keep the leases on held jobs; without them shipwith hands the work to another runner.
           beat = setInterval(() => send({ type: "heartbeat", active: activeIds() }), 20_000);
+          // A sign-in or update on this machine shows up within a minute, without a reconnect.
+          watch = setInterval(() => void status(send, false).catch(() => {}), 60_000);
         });
         ws.addEventListener("message", async (ev) => {
           let m: ServerToRunner;
@@ -213,7 +232,7 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
             finish({ code: m.type === "revoked" ? 4401 : 4426, reason: m.message });
             return;
           }
-          if (m.type === "probe") send(await hello());
+          if (m.type === "probe") await status(send, true);
           if (m.type === "cancel") {
             chats.get(m.jobId)?.ctrl.abort();
             const h = held.get(m.jobId);

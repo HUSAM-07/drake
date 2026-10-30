@@ -9,6 +9,7 @@ import { getProject } from "./board";
 import { cloudflareConnector, connectCloudflare, connectCloudflareLogin, connectVercel, managedDeploysAvailable, vercelConnector } from "./connectors/deploy";
 import { accountForInstallation, accountRepos, githubAvailable, InstallationError, installations, installState, readInstallState, removeInstallation, saveInstallation, scm } from "./connectors/github";
 import { once } from "./connectors/store";
+import { getConnection } from "./connections/store";
 import { parseCoding } from "./do/coding";
 import type { Env } from "./env";
 import { entitlements } from "./plans";
@@ -112,7 +113,7 @@ codingApi.put("/projects/:id/coding", async (c) => {
   const a = c.get("account");
   const p = await getProject(c.env, a.id, c.req.param("id"));
   if (!p) return send({ error: "not_found" }, 404);
-  const b = await body<{ repo: string | null; agent: { driver: DriverId; host: AgentHost; runnerId?: string | null; model?: string | null } | null; deploy: { kind: DeployKind | "none" } }>(c);
+  const b = await body<{ repo: string | null; agent: { driver: DriverId; host: AgentHost; runnerId?: string | null; model?: string | null; connectionId?: string | null } | null; deploy: { kind: DeployKind | "none" } }>(c);
   const current = parseCoding(p as never);
   let repo: ProjectRepo | null = current.repo;
   if (b.repo !== undefined) {
@@ -130,7 +131,10 @@ codingApi.put("/projects/:id/coding", async (c) => {
       if (!DRIVERS.includes(b.agent.driver)) return send({ error: "unknown_driver" }, 400);
       if (b.agent.host !== "cloud" && b.agent.host !== "local") return send({ error: "unknown_host" }, 400);
       if (b.agent.driver === "codex" && b.agent.host === "cloud") return send({ error: "codex_local_only", detail: "OpenAI doesn't allow Codex sign-in in hosted services yet, so Codex runs on your machine (npx shipwith@latest runner)" }, 400);
-      agent = { driver: b.agent.driver, host: b.agent.host, runnerId: b.agent.runnerId ?? null, model: b.agent.model?.trim() || null };
+      // The shipwith agent's api connection (unset: OpenRouter, else the account's first api connection).
+      const connectionId = b.agent.connectionId ?? null;
+      if (connectionId && !(await getConnection(c.env, a.id, connectionId))) return send({ error: "unknown_connection" }, 400);
+      agent = { driver: b.agent.driver, host: b.agent.host, runnerId: b.agent.runnerId ?? null, model: b.agent.model?.trim() || null, ...(connectionId ? { connectionId } : {}) };
     }
   }
   let deploy = current.deploy;

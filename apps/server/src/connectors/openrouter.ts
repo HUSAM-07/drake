@@ -1,8 +1,9 @@
-// Bring-your-own OpenRouter key. Each account stores its own key (encrypted, as the
-// "openrouter" connector); bots on that account run on it. The server-level
-// OPENROUTER_API_KEY is only a fallback for accounts listed in SHARED_KEY_EMAILS.
+// Bring-your-own OpenRouter key. Each account stores its own key (encrypted, as an "openrouter"
+// connection since the runtime layer; before that the "openrouter" connector); bots on that
+// account run on it. The server-level OPENROUTER_API_KEY is only a fallback for accounts listed
+// in SHARED_KEY_EMAILS.
 import type { Env } from "../env";
-import { getConnector, putConnector } from "./store";
+import { connectionForProvider, deleteConnection, insertConnection, readConfig, updateConnection, type ConnectionPublic } from "../connections/store";
 
 export interface OpenRouterKeyInfo {
   label: string | null;
@@ -79,13 +80,27 @@ export async function exchangeOpenRouterCode(env: Env, code: string, verifier: s
 
 export async function saveOpenRouterKey(env: Env, accountId: string, key: string, source: OpenRouterKeyPublic["source"], label: string | null): Promise<OpenRouterKeyPublic> {
   const pub: OpenRouterKeyPublic = { last4: key.slice(-4), label, source };
-  await putConnector(env, accountId, "openrouter", { key }, { ...pub });
+  const p: ConnectionPublic = { last4: pub.last4, keyLabel: label, source, legacyKind: "openrouter" };
+  const row = await connectionForProvider(env, accountId, "openrouter");
+  if (row) await updateConnection(env, row, { config: { apiKey: key }, public: p });
+  else await insertConnection(env, accountId, { driver: "openrouter", label: "OpenRouter", config: { apiKey: key }, public: p });
   return pub;
 }
 
 export async function getOpenRouterKey(env: Env, accountId: string): Promise<{ key: string; public: OpenRouterKeyPublic } | null> {
-  const row = await getConnector<{ key: string }>(env, accountId, "openrouter");
-  return row ? { key: row.config.key, public: row.public as unknown as OpenRouterKeyPublic } : null;
+  const row = await connectionForProvider(env, accountId, "openrouter");
+  if (!row) return null;
+  const { apiKey } = await readConfig(env, row);
+  if (!apiKey) return null;
+  const p = JSON.parse(row.public || "{}") as ConnectionPublic;
+  return { key: apiKey, public: { last4: p.last4 ?? apiKey.slice(-4), label: p.keyLabel ?? null, source: p.source === "oauth" ? "oauth" : "paste" } };
+}
+
+/** Disconnects the account's OpenRouter key (the connection, and the old connectors row). */
+export async function removeOpenRouterKey(env: Env, accountId: string): Promise<void> {
+  const row = await connectionForProvider(env, accountId, "openrouter");
+  if (row) await deleteConnection(env, row);
+  await env.DB.prepare(`DELETE FROM connectors WHERE account_id = ? AND kind = 'openrouter'`).bind(accountId).run();
 }
 
 /** Whether this account may fall back to the server's own key. */

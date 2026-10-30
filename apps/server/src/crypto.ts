@@ -86,17 +86,21 @@ export function requireSecret(env: { ENCRYPTION_KEY?: string }): string {
   return env.ENCRYPTION_KEY;
 }
 
-export async function encryptJson(secret: string | undefined, value: unknown): Promise<string> {
+/**
+ * `aad` binds the ciphertext to where it's stored ("connection:<id>"): a value copied into another
+ * row won't decrypt there.
+ */
+export async function encryptJson(secret: string | undefined, value: unknown, aad?: string): Promise<string> {
   const key = await aesKey(requireSecret({ ENCRYPTION_KEY: secret }));
   const iv = new Uint8Array(12);
   crypto.getRandomValues(iv);
-  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc.encode(JSON.stringify(value)));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, ...(aad ? { additionalData: enc.encode(aad) } : {}) }, key, enc.encode(JSON.stringify(value)));
   return `${b64url(iv)}.${b64url(ct)}`;
 }
 
-export async function decryptJson<T>(secret: string | undefined, payload: string): Promise<T> {
+export async function decryptJson<T>(secret: string | undefined, payload: string, aad?: string): Promise<T> {
   const [ivB64, ctB64] = payload.split(".");
   const key = await aesKey(requireSecret({ ENCRYPTION_KEY: secret }));
-  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64url(ivB64) }, key, fromB64url(ctB64));
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64url(ivB64), ...(aad ? { additionalData: enc.encode(aad) } : {}) }, key, fromB64url(ctB64));
   return JSON.parse(dec.decode(pt)) as T;
 }
