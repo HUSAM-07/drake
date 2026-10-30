@@ -139,6 +139,10 @@
   --orange: #ff5e1f;
   --orange-hover: #ff7038;
   --orange-deep: #d63c01;
+  /* Electric blue: the brand accent (preview). */
+  --blue: #0297de;
+  --blue-hover: #1ba1e1;
+  --blue-deep: #0277b0;
   --green: #1f8a65;
   --red: #cf2d56;
   --white: #ffffff;
@@ -187,20 +191,27 @@
   --primary: var(--ink);
   --primary-hover: var(--ink-hover);
   --primary-foreground: var(--paper);
-  --brand: var(--orange);
-  --brand-hover: var(--orange-hover);
-  /* Text on the orange: near-black. White is only 3.06:1 on #ff5e1f (docs/DESIGN.md). */
+  --brand: var(--blue);
+  --brand-hover: var(--blue-hover);
+  /* Brand as text on light grounds: #0297de is 3.2:1 on white, the deep one 4.9:1 (AA). */
+  --brand-deep: var(--blue-deep);
+  /* Text on the brand: near-black (5.1:1). White is only 3.2:1 on #0297de. */
   --brand-foreground: #1f1f1f;
-  --brand-subtle: color-mix(in oklab, var(--orange) 14%, transparent);
-  /* The logo (Night palette): its tile, mark and flare pennant (the brand orange). Inverts in dark mode so the tile never
+  --brand-subtle: color-mix(in oklab, var(--brand) 14%, transparent);
+  /* The flare: the secondary accent, orange. The sunrise under the blue; never the one action. */
+  --flare: var(--orange);
+  --flare-subtle: color-mix(in oklab, var(--orange) 14%, transparent);
+  /* The night sky at the top of the hero blocks, the same in both themes. */
+  --night: #05070d;
+  /* The logo (Night palette): its tile, mark and flare pennant (the brand colour). Inverts in dark mode so the tile never
      disappears into the page. Generated assets use the same colours (scripts/brand-assets.mjs). */
   --logo-tile: #14161c;
   --logo-mark: #f4f5f7;
-  --logo-accent: var(--orange);
+  --logo-accent: var(--brand);
   /* The bare mark sits on the page, not the tile, so its pennant takes the page's shade. */
-  --logo-accent-bare: var(--orange);
-  --running: var(--orange);
-  --running-subtle: color-mix(in oklab, var(--orange) 12%, transparent);
+  --logo-accent-bare: var(--brand);
+  --running: var(--brand);
+  --running-subtle: color-mix(in oklab, var(--brand) 12%, transparent);
   --success: var(--green);
   --success-subtle: color-mix(in oklab, var(--green) 12%, transparent);
   --warning: var(--orange);
@@ -389,6 +400,8 @@
   --color-brand-hover: var(--brand-hover);
   --color-brand-foreground: var(--brand-foreground);
   --color-brand-subtle: var(--brand-subtle);
+  --color-flare: var(--flare);
+  --color-flare-subtle: var(--flare-subtle);
   --color-running: var(--running);
   --color-running-subtle: var(--running-subtle);
   --color-success: var(--success);
@@ -831,10 +844,10 @@
     --border-strong: #e5e5e5;
     --card: var(--tone-warm);
     --cf-dot: #e8e8e8;
-    /* Orange as text on light grounds: the brand orange is 3:1 on white, the deep one 4.7:1 (AA). */
-    --cf-brand-ink: var(--orange-deep);
-    /* On the orange: white reaches only 3.06:1, enough for display type (24px+) and icons, not for
-       reading. Body text, buttons and labels on orange take near-black (5.2:1, AA) instead. */
+    /* The brand as text on light grounds takes the deep shade (AA). */
+    --cf-brand-ink: var(--brand-deep);
+    /* On the brand: white reaches only 3.2:1, enough for display type (24px+) and icons, not for
+       reading. Body text, buttons and labels on the brand take near-black (5.1:1, AA) instead. */
     --cf-on-brand: #ffffff;
     --cf-ink-on-brand: var(--brand-foreground);
     background-color: var(--background);
@@ -846,7 +859,7 @@
     --border: #262626;
     --border-strong: #333333;
     --cf-dot: #262626;
-    --cf-brand-ink: var(--orange);
+    --cf-brand-ink: var(--brand);
   }
   /* The column: its own ground over the dotted page, hairlines either side. */
   .cf-col {
@@ -991,21 +1004,36 @@
     color: var(--cf-ink-on-brand);
   }
 
-  /* The orange blocks: a raised tile with a fine dot screen and a sunrise glowing at the bottom. */
+  /* The hero blocks: dawn. Night at the top, the electric blue rising, the orange flare breaking at
+     the bottom, under a fine dot screen and light rays. Dark in both themes, so text on it is white. */
   .cf-flare {
+    --cf-ink-on-brand: rgb(255 255 255 / 0.82);
     position: relative;
     isolation: isolate;
     overflow: hidden;
     border-radius: 12px;
-    background: var(--brand);
+    background-color: var(--night);
+    background-image:
+      radial-gradient(ellipse 42% 26% at 50% 104%, var(--flare), transparent 80%),
+      radial-gradient(
+        ellipse 115% 100% at 50% 100%,
+        var(--brand) 0%,
+        color-mix(in oklch, var(--brand) 85%, var(--night)) 24%,
+        color-mix(in oklch, var(--brand) 52%, var(--night)) 44%,
+        color-mix(in oklch, var(--brand) 18%, var(--night)) 66%,
+        transparent 90%
+      );
     color: var(--cf-ink-on-brand);
     box-shadow:
-      inset 1px 6px 6px rgb(255 255 255 / 0.2),
-      inset -1px -4px 6px rgb(160 40 0 / 0.18);
+      inset 0 1px 0 rgb(255 255 255 / 0.1),
+      inset 0 -6px 16px color-mix(in oklab, var(--flare) 22%, transparent);
   }
   @media (min-width: 768px) {
     .cf-flare {
       border-radius: 16px;
+    }
+    .cf-sun {
+      bottom: -32%;
     }
   }
   .cf-flare::before {
@@ -1013,21 +1041,37 @@
     position: absolute;
     inset: 0;
     z-index: -1;
-    background-image: radial-gradient(rgb(255 255 255 / 0.13) 0.8px, transparent 1.1px);
+    background-image: radial-gradient(rgb(255 255 255 / 0.08) 0.8px, transparent 1.1px);
     background-size: 5px 5px;
     -webkit-mask-image: linear-gradient(to bottom, transparent, #000 35%);
     mask-image: linear-gradient(to bottom, transparent, #000 35%);
   }
+  /* Light rays: two hairline screens at different pitches beat against each other, rising from the flare. */
+  .cf-flare::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image:
+      repeating-linear-gradient(90deg, transparent 0 17px, rgb(120 210 255 / 0.14) 17px 19px, transparent 19px 41px),
+      repeating-linear-gradient(90deg, transparent 0 53px, rgb(170 225 255 / 0.18) 53px 56px, transparent 56px 97px),
+      repeating-linear-gradient(90deg, transparent 0 89px, rgb(120 210 255 / 0.1) 89px 95px, transparent 95px 151px);
+    -webkit-mask-image: radial-gradient(ellipse 55% 110% at 50% 100%, #000, transparent 85%);
+    mask-image: radial-gradient(ellipse 55% 110% at 50% 100%, #000, transparent 85%);
+    mix-blend-mode: screen;
+  }
   .cf-sun {
     position: absolute;
     left: 50%;
-    bottom: -32%;
+    /* The phone hero is tall and narrow, so a percentage offset would bury the sun; raise it there. */
+    bottom: -14%;
     z-index: -1;
     width: min(760px, 120%);
     aspect-ratio: 2 / 1;
     translate: -50% 0;
     border-radius: 50%;
-    background: radial-gradient(closest-side, #fffdf2 0%, #ffefc2 22%, #ffc77a 48%, rgb(255 140 60 / 0.55) 72%, transparent 100%);
+    background: radial-gradient(closest-side, #fffdf2 0%, #ffe6b8 18%, #ffb36b 40%, color-mix(in oklab, var(--flare) 60%, transparent) 66%, transparent 100%);
     filter: blur(6px);
     animation: cf-rise 2.4s var(--ease-out) both;
   }
@@ -1065,7 +1109,7 @@
     background: rgb(255 255 255 / 0.12);
     border-color: rgb(255 255 255 / 0.22);
   }
-  /* A whisper of orange behind highlighted rows (the run list, the inbox). */
+  /* A whisper of the brand behind highlighted rows (the run list, the inbox). */
   .bg-brand-wash {
     background: color-mix(in oklab, var(--brand) 7%, var(--background));
   }
@@ -1078,8 +1122,8 @@
       background: var(--muted);
     }
     .cf-pill-brand:hover {
-      background: var(--orange-hover);
-      border-color: var(--orange-hover);
+      background: var(--brand-hover);
+      border-color: var(--brand-hover);
     }
     .cf-pill-light:hover {
       background: #f5f5f5;

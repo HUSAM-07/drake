@@ -12,11 +12,11 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 
-// The Night palette: near-black tile, near-white mark, and the flare pennant: the brand orange,
-// the same accent the UI uses (--orange in apps/web/src/index.css). It holds on light and dark grounds.
+// The Night palette: near-black tile, near-white mark, and the pennant in the brand electric blue,
+// the same accent the UI uses (--blue in apps/web/src/index.css). It holds on light and dark grounds.
 const NIGHT = "#14161c";
 const PAPER = "#f4f5f7";
-const FLARE = "#ff5e1f";
+const BRAND = "#0297de";
 
 const R_OUT = 5;
 const R_IN = 3;
@@ -206,8 +206,8 @@ function png(w, h, rgba) {
 
 // ---------------------------------------------------------------- write
 
-const ON_DARK = { body: PAPER, accent: FLARE };
-const ON_LIGHT = { body: NIGHT, accent: FLARE };
+const ON_DARK = { body: PAPER, accent: BRAND };
+const ON_LIGHT = { body: NIGHT, accent: BRAND };
 const DARK_ICON = { ...ON_DARK, tile: NIGHT };
 const LIGHT_ICON = { ...ON_LIGHT, tile: PAPER };
 
@@ -248,4 +248,4 @@ write(
   ),
 );
 
-export { at, MARK, BODY_D, ACCENT_D, NIGHT, PAPER, FLARE };
+export { at, MARK, BODY_D, ACCENT_D, NIGHT, PAPER, BRAND };

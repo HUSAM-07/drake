@@ -446,7 +446,7 @@ export function Landing() {
   const authed = !!getToken();
   const { theme, toggle: toggleTheme } = useTheme();
   const cta = authed ? "/app" : "/signup";
-  // Like cloudflare.com, the bar folds to the mark and one orange pill once the page scrolls. A
+  // Like cloudflare.com, the bar folds to the mark and one brand pill once the page scrolls. A
   // sentinel at the top flips it, so nothing runs per scroll event. Folded items are inert: hidden
   // things can't keep the keyboard's focus.
   const top = useRef<HTMLDivElement>(null);
@@ -493,7 +493,7 @@ export function Landing() {
         </header>
 
         <main>
-          {/* hero: the orange block, inset from the page edge */}
+          {/* hero: the dawn block, inset from the page edge */}
           <section className="bg-background px-1 pt-[72px] md:px-2">
             <div className="mx-auto max-w-[1480px] md:pt-2 md:pb-3">
               <div className="cf-flare flex min-h-[560px] items-center justify-center md:h-[720px]">

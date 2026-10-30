@@ -24,7 +24,7 @@ const SEMANTIC: { group: string; tokens: [string, string][] }[] = [
   { group: "Surfaces", tokens: [["background", "Page canvas"], ["card", "Cards, sidebar, columns"], ["elevated", "On a card (task cards)"], ["muted", "Fills, chips, hover"], ["secondary", "Secondary buttons, their bubbles"], ["popover", "Menus, dialogs, composer"]] },
   { group: "Text", tokens: [["foreground", "Primary text"], ["foreground-2", "Strong secondary"], ["muted-foreground", "Secondary text"], ["text-tertiary", "Hints, timestamps"]] },
   { group: "Lines", tokens: [["border-faint", "Faintest rule"], ["border", "Hairlines, card edges"], ["border-strong", "Outlined controls"], ["input", "Field borders"]] },
-  { group: "Actions and states", tokens: [["primary", "Ink: primary buttons, my bubbles"], ["brand", "Orange: brand moments, links, mentions"], ["running", "Work in progress"], ["success", "Done, free, applied"], ["warning", "Needs attention"], ["destructive", "Errors, destructive actions"]] },
+  { group: "Actions and states", tokens: [["primary", "Ink: primary buttons, my bubbles"], ["brand", "Electric blue: brand moments, the one action, mentions"], ["flare", "Orange: the sunrise accent, never an action"], ["running", "Work in progress"], ["success", "Done, free, applied"], ["warning", "Needs attention"], ["destructive", "Errors, destructive actions"]] },
   { group: "Charts and categories", tokens: [["chart-1", "Orange"], ["chart-2", "Green"], ["chart-3", "Blue"], ["chart-4", "Violet"], ["chart-5", "Amber"], ["chart-6", "Teal"], ["chart-7", "Rose"]] },
 ];
 
@@ -137,11 +137,11 @@ export function BrandPage() {
           <div className="eyebrow">Design system</div>
           <h1 className="mt-4 text-display-lg font-medium sm:text-display-xl">shipwith brand guidelines</h1>
           <p className="mt-4 max-w-[62ch] text-[17px] leading-[1.6] text-muted-foreground">
-            White and neutral ink after cloudflare.com, one orange for the one action, Hanken Grotesk for words and Fragment Mono for machines, Phosphor icons, and flat surfaces stepped by tone. Everything on this page renders from the live tokens and components ({theme} theme). The rules are in docs/DESIGN.md.
+            White and neutral ink after cloudflare.com, one electric blue for the one action and an orange flare for the sunrise, Hanken Grotesk for words and Fragment Mono for machines, Phosphor icons, and flat surfaces stepped by tone. Everything on this page renders from the live tokens and components ({theme} theme). The rules are in docs/DESIGN.md.
           </p>
         </div>
 
-        <Block id="logo" title="Logo" sub="Sail: a hull and a stepped sail on a 64-unit grid, with the flare pennant, in the brand orange, as the one accent. On its Night tile in light mode; the tile inverts in dark mode. Keep clear space of half the tile around it, and don't recolour, stretch or put it on busy imagery.">
+        <Block id="logo" title="Logo" sub="Sail: a hull and a stepped sail on a 64-unit grid, with the pennant, in the brand electric blue, as the one accent. On its Night tile in light mode; the tile inverts in dark mode. Keep clear space of half the tile around it, and don't recolour, stretch or put it on busy imagery.">
           <div className="flex flex-wrap items-center gap-8 rounded-xl bg-card p-8">
             <Logo size={64} />
             <Logo size={44} tile={false} />
