@@ -1,0 +1,100 @@
+# shipwith for Mac (`apps/desktop`)
+
+An Electron shell around app.shipwith.si that makes this Mac an always-on runner: sign in once,
+say yes to "Use this Mac for your agents?", and the menu bar keeps the runner online with your own
+`claude`, `codex` and other CLIs, even with the window closed. Design: `docs/plans/next-phase/05-desktop.md`.
+
+```
+src/main.ts        lifecycle, single instance, shipwith:// links, runner child, quit ordering, --smoke-test
+src/window.ts      the window (hiddenInset title bar), navigation lock, offline page
+src/preload.ts     window.shipwithDesktop (sandboxed, bundled to one file; typed in @shipwith/core desktop.ts)
+src/ipc.ts         handlers; each checks the sender frame's origin and validates arguments
+src/origin.ts      pure URL rules: trusted sender, navigation, previews, deep links, Terminal commands
+src/runner.ts      supervisor: readiness = socket connected, restart backoff 0.5-10 s, SIGTERM + 5 s grace
+src/pairing.ts     runner credential in userData, encrypted with safeStorage (Keychain); prefs
+src/shell-env.ts   login-shell PATH and friends between markers, launchctl fallback
+src/preview.ts     localhost previews in WebContentsViews on a persist:preview session
+src/tray.ts        menu bar item: status, pause, updates, launch at login, quit
+src/updates.ts     electron-updater against dl.shipwith.si/desktop (generic provider)
+```
+
+The runner is the CLI's own: `apps/cli` builds `dist/runner.mjs`, which the app copies to `runner/`
+(unpacked beside the asar) and runs with its own binary as Node (`ELECTRON_RUN_AS_NODE=1`). The
+secret goes to it as JSON on fd 3; status comes back over the IPC channel. The child leads its own
+process group, so stopping it also stops the agents it started; if the app dies, the child exits
+when its IPC channel closes.
+
+## Develop
+
+Needs the web dev server (`:5173`) and the local Worker (`:8787`):
+
+```bash
+pnpm --filter @shipwith/server dev
+```
+
+```bash
+pnpm --filter @shipwith/web dev
+```
+
+```bash
+pnpm --filter @shipwith/desktop dev
+```
+
+`dev` builds the CLI's runner, then rebuilds main and preload on change and restarts Electron.
+Dev uses its own profile (`~/Library/Application Support/shipwith-dev`), logs
+(`~/Library/Logs/shipwith-dev`) and scheme (`shipwith-dev://`), so it runs next to the installed
+app. `SHIPWITH_APP_URL` and `SHIPWITH_API_URL` point it elsewhere;
+`SHIPWITH_REMOTE_DEBUGGING_PORT=9223` opens the window to DevTools-protocol scripts.
+
+```bash
+pnpm --filter @shipwith/desktop test
+```
+
+## Build a DMG on this Mac
+
+```bash
+pnpm --filter shipwith build && pnpm --filter @shipwith/desktop dist
+```
+
+`release/shipwith-<version>-arm64.dmg` (and the zip and `latest-mac.yml` the updater uses). Without
+a Developer ID it is signed ad hoc, so it runs on the Mac that built it; another Mac's Gatekeeper
+refuses it (right-click → Open, or `xattr -dr com.apple.quarantine`). `--smoke-test` exits 0 once
+the window has shown and a runner child is alive:
+
+```bash
+"release/mac-arm64/shipwith.app/Contents/MacOS/shipwith" --smoke-test
+```
+
+Icons, the menu bar template image and the DMG background come from `scripts/brand-assets.mjs`
+(`build/icon.icns` keeps the pre-Tahoe 100/1024 inset).
+
+## Release
+
+Push a tag `desktop-v<version>` matching `package.json`; `.github/workflows/release-desktop.yml`
+builds arm64 and x64, smoke-tests both, and, only when signed, merges the two manifests and uploads
+to R2 (builds first, `latest-mac.yml` last). Unsigned runs keep their DMGs as workflow artifacts:
+Squirrel.Mac can't update an unsigned app.
+
+### Apple setup for signing (open question O2)
+
+1. Join the Apple Developer Program ($99/year). An organization account needs a D-U-N-S number and
+   shows the company name in Gatekeeper; an individual one shows yours.
+2. Create a **Developer ID Application** certificate (only the Account Holder can): Xcode →
+   Settings → Accounts → Manage Certificates → + → Developer ID Application.
+3. In Keychain Access, export that certificate with its private key as a `.p12` with a password.
+4. App Store Connect → Users and Access → Integrations → App Store Connect API → Team Keys →
+   generate a key with the Developer role. Download `AuthKey_<id>.p8` (only offered once) and note
+   the Key ID and Issuer ID.
+5. Add GitHub repository secrets: `CSC_LINK` (`base64 -i cert.p12`), `CSC_KEY_PASSWORD`,
+   `APPLE_API_KEY` (the .p8 file's contents), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`.
+6. No App ID registration or provisioning profile is needed: Developer ID apps outside the App
+   Store with these (non-restricted) entitlements don't use one.
+
+### R2 feed (dl.shipwith.si)
+
+1. Create an R2 bucket for downloads and connect the custom domain `dl.shipwith.si` to it.
+2. Create an R2 API token with Object Read & Write on that bucket.
+3. Create a GitHub environment `desktop-release` with secrets `R2_ACCOUNT_ID`,
+   `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`.
+
+Until the domain exists, the app's background update check fails quietly (it's logged, not shown).

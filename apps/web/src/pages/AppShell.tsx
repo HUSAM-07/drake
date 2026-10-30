@@ -5,6 +5,8 @@ import { Navigate, Route, Routes, useLocation, useNavigate, useParams, type Loca
 import { BotPanel } from "../components/BotPanel";
 import { ChatView } from "../components/Chat";
 import { CommandPalette, NewBotDialog, NewGroupDialog } from "../components/Dialogs";
+import { DesktopRunnerPrompt } from "../components/DesktopRunnerPrompt";
+import { desktop } from "../lib/desktop";
 import { Sidebar } from "../components/Sidebar";
 import { SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -100,6 +102,12 @@ export function AppShell() {
   };
 
   const logout = useCallback(async () => {
+    // The Mac app's runner signs out with you: revoke it on the server, then forget it on this Mac.
+    if (desktop) {
+      const { runnerId } = await desktop.runner.status();
+      if (runnerId) await api.forgetRunner(runnerId).catch(() => {});
+      await desktop.runner.unpair();
+    }
     await api.logout().catch(() => {});
     setToken(null);
     disconnect();
@@ -201,6 +209,7 @@ export function AppShell() {
       <NewProjectDialog open={newProject} onClose={() => setNewProject(false)} />
       <NewGroupDialog open={newGroup !== null} preselect={newGroup ?? []} onClose={() => setNewGroup(null)} />
       <CommandPalette open={palette} onClose={() => setPalette(false)} onNewBot={() => setNewBot(true)} />
+      {desktop && <DesktopRunnerPrompt />}
       {inSettings && <SettingsModal section={section} app={app} onClose={closeSettings} />}
     </SidebarProvider>
     </TooltipProvider>
