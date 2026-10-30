@@ -1,6 +1,7 @@
-# Checks every pull request and push to main: types, unit tests, the design guard (part of the
-# web build) and a packed CLI that installs and runs. The end-to-end suite needs local Cloudflare,
-# Postgres and fixtures, so it runs on a developer machine (scripts/e2e.mjs).
+# Checks every pull request and push to main, one job per layer (docs/plans/next-phase/06-testing.md
+# §8): types, core (unit, contract, replay), the server in the Workers runtime, the web app (unit in
+# Node, components in Chromium), the web build with its design guard, a packed CLI that installs and
+# runs, and the end-to-end suites against `wrangler dev` and the fake vendor APIs.
 name: ci
 
 on:
@@ -16,24 +17,67 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  typecheck:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10.28.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - run: pnpm typecheck
+
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
       - run: pnpm --filter @shipwith/core test
+
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @shipwith/server test
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Install Chromium for the browser tests
+        working-directory: apps/web
+        run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm --filter @shipwith/web test
+
+  web-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
       - run: pnpm --filter @shipwith/web build
+
+  cli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
       - name: Pack the CLI and run it from the tarball
         working-directory: apps/cli
         run: |
@@ -43,3 +87,21 @@ jobs:
           npm install "$GITHUB_WORKSPACE/apps/cli/"shipwith-*.tgz
           npx shipwith --version
           npx shipwith --help >/dev/null
+
+  e2e:
+    needs: [core, server]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Build the CLI (the coding and subscription suites run its runner)
+        run: pnpm --filter shipwith build
+      # Throwaway keys, a fresh local D1, the fake vendor APIs and `wrangler dev --env dev`.
+      # Supabase stays local-only (it needs Postgres).
+      - name: End-to-end suites
+        run: pnpm e2e:ci
+        env:
+          E2E_SUITES: providers,coding,subscription,social

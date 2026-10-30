@@ -34,7 +34,7 @@
     "build": "tsup",
     "dev": "tsup --watch",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node dist/index.js --version && node dist/index.js --help >/dev/null",
+    "test": "tsup && node dist/index.js --version && node dist/index.js --help >/dev/null",
     "prepack": "tsup"
   },
   "dependencies": {
