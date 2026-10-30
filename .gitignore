@@ -17,3 +17,7 @@ scripts/demo-video/out/
 /PP Lettra Mono/
 # Logo explorations: local review pages embed the licensed fonts
 /design/logo-review/
+
+# Vitest browser mode: failure screenshots
+__screenshots__/
+.vitest-attachments/

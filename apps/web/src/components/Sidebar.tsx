@@ -31,7 +31,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { CharacterAvatar } from "./avatar/CharacterAvatar";
 import { Modal } from "./controls";
 import { NotificationBell } from "./NotificationCenter";
-import { matchesFilter, matchesQuery, orderBots, SIDEBAR_FILTERS, type BotSummary, type Project, type SidebarFilter } from "@shipwith/core";
+import { matchesQuery, SIDEBAR_FILTERS, type BotSummary, type Project, type SidebarFilter } from "@shipwith/core";
+import { sidebarSections } from "./Sidebar.logic";
 import { useBotActions } from "./BotActions";
 import { api } from "../lib/api";
 import { actions, toast, useStore } from "../lib/store";
@@ -291,21 +292,7 @@ export function Sidebar({ onNewGroup, onNewProject, onLogout }: { onNewGroup: ()
     setSearching(true);
   };
 
-  // Needs you first, then the latest activity (packages/core/src/sidebar.ts holds the rules).
-  const { pinned, byProject, loose, filtered, counts } = useMemo(() => {
-    const all = Object.values(bots);
-    const visible = orderBots(all, "all", q);
-    const known = new Set(projects.map((p) => p.id));
-    const groups = new Map<string, BotSummary[]>(projects.map((p) => [p.id, []]));
-    for (const b of visible) if (!b.pinned && b.projectId && known.has(b.projectId)) groups.get(b.projectId)!.push(b);
-    return {
-      pinned: visible.filter((b) => b.pinned),
-      byProject: groups,
-      loose: visible.filter((b) => !b.pinned && !(b.projectId && known.has(b.projectId))),
-      filtered: filter === "all" ? [] : orderBots(all, filter, q),
-      counts: Object.fromEntries(SIDEBAR_FILTERS.map((f) => [f.id, all.filter((b) => matchesFilter(b, f.id)).length])) as Record<SidebarFilter, number>,
-    };
-  }, [bots, projects, q, filter]);
+  const { pinned, byProject, loose, filtered, counts } = useMemo(() => sidebarSections(Object.values(bots), projects, q, filter), [bots, projects, q, filter]);
   const shownProjects = q ? projects.filter((p) => p.name.toLowerCase().includes(q) || (byProject.get(p.id)?.length ?? 0) > 0) : projects;
   const shownGroups = q ? groups.filter((g) => g.name.toLowerCase().includes(q) || g.botIds.some((id) => bots[id] && matchesQuery(bots[id], q))) : groups;
   const nothing = filter === "all" && q && !pinned.length && !loose.length && !shownProjects.length && !shownGroups.length;

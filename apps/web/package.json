@@ -8,7 +8,9 @@
     "build": "node ../../scripts/check-design.mjs && tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "echo 'web is covered by scripts/screenshots.mjs'",
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:browser": "vitest run --project browser",
     "check:design": "node ../../scripts/check-design.mjs"
   },
   "dependencies": {
@@ -44,9 +46,13 @@
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
+    "@vitest/browser-playwright": "4.1.12",
+    "playwright": "1.64.1",
     "shadcn": "4.23.0",
     "tailwindcss": "4.3.3",
     "typescript": "5.9.3",
-    "vite": "8.3.4"
+    "vite": "8.3.4",
+    "vitest": "4.1.12",
+    "vitest-browser-react": "2.3.0"
   }
 }
