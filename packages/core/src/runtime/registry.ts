@@ -49,11 +49,6 @@ const API_DRIVERS: ApiDriverInfo[] = [
   { id: "openai-compatible", family: "api", label: "OpenAI-compatible", vendor: "other", hosts: ["server", "runner", "computer"], capabilities: HARNESS_CAPABILITIES, signIn: ["credentials"], flavors: FLAVOR_IDS },
 ];
 
-const LOGINS: Record<string, AgentDriverInfo["login"]> = {
-  "claude-code": { command: "claude auth login" },
-  codex: { command: "codex login", remote: "codex login --device-auth" },
-};
-
 const HOST_OF: Record<ProcessHostKind, HostKind | null> = { node: "runner", container: "computer", fake: null };
 
 function agentInfo(d: AgentDriver): AgentDriverInfo {
@@ -61,12 +56,12 @@ function agentInfo(d: AgentDriver): AgentDriverInfo {
     id: d.id,
     family: "agent",
     label: d.label,
-    vendor: d.id === "claude-code" ? "anthropic" : d.id === "codex" ? "openai" : "shipwith",
+    vendor: d.vendor,
     hosts: d.capabilities.hosts.map((h) => HOST_OF[h]).filter((h): h is HostKind => !!h),
     capabilities: d.capabilities,
     subscriptionLogin: d.capabilities.subscriptionLogin,
     signIn: d.capabilities.subscriptionLogin ? ["terminal"] : ["none"],
-    login: LOGINS[d.id],
+    login: d.login,
     driver: d,
   };
 }
@@ -91,8 +86,8 @@ export class RuntimeRegistry {
       if (flavor === null) return api.flavors ? null : api;
       return api.flavors && isFlavor(flavor) && api.flavors.includes(flavor) ? api : null;
     }
-    if (flavor !== null) return null; // agent flavors (ACP) arrive in P7
-    return this.agents.has(driver) ? agentInfo(this.agents.get(driver)) : null;
+    // Agent flavors (`acp:gemini`) are registered under their full id.
+    return this.agents.has(id) ? agentInfo(this.agents.get(id)) : null;
   }
 
   isKnown(id: string): boolean {

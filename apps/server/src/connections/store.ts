@@ -278,14 +278,20 @@ export async function deleteConnection(env: Env, row: ConnectionRow): Promise<vo
 
 // ---------------------------------------------------------------- agents reported by runners
 
-const AGENT_LABELS: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", "openai-compatible:ollama": "Ollama", "openai-compatible:lmstudio": "LM Studio" };
+const AGENT_LABELS: Record<string, string> = { "openai-compatible:ollama": "Ollama", "openai-compatible:lmstudio": "LM Studio" };
+
+/** A runner-reported agent's connection label: CLIs that sign in with their own account, and local model servers. */
+function agentLabel(id: string): string | null {
+  const d = runtime.get(id);
+  return AGENT_LABELS[id] ?? (d?.family === "agent" && d.subscriptionLogin ? d.label : null);
+}
 
 /**
  * A runner reported these agents installed: each one the account has no connection for yet gets
  * one on any runner (`runner:*`). Its status comes from the runners' reports.
  */
 export async function ensureAgentConnections(env: Env, accountId: string, ids: string[]): Promise<ConnectionRow[]> {
-  const wanted = [...new Set(ids)].filter((id) => id in AGENT_LABELS && runtime.isKnown(id));
+  const wanted = [...new Set(ids)].filter((id) => agentLabel(id) !== null);
   if (!wanted.length) return [];
   const have = await env.DB.prepare(`SELECT driver, flavor FROM connections WHERE account_id = ?`).bind(accountId).all<{ driver: string; flavor: string | null }>();
   const existing = new Set((have.results ?? []).map((r) => joinDriverId(r.driver, r.flavor)));
@@ -293,7 +299,7 @@ export async function ensureAgentConnections(env: Env, accountId: string, ids: s
   for (const id of wanted) {
     if (existing.has(id)) continue;
     const { driver, flavor } = splitDriverId(id);
-    made.push(await insertConnection(env, accountId, { id: await legacyConnectionId(accountId, `runner:${id}`), ignoreConflict: true, driver, flavor, label: AGENT_LABELS[id], host: "runner:*", public: { source: "runner" } }));
+    made.push(await insertConnection(env, accountId, { id: await legacyConnectionId(accountId, `runner:${id}`), ignoreConflict: true, driver, flavor, label: agentLabel(id)!, host: "runner:*", public: { source: "runner" } }));
   }
   return made;
 }

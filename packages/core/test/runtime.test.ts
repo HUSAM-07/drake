@@ -315,10 +315,10 @@ describe("runner protocol v4", () => {
   });
 
   it("maps a v3 hello's drivers to agents", () => {
-    const m = parseRunnerMessage(JSON.stringify({ type: "hello", protocol: 3, name: "mac", platform: "darwin", version: "0.3.0", active: [], drivers: [{ id: "codex", status: { installed: true, version: "0.98", signedIn: null } }, { id: "cursor", status: { installed: true } }] }));
+    const m = parseRunnerMessage(JSON.stringify({ type: "hello", protocol: 3, name: "mac", platform: "darwin", version: "0.3.0", active: [], drivers: [{ id: "codex", status: { installed: true, version: "0.98", signedIn: null } }, { id: "aider", status: { installed: true } }] }));
     expect(m?.type === "hello" && m.agents.map((a) => [a.id, a.auth, a.supported])).toEqual([
       ["codex", "unknown", true],
-      ["cursor", "unknown", false],
+      ["aider", "unknown", false],
     ]);
   });
 

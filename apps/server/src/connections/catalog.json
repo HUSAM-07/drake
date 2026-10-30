@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-10-30T00:00:00Z",
+  "updatedAt": "2026-10-31T00:00:00Z",
   "profiles": {
     "claude-effort": {
       "options": [
@@ -31,6 +31,30 @@
         { "id": "gpt-5.6-terra", "label": "GPT-5.6 Terra", "vendor": "openai", "tier": "strong", "profile": "openai-reasoning", "contextWindow": 400000 }
       ]
     },
+    "acp:gemini": {
+      "models": [
+        { "id": "gemini-2.5-pro", "label": "Gemini 2.5 Pro", "vendor": "google", "tier": "frontier", "contextWindow": 1048576, "vision": true },
+        { "id": "gemini-2.5-flash", "label": "Gemini 2.5 Flash", "vendor": "google", "tier": "fast", "contextWindow": 1048576, "vision": true },
+        { "id": "gemini-3-pro-preview", "label": "Gemini 3 Pro (preview)", "vendor": "google", "tier": "frontier", "vision": true }
+      ]
+    },
+    "acp:grok": {
+      "compat": [{ "range": "<1.0.13", "status": "unsupported", "message": "xAI no longer accepts this Grok CLI version", "command": "grok update" }],
+      "models": [
+        { "id": "grok-4.7", "label": "Grok 4.7", "vendor": "xai", "tier": "frontier", "contextWindow": 256000 },
+        { "id": "grok-4.7-build-fast", "label": "Grok 4.7 Fast", "vendor": "xai", "tier": "fast", "contextWindow": 256000 },
+        { "id": "grok-4.6", "label": "Grok 4.6", "vendor": "xai", "tier": "strong", "contextWindow": 256000, "status": "legacy" }
+      ]
+    },
+    "acp:goose": { "models": [] },
+    "acp:qwen": { "models": [{ "id": "qwen3-coder-plus", "label": "Qwen3 Coder Plus", "vendor": "qwen", "tier": "strong" }] },
+    "opencode": {
+      "models": [
+        { "id": "opencode/big-pickle", "label": "Big Pickle", "vendor": "opencode", "tier": "strong" },
+        { "id": "opencode/glm-5.3-flash-free", "label": "GLM-5.3 Flash (free)", "vendor": "opencode", "tier": "fast" }
+      ]
+    },
+    "cursor": { "models": [{ "id": "auto", "label": "Auto", "vendor": "cursor", "tier": "strong" }] },
     "anthropic": {
       "models": [
         { "id": "claude-fable-5-1", "label": "Fable 5.1", "vendor": "anthropic", "tier": "frontier", "profile": "claude-effort", "contextWindow": 1000000, "vision": true },

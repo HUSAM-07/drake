@@ -42,6 +42,54 @@ the redacted reason in `error` and `failure`, not in `result`. OpenAI reasoning 
 **Left for later.** The runner-side PTY for terminal sign-in (the Mac app opens it locally), the web UI
 (P2), ACP/OpenCode/Cursor (P7).
 
+## P7 · More agent drivers (01-runtimes.md §1.1, §9)
+
+- [x] `adapters/drivers/acp.ts`: one Agent Client Protocol session (initialize → session/new or
+      session/load → session/prompt, session/update, session/request_permission, session/cancel) and
+      flavors as data: `acp:gemini` (`gemini --experimental-acp`), `acp:grok` (`grok agent stdio`),
+      `acp:goose` (`goose acp`), `acp:qwen` (`qwen --acp`).
+- [x] `adapters/drivers/opencode.ts`: `opencode acp` through the same session, with OpenCode's own
+      `plan`/`build` modes (session/set_mode) and session/set_model.
+- [x] `adapters/drivers/cursor.ts`: `cursor-agent --print --output-format stream-json`, `--mode plan`,
+      `--force`, `--resume`; probe `cursor-agent --version` + `cursor-agent status`.
+- [x] Registered in `defaultDrivers()` (the runner probes and reports them), `RuntimeRegistry.get`
+      resolves `acp:<flavor>`, drivers carry their own `vendor` and `login`, catalog entries for all six,
+      a Grok compat rule (`<1.0.13`: `grok update`), runner-reported agents get connections by registry label.
+- [x] Tests: contract suite over all nine agent drivers, with a `PENDING` table that names each
+      required fixture not recorded yet and why; `acp.test.ts`, `cursor.test.ts`; recorder
+      `test/replay/record.ts` (`RECORD=acp:grok,… vitest run test/replay/record.test.ts`).
+- [ ] Record the pending scenarios (see `PENDING` in `drivers.contract.test.ts`), then delete each entry.
+- [ ] Pick these agents in the coding UI (`apps/server/src/coding-api.ts` `DRIVERS`, the web picker): P2/P3.
+
+### Review
+
+**Recorded for real (Mac, 2026-10-31).** `unauthenticated/acp-gemini` (Gemini CLI 0.23.0),
+`unauthenticated/acp-grok` and `outdated/acp-grok` (grok 0.2.3), all through the real driver and a
+scrubber (home, hostname, user, install ids, the developer's skills and MCP servers, `redact()`).
+No frames were hand-written.
+
+**Pending live checks, and why.** Nothing installed here could finish a turn: Gemini signs in with a
+Workspace Google account that needs `GOOGLE_CLOUD_PROJECT` (over ACP that reads "Authentication
+required"); xAI refuses grok 0.2.3 with `426 Upgrade Required` (needs `grok update` to 1.0.13+);
+OpenCode's free tier is used up. Goose, Qwen Code and `cursor-agent` aren't installed. Usage limits
+can't be provoked on purpose for any of them.
+
+**Findings.**
+- OpenCode 1.2.1's ACP server never answers `session/prompt` when the provider fails (its log says
+  "Free usage limit reached"); the turn hangs until interrupted. Worth a stall timeout in the pipeline.
+- Grok's useful error text is in JSON-RPC `error.data.message` ("Internal error" alone says nothing);
+  the driver now includes `data`. "426 / Upgrade Required" classifies as `validation_error`, not retryable.
+- With an expired login, Grok's ACP `authenticate` starts its browser OIDC flow, so drivers never call
+  it: a signed-out agent fails with `unauthenticated` and the vendor's own sign-in command.
+- Cursor's docs now call the binary `agent`; Grok installs an `agent` too, so we call `cursor-agent`.
+
+**Decisions.** OpenCode runs over `opencode acp` rather than `opencode serve` (HTTP + SSE): a
+ProcessHost carries stdio only and the replay envelope records stdio, and its ACP server has resume and
+native plan mode. ACP probes run `--version` only and report auth `unknown`: `initialize` lists sign-in
+methods, not whether one is active. Plan turns on agents without a native plan mode (Gemini, Grok)
+reject edit and execute permission requests through ACP's own approval channel. The contract suite
+asserts `resetAt` only when the vendor's text says when (Gemini: "Try again later.").
+
 ## P6 · Testing infrastructure (06-testing.md §9)
 
 - [x] `apps/server`: Workers-runtime tests (`@cloudflare/vitest-plugin` 1.4.11, the renamed
