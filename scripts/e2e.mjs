@@ -144,6 +144,44 @@ async function providerChecks() {
   for (const b of [claude, gpt, proxied]) await api("DELETE", `/api/bots/${b.id}`);
 }
 
+// ---------------------------------------------------------------- connections, roles, catalog
+// The runtime layer's API (docs/plans/next-phase/01-runtimes.md §3.3) over the same fixture: an
+// OpenAI-compatible server by URL, its status and models, a sign-in flow, a role chain, the catalog.
+async function connectionChecks() {
+  console.log("connections");
+  const catalog = await fetch(`${BASE}/api/catalog`);
+  const cat = await catalog.json();
+  ok(catalog.status === 200 && cat.version === 1 && cat.drivers["claude-code"]?.models.length > 0 && /max-age=600/.test(catalog.headers.get("cache-control") ?? ""), "the model catalog is public and cached");
+  ok((await api("POST", "/api/connections", { driver: "gemini" })).json.error === "unknown_driver", "an unknown driver is refused");
+  const wrong = await api("POST", "/api/connections", { driver: "openai-compatible", flavor: "custom", label: "Team proxy", config: { apiKey: "sk-wrong", baseUrl: `${FAKE}/litellm` } });
+  ok(wrong.status === 400 && wrong.json.error === "invalid_key", "a key the server rejects isn't saved");
+  const made = await api("POST", "/api/connections", { driver: "openai-compatible", flavor: "custom", label: "Team proxy", color: "violet", config: { apiKey: "sk-litellm-e2e", baseUrl: `${FAKE}/litellm` } });
+  const con = made.json.connection;
+  ok(made.status === 201 && /^con_[0-9a-z]{10}$/.test(con.id) && con.driverId === "openai-compatible:custom" && con.public.last4 === "-e2e" && con.status.auth === "authenticated", "an OpenAI-compatible server connects by URL and key");
+  const list = await api("GET", "/api/connections");
+  ok(list.status === 200 && list.json.connections.some((c) => c.id === con.id) && !JSON.stringify(list.json).includes("sk-litellm-e2e"), "connections are listed without secrets");
+  ok((await api("POST", `/api/connections/${con.id}/check`)).json.status?.models === 2, "a check lists its models (the key check)");
+  const models = (await api("GET", `/api/connections/${con.id}/models`)).json.models;
+  ok(models?.map((m) => m.id).join(",") === "team-claude,team-fast" && models.every((m) => m.tier && m.label), "its models come back merged with catalog defaults");
+  // A sign-in flow for the same connection: a credentials form, verified by listing models.
+  const flow = (await api("POST", `/api/connections/${con.id}/auth`)).json.flow;
+  ok(flow?.phase === "waiting" && flow.interaction?.kind === "credentials" && flow.interaction.fields.map((f) => f.id).join(",") === "apiKey,baseUrl", "a key sign-in is a credentials flow");
+  const badFlow = (await api("POST", `/api/connections/${con.id}/auth/${flow.id}`, { action: "complete", payload: { apiKey: "sk-nope", baseUrl: `${FAKE}/litellm` } })).json.flow;
+  ok(badFlow?.phase === "waiting" && /didn't accept/.test(badFlow.message), "a rejected key sends the flow back to waiting");
+  const done = (await api("POST", `/api/connections/${con.id}/auth/${flow.id}`, { action: "complete", payload: { apiKey: "sk-litellm-e2e", baseUrl: `${FAKE}/litellm` } })).json.flow;
+  ok(done?.phase === "succeeded", "the right key completes the flow");
+  // Roles: a chain of connection + model; a connection in a chain can't be deleted.
+  const put = await api("PUT", "/api/roles/code.builder", { chain: [{ connectionId: con.id, model: "team-claude" }], policy: { onUsageLimit: "wait", maxWaitMin: 30 } });
+  ok(put.status === 200 && put.json.role.source === "account" && put.json.role.links[0].skip === null && put.json.role.policy.onUsageLimit === "wait", "a role takes a chain and a failover policy");
+  ok((await api("PUT", "/api/roles/code.builder", { chain: [{ connectionId: "con_0000000000", model: "x" }] })).json.error === "bad_chain", "a chain can only name your own connections");
+  const roles = (await api("GET", "/api/roles")).json.roles;
+  ok(roles.length >= 6 && roles.find((r) => r.role === "chat")?.source === "default", "every role reports its effective chain and where it came from");
+  const blocked = await api("DELETE", `/api/connections/${con.id}`);
+  ok(blocked.status === 409 && blocked.json.roles?.[0]?.role === "code.builder", "a connection used by a role can't be deleted");
+  await api("PUT", "/api/roles/code.builder", { chain: [] });
+  ok((await api("DELETE", `/api/connections/${con.id}`)).status === 200, "out of the role, it deletes");
+}
+
 async function outbox() {
   return (await fetch(`${FAKE}/outbox`)).json();
 }
@@ -522,7 +560,7 @@ async function codingChecks(email) {
     await api("DELETE", "/api/keys/openrouter");
     const keyless = (await api("POST", `/api/projects/${project.id}/specs`, { title: "Add dark mode again" })).json;
     const noKey = await stageIs(keyless.id, "failed", "keyless spec fails");
-    ok(/OpenRouter key/.test(noKey.task.error ?? ""), "without an OpenRouter key the shipwith agent says what to connect");
+    ok(/model provider's key: connect one \(OpenRouter/.test(noKey.task.error ?? ""), "without an API key the shipwith agent says what to connect");
     ok((await api("PUT", "/api/keys/openrouter", { key: "sk-or-v1-e2e-coding-5678" })).status === 200, "connect an OpenRouter key");
     await api("POST", `/api/coding/tasks/${keyless.id}/retry`);
     let o = await stageIs(keyless.id, "spec_review", "shipwith agent spec");
@@ -870,6 +908,7 @@ async function main() {
   }
   if (process.env.E2E_ONLY === "providers") {
     await providerChecks();
+    await connectionChecks();
     console.log(failures ? `\n${failures} check(s) failed` : "\nall e2e checks passed");
     process.exit(failures ? 1 : 0);
   }
@@ -877,6 +916,7 @@ async function main() {
   ok(bad.status === 401, "wrong password rejected");
   await socialChecks(me.json);
   await providerChecks();
+  await connectionChecks();
   await subscriptionChecks();
 
   console.log("tokens + CLI sign-in");
