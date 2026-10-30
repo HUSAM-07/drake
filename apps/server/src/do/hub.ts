@@ -161,6 +161,10 @@ export class AccountHub extends DurableObject<Env> {
   runners(accountId: string): RunnerInfo[] {
     return this.forAccount(accountId).runners();
   }
+  /** Asks the account's runners to probe again (the Refresh button); answers arrive as `status`. */
+  probeRunners(accountId: string, ids?: string[]): void {
+    this.forAccount(accountId).probeRunners(ids);
+  }
   forgetRunner(accountId: string, runnerId: string): Promise<void> {
     return this.forAccount(accountId).forgetRunner(runnerId);
   }

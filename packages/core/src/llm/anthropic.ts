@@ -1,9 +1,10 @@
 // Anthropic's Messages API, directly. The harness speaks OpenAI-format messages, so this maps them:
 // system messages to the top-level `system`, tool calls to tool_use blocks, tool results to
 // tool_result blocks in a user turn, image URLs to image blocks, and the cache breakpoints to
-// native cache_control. Uses only `fetch`.
+// native cache_control. Uses only `fetch`. `stream` reads the Messages SSE events.
 import type { ChatMessage, ContentPart, ToolCall } from "../types";
-import { LLMError, type ChatRequest, type ChatResult, type LLM } from "./base";
+import { LLMError, type ChatDelta, type ChatRequest, type ChatResult, type LLM } from "./base";
+import { sseEvents } from "./sse";
 
 export interface AnthropicOptions {
   apiKey: string;
@@ -114,7 +115,7 @@ export class Anthropic implements LLM {
     this.f = opts.fetch ?? ((...args) => fetch(...args));
   }
 
-  async chat(req: ChatRequest): Promise<ChatResult> {
+  private requestBody(req: ChatRequest): Record<string, unknown> {
     const { system, turns } = toAnthropic(req.messages, req.cacheBreakpoints);
     const body: Record<string, unknown> = { model: req.model, max_tokens: req.maxTokens ?? 4096, messages: turns };
     if (system.length) body.system = system;
@@ -125,7 +126,11 @@ export class Anthropic implements LLM {
       const choice = req.toolChoice ?? "auto";
       body.tool_choice = choice === "required" ? { type: "any" } : { type: choice };
     }
+    return body;
+  }
 
+  async chat(req: ChatRequest): Promise<ChatResult> {
+    const body = this.requestBody(req);
     const maxRetries = this.opts.maxRetries ?? 2;
     let lastErr: unknown;
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -140,23 +145,30 @@ export class Anthropic implements LLM {
     throw lastErr;
   }
 
-  private async once(body: Record<string, unknown>, model: string): Promise<ChatResult> {
-    let res: Response;
+  private async post(body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
+    const timeout = AbortSignal.timeout(this.opts.timeoutMs ?? 120_000);
     try {
-      res = await this.f(`${this.baseUrl}/v1/messages`, {
-        signal: AbortSignal.timeout(this.opts.timeoutMs ?? 120_000),
+      return await this.f(`${this.baseUrl}/v1/messages`, {
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         method: "POST",
         headers: { "content-type": "application/json", "x-api-key": this.opts.apiKey, "anthropic-version": VERSION },
         body: JSON.stringify(body),
       });
     } catch (err) {
       const e = (err as Error).name;
+      if (signal?.aborted) throw err;
       if (e === "TimeoutError" || e === "AbortError" || err instanceof TypeError) throw new LLMError(`Anthropic request failed: ${(err as Error).message}`, 504, true);
       throw err;
     }
+  }
+
+  // 529 is Anthropic's "overloaded".
+  private httpError = (res: Response, text: string) => new LLMError(`Anthropic ${res.status}: ${text.slice(0, 500)}`, res.status, res.status === 429 || res.status >= 500, res.headers.get("retry-after"));
+
+  private async once(body: Record<string, unknown>, model: string): Promise<ChatResult> {
+    const res = await this.post(body);
     const text = await res.text();
-    // 529 is Anthropic's "overloaded".
-    if (!res.ok) throw new LLMError(`Anthropic ${res.status}: ${text.slice(0, 500)}`, res.status, res.status === 429 || res.status >= 500);
+    if (!res.ok) throw this.httpError(res, text);
     let json: any;
     try {
       json = JSON.parse(text);
@@ -186,5 +198,55 @@ export class Anthropic implements LLM {
         cost: 0, // priced by the server, which knows the model's rates
       },
     };
+  }
+  /** The call streamed (Messages SSE). Not retried: a retry would repeat what was already shown. */
+  async *stream(req: ChatRequest, signal?: AbortSignal): AsyncIterable<ChatDelta> {
+    const res = await this.post({ ...this.requestBody(req), stream: true }, signal);
+    if (!res.ok) throw this.httpError(res, await res.text());
+    if (!res.body) throw new LLMError("Anthropic sent no stream", 502, true);
+    let model = req.model;
+    let finishReason = "stop";
+    const usage = { promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0 };
+    /** Content block index → tool call index (tool calls are numbered from 0, like OpenAI's). */
+    const tools = new Map<number, number>();
+    for await (const e of sseEvents(res.body)) {
+      let m: any;
+      try {
+        m = JSON.parse(e.data);
+      } catch {
+        continue;
+      }
+      switch (m.type) {
+        case "message_start": {
+          const u = m.message?.usage ?? {};
+          if (m.message?.model) model = m.message.model;
+          usage.cachedTokens = u.cache_read_input_tokens ?? 0;
+          usage.promptTokens = (u.input_tokens ?? 0) + usage.cachedTokens + (u.cache_creation_input_tokens ?? 0);
+          usage.completionTokens = u.output_tokens ?? 0;
+          break;
+        }
+        case "content_block_start":
+          if (m.content_block?.type === "tool_use") {
+            tools.set(m.index, tools.size);
+            yield { type: "tool_call", index: tools.get(m.index)!, id: m.content_block.id, name: m.content_block.name };
+          }
+          break;
+        case "content_block_delta": {
+          const d = m.delta ?? {};
+          if (d.type === "text_delta" && d.text) yield { type: "text", text: d.text };
+          else if (d.type === "thinking_delta" && d.thinking) yield { type: "reasoning", text: d.thinking };
+          else if (d.type === "input_json_delta" && tools.has(m.index)) yield { type: "tool_call", index: tools.get(m.index)!, argsDelta: d.partial_json ?? "" };
+          break;
+        }
+        case "message_delta":
+          if (m.delta?.stop_reason) finishReason = STOP[m.delta.stop_reason] ?? "stop";
+          if (typeof m.usage?.output_tokens === "number") usage.completionTokens = m.usage.output_tokens;
+          break;
+        case "error":
+          throw new LLMError(`Anthropic error: ${m.error?.message ?? "unknown"}`, 502, false);
+      }
+    }
+    yield { type: "usage", usage: { ...usage } };
+    yield { type: "done", finishReason, model };
   }
 }

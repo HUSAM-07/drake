@@ -1,0 +1,13 @@
+{"kind":"meta","driver":"codex","protocol":"app-server","version":"unknown","scenario":"plan_mode","source":"converted"}
+{"kind":"expect_spawn","command":"codex","args":["app-server"]}
+{"kind":"expect_outbound","frame":{"id":1,"method":"initialize","params":{"clientInfo":{"name":"shipwith","title":"shipwith","version":"1"}}}}
+{"kind":"emit_inbound","frame":{"id":1,"result":{"userAgent":"codex"}}}
+{"kind":"expect_outbound","frame":{"method":"initialized"}}
+{"kind":"expect_outbound","frame":{"id":2,"method":"thread/start","params":{"cwd":"<workspace>","approvalPolicy":"on-request"}}}
+{"kind":"emit_inbound","frame":{"id":2,"result":{"thread":{"id":"thr_9"}}}}
+{"kind":"expect_outbound","frame":{"id":3,"method":"turn/start","params":{"threadId":"thr_9","input":[{"type":"text","text":"spec it"}],"cwd":"<workspace>","approvalPolicy":"never","sandboxPolicy":{"type":"readOnly"}}}}
+{"kind":"emit_inbound","frame":{"id":3,"result":{"turn":{"id":"turn_1","status":"inProgress"}}}}
+{"kind":"emit_inbound","frame":{"method":"turn/started","params":{"threadId":"thr_9","turn":{"id":"turn_1"}}}}
+{"kind":"emit_inbound","frame":{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"a1","text":"# Spec\nAdd a toggle."}}}}
+{"kind":"emit_inbound","frame":{"method":"turn/completed","params":{"turn":{"id":"turn_1","status":"completed"}}}}
+{"kind":"exit","code":0}

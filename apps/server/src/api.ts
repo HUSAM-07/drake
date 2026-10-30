@@ -55,7 +55,7 @@ import { issueSocketTicket, listTokens, redeemSocketTicket, revokeTokenById } fr
 import { completeAppleLogin, completeGoogleLogin, LOGIN_COOKIE, LoginError, loginProviders, onceCallback, readLoginState, startLogin, type LoginState, type Provider } from "./social";
 import { handleSlackEvent, handleSlackInteractive, setupSlack, verifySlack, type SlackConfig } from "./connectors/slack";
 import { completeGoogleAuth, disconnectGoogle, googleAvailable, startGoogleAuth, STATE_COOKIE, verifyGoogleState } from "./connectors/google";
-import { checkOpenRouterKey, exchangeOpenRouterCode, getOpenRouterKey, saveOpenRouterKey, sharedKeyAllowed } from "./connectors/openrouter";
+import { checkOpenRouterKey, exchangeOpenRouterCode, getOpenRouterKey, removeOpenRouterKey, saveOpenRouterKey, sharedKeyAllowed } from "./connectors/openrouter";
 import { listModels, providerCredentials, providerStatuses, proxyProblem, removeProviderKey, saveProviderKey, type ProviderStatus } from "./connectors/llm";
 import { getConnector, once, putConnector } from "./connectors/store";
 import { saveSupabase, SupabaseError, type SupabaseProject } from "./connectors/supabase";
@@ -65,6 +65,7 @@ import { createLinkCode, handleTelegramUpdate, setupTelegram, type TelegramConfi
 import type { AccountRow, AccountSettings, BotRow, Env } from "./env";
 import { entitlements } from "./plans";
 import { codingApi, codingPublic } from "./coding-api";
+import { catalogPublic, connectionsApi } from "./connections/routes";
 import { mcpPublic } from "./mcp";
 import { listNotifications, markNotificationsRead, pruneNotifications } from "./notifications";
 import { runMaintenance } from "./maintenance";
@@ -447,6 +448,8 @@ app.get("/api/computer/terminal", async (c) => {
 app.route("/", codingPublic);
 // shipwith's MCP server, for bot turns in the user's own agent (run-token auth).
 app.route("/", mcpPublic);
+// The model catalog (public, CDN cached).
+app.route("/", catalogPublic);
 
 // =================================================================== authenticated
 
@@ -589,7 +592,7 @@ api.post("/keys/openrouter/exchange", async (c) => {
 });
 
 api.delete("/keys/openrouter", async (c) => {
-  await c.env.DB.prepare(`DELETE FROM connectors WHERE account_id = ? AND kind = 'openrouter'`).bind(c.get("account").id).run();
+  await removeOpenRouterKey(c.env, c.get("account").id);
   await refreshBots(c.env, c.get("account").id);
   return c.json({ ok: true });
 });
@@ -1348,6 +1351,7 @@ api.delete("/links/:lid", async (c) => {
 });
 
 api.route("/", codingApi);
+api.route("/", connectionsApi);
 app.route("/api", api);
 
 // =================================================================== webhooks

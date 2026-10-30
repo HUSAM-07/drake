@@ -1,0 +1,5 @@
+{"kind":"meta","driver":"claude-code","protocol":"stream-json","version":"unknown","scenario":"usage_limit","source":"converted"}
+{"kind":"expect_spawn","command":"claude","args":["-p","build it","--output-format","stream-json","--verbose","--permission-mode","acceptEdits","--allowedTools","Bash,Read,Edit,MultiEdit,Write,Glob,Grep,LS,TodoWrite,WebFetch,WebSearch"]}
+{"kind":"emit_inbound","frame":{"type":"system","subtype":"init","session_id":"sess_9","model":"claude-opus-5-5","tools":["Read"]}}
+{"kind":"emit_inbound","frame":{"type":"result","subtype":"success","is_error":true,"result":"Claude AI usage limit reached|1893456000","session_id":"sess_9","total_cost_usd":0,"usage":{"input_tokens":0,"output_tokens":0}}}
+{"kind":"exit","code":0}

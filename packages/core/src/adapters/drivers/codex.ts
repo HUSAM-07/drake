@@ -8,6 +8,7 @@
 // approval requests are answered by the session's policy (auto-accept inside the worktree).
 import type { AgentDriver, AgentEvent, AgentSession, DriverStatus, ItemKind, ItemStatus, SessionOptions, TurnInput } from "../agent";
 import { Channel, type ProcessHandle, type ProcessHost } from "../process";
+import { failedTurn } from "../../runtime/failure";
 
 const MAX_OUTPUT = 4000;
 const clip = (s: string) => (s.length > MAX_OUTPUT ? `${s.slice(0, MAX_OUTPUT)}…` : s);
@@ -134,12 +135,14 @@ class CodexSession implements AgentSession {
             }
             case "turn/completed": {
               const status = p.turn?.status === "interrupted" ? "interrupted" : p.turn?.status === "failed" ? "failed" : "completed";
-              out.push({ type: "turn.terminal", status, result: lastMessage, ...(status === "failed" ? { error: p.turn?.error?.message ?? "Codex turn failed" } : {}) });
+              // codexErrorInfo names the kind ("usageLimitExceeded", "unauthorized"); the message has the reset time.
+              const why = [p.turn?.error?.message ?? "Codex turn failed", typeof p.turn?.error?.codexErrorInfo === "string" ? `(${p.turn.error.codexErrorInfo})` : ""].join(" ").trim();
+              out.push({ type: "turn.terminal", status, result: lastMessage, ...(status === "failed" ? failedTurn(why) : {}) });
               resolve();
               break;
             }
             case "process/exited":
-              out.push({ type: "turn.terminal", status: "failed", result: lastMessage, error: this.proc?.stderr().trim().slice(-500) || "codex app-server exited" });
+              out.push({ type: "turn.terminal", status: "failed", result: lastMessage, ...failedTurn(this.proc?.stderr().trim().slice(-500) || "codex app-server exited") });
               resolve();
               break;
           }
@@ -150,7 +153,7 @@ class CodexSession implements AgentSession {
       this.turnId = turn?.turn?.id ?? this.turnId;
       await finished;
     } catch (err) {
-      out.push({ type: "turn.terminal", status: "failed", result: lastMessage, error: (err as Error).message });
+      out.push({ type: "turn.terminal", status: "failed", result: lastMessage, ...failedTurn((err as Error).message) });
     } finally {
       this.notify = null;
     }
@@ -174,7 +177,19 @@ export const codexDriver: AgentDriver = {
   id: "codex",
   label: "Codex",
   // Not "container": hosted app-server auth isn't permitted (see the header).
-  capabilities: { hosts: ["node"], subscriptionLogin: true, resume: true, interrupt: true },
+  capabilities: {
+    hosts: ["node"],
+    subscriptionLogin: true,
+    resume: true,
+    interrupt: true,
+    turns: { interrupt: true, steer: "restart", queue: true },
+    sessions: { resume: true, modelSwitchInSession: false, fork: false },
+    // Approval requests are structured JSON-RPC; plan turns run in Codex's read-only sandbox.
+    approvals: { structured: true, modes: ["plan", "auto"] },
+    planning: { planMode: true, emitsPlan: true, questions: false },
+    context: { systemPrompt: "none", mcpTools: false, images: false },
+    streaming: { text: false, reasoning: false, toolOutput: true },
+  },
 
   async probe(host: ProcessHost): Promise<DriverStatus> {
     const v = await host.exec("codex --version", { timeoutMs: 20_000 }).catch(() => null);

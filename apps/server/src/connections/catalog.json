@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "updatedAt": "2026-10-30T00:00:00Z",
+  "profiles": {
+    "claude-effort": {
+      "options": [
+        { "id": "effort", "kind": "select", "label": "Effort", "options": [{ "id": "low", "label": "Low" }, { "id": "medium", "label": "Medium", "default": true }, { "id": "high", "label": "High" }, { "id": "max", "label": "Max" }] }
+      ]
+    },
+    "openai-reasoning": {
+      "options": [
+        { "id": "effort", "kind": "select", "label": "Reasoning", "options": [{ "id": "low", "label": "Low" }, { "id": "medium", "label": "Medium", "default": true }, { "id": "high", "label": "High" }] }
+      ]
+    }
+  },
+  "drivers": {
+    "claude-code": {
+      "compat": [
+        { "range": "<2.0.0", "status": "unsupported", "message": "This Claude Code is too old for shipwith. Update it.", "command": "claude update" },
+        { "range": ">=2.0.0 <2.1.0", "status": "update", "message": "Update Claude Code to use the newest models.", "command": "claude update" }
+      ],
+      "models": [
+        { "id": "opus", "label": "Opus", "vendor": "anthropic", "tier": "frontier", "profile": "claude-effort", "contextWindow": 1000000, "vision": true },
+        { "id": "sonnet", "label": "Sonnet", "vendor": "anthropic", "tier": "strong", "profile": "claude-effort", "contextWindow": 1000000, "vision": true },
+        { "id": "haiku", "label": "Haiku", "vendor": "anthropic", "tier": "fast", "contextWindow": 200000, "vision": true }
+      ]
+    },
+    "codex": {
+      "models": [
+        { "id": "gpt-5.6-sol", "label": "GPT-5.6 Sol", "vendor": "openai", "tier": "frontier", "profile": "openai-reasoning", "contextWindow": 400000 },
+        { "id": "gpt-5.6-terra", "label": "GPT-5.6 Terra", "vendor": "openai", "tier": "strong", "profile": "openai-reasoning", "contextWindow": 400000 }
+      ]
+    },
+    "anthropic": {
+      "models": [
+        { "id": "claude-fable-5-1", "label": "Fable 5.1", "vendor": "anthropic", "tier": "frontier", "profile": "claude-effort", "contextWindow": 1000000, "vision": true },
+        { "id": "claude-opus-5-5", "label": "Opus 5.5", "vendor": "anthropic", "tier": "frontier", "profile": "claude-effort", "contextWindow": 1000000, "vision": true, "price": { "inPerM": 5, "outPerM": 25, "cachedInPerM": 0.5 } },
+        { "id": "claude-sonnet-5-5", "label": "Sonnet 5.5", "vendor": "anthropic", "tier": "strong", "profile": "claude-effort", "contextWindow": 1000000, "vision": true, "price": { "inPerM": 3, "outPerM": 15, "cachedInPerM": 0.3 } },
+        { "id": "claude-haiku-5-5", "label": "Haiku 5.5", "vendor": "anthropic", "tier": "fast", "contextWindow": 200000, "vision": true, "price": { "inPerM": 1, "outPerM": 5, "cachedInPerM": 0.1 } }
+      ]
+    },
+    "openrouter": {
+      "models": [
+        { "id": "anthropic/claude-fable-5.1", "label": "Fable 5.1", "vendor": "anthropic", "tier": "frontier", "vision": true },
+        { "id": "anthropic/claude-opus-5.5", "label": "Opus 5.5", "vendor": "anthropic", "tier": "frontier", "vision": true },
+        { "id": "anthropic/claude-sonnet-5.5", "label": "Sonnet 5.5", "vendor": "anthropic", "tier": "strong", "vision": true },
+        { "id": "anthropic/claude-haiku-5.5", "label": "Haiku 5.5", "vendor": "anthropic", "tier": "fast", "vision": true },
+        { "id": "openai/gpt-5.6-sol", "label": "GPT-5.6 Sol", "vendor": "openai", "tier": "frontier" },
+        { "id": "openai/gpt-5.6-terra", "label": "GPT-5.6 Terra", "vendor": "openai", "tier": "strong" },
+        { "id": "openai/gpt-5.6-luna", "label": "GPT-5.6 Luna", "vendor": "openai", "tier": "fast" },
+        { "id": "google/gemini-4-argon", "label": "Gemini 4 Argon", "vendor": "google", "tier": "frontier" },
+        { "id": "google/gemini-3.8-flash", "label": "Gemini 3.8 Flash", "vendor": "google", "tier": "fast" },
+        { "id": "x-ai/grok-4.7", "label": "Grok 4.7", "vendor": "xai", "tier": "strong" },
+        { "id": "deepseek/deepseek-v4-pro", "label": "DeepSeek V4 Pro", "vendor": "deepseek", "tier": "strong" }
+      ]
+    },
+    "openai-compatible:openai": {
+      "models": [
+        { "id": "gpt-5.6-sol", "label": "GPT-5.6 Sol", "vendor": "openai", "tier": "frontier", "profile": "openai-reasoning" },
+        { "id": "gpt-5.6-terra", "label": "GPT-5.6 Terra", "vendor": "openai", "tier": "strong", "profile": "openai-reasoning" },
+        { "id": "gpt-5.6-luna", "label": "GPT-5.6 Luna", "vendor": "openai", "tier": "fast", "profile": "openai-reasoning" }
+      ]
+    },
+    "openai-compatible:xai": { "models": [{ "id": "grok-4.7", "label": "Grok 4.7", "vendor": "xai", "tier": "strong" }] },
+    "openai-compatible:google": {
+      "models": [
+        { "id": "gemini-4-argon", "label": "Gemini 4 Argon", "vendor": "google", "tier": "frontier", "vision": true },
+        { "id": "gemini-3.8-flash", "label": "Gemini 3.8 Flash", "vendor": "google", "tier": "fast", "vision": true }
+      ]
+    },
+    "openai-compatible:deepseek": { "models": [{ "id": "deepseek-v4-pro", "label": "DeepSeek V4 Pro", "vendor": "deepseek", "tier": "strong" }] }
+  }
+}

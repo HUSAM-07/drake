@@ -5,8 +5,15 @@
 //
 // Events are upserts of entities (a message, a command, a file change), not deltas: the latest
 // event for an id is its current state. Only output.delta is a delta (not persisted).
+import type { ApiDriverId } from "../runtime/api";
+import type { FlavorId } from "../runtime/flavors";
+import type { Capabilities, RunFailure } from "../runtime/types";
 import type { ProcessHost, ProcessHostKind } from "./process";
 
+// The runtime layer's types live in runtime/; these re-exports keep old imports working.
+export type { AgentProbe, AuthState, Capabilities, FailureReason, RunFailure, RuntimeMode } from "../runtime/types";
+
+/** The agent drivers this build has. Runner protocol v4 accepts any `driver[:flavor]` id (runtime/registry.ts). */
 export type DriverId = "claude-code" | "codex" | "shipwith";
 
 export type ItemKind = "command" | "file_change" | "tool" | "reasoning" | "web";
@@ -20,7 +27,8 @@ export type AgentEvent =
   | { type: "request.updated"; id: string; kind: "command" | "file_change" | "permission"; detail: string; status: "pending" | "accepted" | "declined" }
   | { type: "plan.updated"; steps: { text: string; status: "pending" | "in_progress" | "completed" }[] }
   | { type: "usage.updated"; tokensIn: number; tokensOut: number; cachedTokens: number; costUsd: number | null }
-  | { type: "turn.terminal"; status: "completed" | "interrupted" | "failed"; result: string; error?: string };
+  /** `error` is redacted; `failure` says why, the same way for every driver (usage_limit carries resetAt). */
+  | { type: "turn.terminal"; status: "completed" | "interrupted" | "failed"; result: string; error?: string; failure?: RunFailure };
 
 /** plan: read-only, ends with a written spec. build: may edit files and run commands in cwd. */
 export type TurnMode = "plan" | "build";
@@ -30,7 +38,8 @@ export interface TurnInput {
   mode: TurnMode;
 }
 
-export interface DriverCapabilities {
+/** The runtime matrix (runtime/capabilities.ts) plus where the driver may run. */
+export interface DriverCapabilities extends Capabilities {
   /** Hosts this driver may run on. Codex is local only until OpenAI approves hosted sign-in. */
   hosts: ProcessHostKind[];
   /** Uses the user's own subscription login (Claude Max, ChatGPT plan) rather than an API key. */
@@ -56,8 +65,8 @@ export interface SessionOptions {
   /** auto: accept the agent's approval requests inside cwd (the worktree is the sandbox). */
   approvals?: "auto" | "decline";
   env?: Record<string, string>;
-  /** API-key drivers (shipwith): the model and key to call, sent with the job. */
-  llm?: { apiKey: string; baseUrl: string; model: string } | null;
+  /** API-key drivers (shipwith): the connection's driver, key and model, sent with the job. Without `driver`: OpenRouter (runners before protocol 4). */
+  llm?: JobLlm | null;
   /** Paths the agent's own file tools must not touch (the runner's credentials), where the driver supports it. */
   denyPaths?: string[];
   /**
@@ -66,6 +75,15 @@ export interface SessionOptions {
    * by shipwith's approval tool. Drivers without chat support fail the turn.
    */
   chat?: { system: string; mcpConfigPath: string; permission: "auto" | "manual" | "plan" | "bypass" };
+}
+
+/** The api connection a shipwith job runs on, resolved by the server when the job is sent. */
+export interface JobLlm {
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+  driver?: ApiDriverId;
+  flavor?: FlavorId | null;
 }
 
 export interface AgentSession {

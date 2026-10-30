@@ -2,7 +2,8 @@
 // runs (the user's own machine through the shipwith CLI runner, or their cloud Computer), and the
 // one function both hosts run for a job. The server keeps the state machine (AccountHub) and does
 // what needs our credentials (opening the PR, managed deploys); hosts do what needs the code.
-import { AGENT_MCP_SERVER, collectTurn, type AgentEvent, type DriverId, type DriverRegistry, type DriverStatus } from "./adapters/agent";
+import { AGENT_MCP_SERVER, collectTurn, type AgentEvent, type DriverId, type DriverRegistry, type DriverStatus, type JobLlm, type RunFailure } from "./adapters/agent";
+import type { AgentProbe } from "./runtime/types";
 import { buildArtifact } from "./adapters/build";
 import type { BuildArtifact, DeployApp, DeployKind, DeployResult } from "./adapters/deploy";
 import { cloudflareAccount } from "./adapters/deploy/cloudflare";
@@ -64,8 +65,8 @@ export interface AgentJob extends JobBase {
   resume: string | null;
   model: string | null;
   commitMessage?: string;
-  /** shipwith driver only: the API key and model, resolved when the job is sent. */
-  llm?: { apiKey: string; baseUrl: string; model: string } | null;
+  /** shipwith driver only: the api connection and model, resolved when the job is sent. */
+  llm?: JobLlm | null;
 }
 /** Build the app at a commit into an artifact for a managed deploy. */
 export interface ArtifactJob extends JobBase {
@@ -119,6 +120,8 @@ export interface JobResult {
   artifact?: BuildArtifact;
   deploy?: DeployResult;
   usage?: { tokensIn: number; tokensOut: number; cachedTokens: number; costUsd: number | null } | null;
+  /** Why it failed, the same way for every driver (role failover reads `usage_limit` and `resetAt`). */
+  failure?: RunFailure;
 }
 
 // ------------------------------------------------------------------ project + task shapes
@@ -139,6 +142,8 @@ export interface ProjectAgent {
   /** local: the runner to use (null = any connected runner that has the driver). */
   runnerId: string | null;
   model: string | null;
+  /** shipwith driver: the api connection it runs on (unset: OpenRouter, else the account's first api connection). */
+  connectionId?: string | null;
 }
 
 export interface ProjectDeploy {
@@ -199,7 +204,10 @@ export interface RunnerInfo {
   id: string;
   name: string;
   platform: string;
+  /** The agents this build knows (DriverStatus shape, for older clients). */
   drivers: RunnerDriver[];
+  /** Everything the runner reported (protocol v4), including ids this server doesn't support. */
+  agents?: RunnerAgent[];
   connected: boolean;
   lastSeen: number;
   /** Connected with a CLI new enough to answer chat for bots on a plan. */
@@ -213,8 +221,15 @@ export interface RunnerDriver {
   status: DriverStatus;
 }
 
-/** Bumped when the runner protocol changes. 3 added chat jobs. */
-export const RUNNER_PROTOCOL = 3;
+/** A runner's report on one agent, flagged when this server version doesn't support its id. */
+export type RunnerAgent = AgentProbe & { supported: boolean };
+
+/**
+ * Bumped when the runner protocol changes. 3 added chat jobs. 4: open agent ids with full probes
+ * (`hello.agents`, `status`, `probe { ids }`), job failures with a reason, and jobs on any api
+ * connection (`llm.driver`).
+ */
+export const RUNNER_PROTOCOL = 4;
 /** Older runners than this are turned away with "update"; older than RUNNER_PROTOCOL just get no chat jobs. */
 export const MIN_RUNNER_PROTOCOL = 2;
 
@@ -224,8 +239,11 @@ export const MIN_RUNNER_PROTOCOL = 2;
  * leases alive and stops the server sending them twice.
  */
 export type RunnerMessage =
-  | { type: "hello"; protocol: number; name: string; platform: string; version: string; drivers: RunnerDriver[]; active: string[] }
+  /** v4 sends `agents`; v3 sent only `drivers`. The parser fills both, so the server reads either. */
+  | { type: "hello"; protocol: number; name: string; platform: string; version: string; drivers: RunnerDriver[]; agents: RunnerAgent[]; active: string[] }
   | { type: "heartbeat"; active: string[] }
+  /** v4: the agents changed (sent on change, at most every 60 s, and in answer to `probe`). */
+  | { type: "status"; agents: RunnerAgent[] }
   | { type: "event"; jobId: string; event: AgentEvent }
   | { type: "result"; jobId: string; result: JobResult };
 
@@ -234,7 +252,8 @@ export type ServerToRunner =
   | { type: "job"; job: CodingJob }
   | { type: "chat"; job: ChatJob }
   | { type: "cancel"; jobId: string }
-  | { type: "probe" }
+  /** Probe again and answer with `status` (v4) or `hello` (v3). `ids`: only these agents. */
+  | { type: "probe"; ids?: string[] }
   /** Sent before the server closes the socket for good: the credential was revoked, or the CLI is too old. */
   | { type: "revoked"; message: string }
   | { type: "update"; message: string };
@@ -332,7 +351,7 @@ async function agentTurn(job: AgentJob, worktree: string, ctx: HostCtx): Promise
   ctx.signal?.addEventListener("abort", () => void session.interrupt());
   const turn = await collectTurn(session.runTurn({ prompt: job.prompt, mode: job.op === "spec" ? "plan" : "build" }), ctx.emit);
   await session.close();
-  if (turn.status !== "completed") return { ok: false, error: turn.error ?? `The agent's turn ${turn.status}`, sessionId: session.sessionId, usage: turn.usage };
+  if (turn.status !== "completed") return { ok: false, error: turn.error ?? `The agent's turn ${turn.status}`, sessionId: session.sessionId, usage: turn.usage, ...(turn.failure ? { failure: turn.failure } : {}) };
   if (job.op === "spec") return { ok: true, text: turn.result.trim(), sessionId: session.sessionId, usage: turn.usage };
   const pushed = await commitAndPush(ctx.host, worktree, job, job.commitMessage ?? "shipwith: implement spec");
   return { ok: true, text: turn.result.trim(), sessionId: session.sessionId, usage: turn.usage, ...pushed };
@@ -410,7 +429,7 @@ export async function runChatJob(job: ChatJob, ctx: HostCtx): Promise<JobResult>
     const fresh = job.primer ? `Earlier in this conversation:\n\n${job.primer}\n\n---\n\n${job.prompt}` : job.prompt;
     let r = await turn(job.resume, job.resume ? job.prompt : fresh);
     if (r.status === "failed" && job.resume && !r.started && !ctx.signal?.aborted) r = await turn(null, fresh);
-    if (r.status !== "completed") return { ok: false, error: r.status === "interrupted" ? "cancelled" : (r.error ?? "The agent's turn failed"), sessionId: r.sessionId, usage: r.usage };
+    if (r.status !== "completed") return { ok: false, error: r.status === "interrupted" ? "cancelled" : (r.error ?? "The agent's turn failed"), sessionId: r.sessionId, usage: r.usage, ...(r.failure ? { failure: r.failure } : {}) };
     return { ok: true, text: r.result.trim(), sessionId: r.sessionId, usage: r.usage };
   } catch (err) {
     return { ok: false, error: (err as Error).message };

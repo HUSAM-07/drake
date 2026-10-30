@@ -7,6 +7,7 @@
 // build turns accept edits and may run the listed tools inside the worktree.
 import { AGENT_MCP_SERVER, AGENT_READ_TOOLS, type AgentDriver, type AgentEvent, type AgentSession, type DriverStatus, type ItemKind, type SessionOptions, type TurnInput } from "../agent";
 import { Channel, type ProcessHandle, type ProcessHost } from "../process";
+import { failedTurn } from "../../runtime/failure";
 
 const BUILD_TOOLS = ["Bash", "Read", "Edit", "MultiEdit", "Write", "Glob", "Grep", "LS", "TodoWrite", "WebFetch", "WebSearch"];
 const MAX_OUTPUT = 4000;
@@ -87,7 +88,8 @@ export function mapClaudeLine(line: string, items: Map<string, { kind: ItemKind;
     const cached = (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
     events.push({ type: "usage.updated", tokensIn: (u.input_tokens ?? 0) + cached, tokensOut: u.output_tokens ?? 0, cachedTokens: u.cache_read_input_tokens ?? 0, costUsd: typeof msg.total_cost_usd === "number" ? msg.total_cost_usd : null });
     const failed = msg.is_error || (msg.subtype && msg.subtype !== "success");
-    events.push({ type: "turn.terminal", status: failed ? "failed" : "completed", result: typeof msg.result === "string" ? msg.result : "", ...(failed ? { error: typeof msg.result === "string" && msg.result ? msg.result : String(msg.subtype ?? "error") } : {}) });
+    // A usage limit arrives as an error result ("Claude AI usage limit reached|<epoch>", "5-hour limit reached ∙ resets 3pm").
+    events.push({ type: "turn.terminal", status: failed ? "failed" : "completed", result: failed ? "" : typeof msg.result === "string" ? msg.result : "", ...(failed ? failedTurn(typeof msg.result === "string" && msg.result ? msg.result : String(msg.subtype ?? "error")) : {}) });
     return { events, sessionId: msg.session_id };
   }
   return { events };
@@ -125,10 +127,10 @@ class ClaudeSession implements AgentSession {
       const code = await this.proc.exited;
       if (!done) {
         const status = this.interrupted ? "interrupted" : "failed";
-        out.push({ type: "turn.terminal", status, result: "", error: this.interrupted ? undefined : this.proc.stderr().trim().slice(-500) || `claude exited with code ${code}` });
+        out.push({ type: "turn.terminal", status, result: "", ...(this.interrupted ? {} : failedTurn(this.proc.stderr().trim().slice(-500) || `claude exited with code ${code}`)) });
       }
     } catch (err) {
-      if (!done) out.push({ type: "turn.terminal", status: "failed", result: "", error: (err as Error).message });
+      if (!done) out.push({ type: "turn.terminal", status: "failed", result: "", ...failedTurn((err as Error).message) });
     } finally {
       this.proc = null;
     }
@@ -147,7 +149,19 @@ class ClaudeSession implements AgentSession {
 export const claudeCodeDriver: AgentDriver = {
   id: "claude-code",
   label: "Claude Code",
-  capabilities: { hosts: ["node", "container"], subscriptionLogin: true, resume: true, interrupt: true },
+  capabilities: {
+    hosts: ["node", "container"],
+    subscriptionLogin: true,
+    resume: true,
+    interrupt: true,
+    // One process per turn: steering is an interrupt and a new turn on the same session.
+    turns: { interrupt: true, steer: "restart", queue: true },
+    sessions: { resume: true, modelSwitchInSession: true, fork: false },
+    approvals: { structured: false, modes: ["plan", "auto-edits"] },
+    planning: { planMode: true, emitsPlan: true, questions: false },
+    context: { systemPrompt: "append", mcpTools: true, images: false },
+    streaming: { text: false, reasoning: false, toolOutput: true },
+  },
 
   async probe(host: ProcessHost): Promise<DriverStatus> {
     const v = await host.exec("claude --version", { timeoutMs: 20_000 }).catch(() => null);

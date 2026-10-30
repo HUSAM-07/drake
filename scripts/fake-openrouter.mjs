@@ -194,6 +194,20 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(code, { "content-type": "application/json" });
     res.end(JSON.stringify(obj));
   };
+  /** A chat completion, as SSE chunks when the request asked to stream (`stream: true`, usage in the last chunk). */
+  const completion = (reqBody, obj) => {
+    if (!reqBody.stream) return json(200, obj);
+    const [choice] = obj.choices;
+    const m = choice.message;
+    const chunks = [
+      { id: obj.id, model: obj.model, choices: [{ index: 0, delta: { role: "assistant", ...(m.content ? { content: m.content } : {}) } }] },
+      ...(m.tool_calls ?? []).map((c, index) => ({ id: obj.id, choices: [{ index: 0, delta: { tool_calls: [{ index, id: c.id, type: "function", function: { name: c.function.name, arguments: c.function.arguments } }] } }] })),
+      { id: obj.id, choices: [{ index: 0, delta: {}, finish_reason: choice.finish_reason }] },
+      { id: obj.id, choices: [], usage: obj.usage },
+    ];
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end(`${chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("")}data: [DONE]\n\n`);
+  };
 
   if (url.pathname === "/outbox") return json(200, outbox);
   if (/^\/(github|githubweb|cf|vercel)\//.test(url.pathname)) {
@@ -367,7 +381,7 @@ const server = http.createServer(async (req, res) => {
       providerCalls.push({ provider, model: body.model });
       const r = reply(body);
       // Direct providers report usage but not cost (OpenRouter's usage.cost is its own).
-      return json(200, { id: `cmpl-${Date.now()}`, model: body.model, choices: [{ index: 0, finish_reason: r.tool_calls ? "tool_calls" : "stop", message: { role: "assistant", content: r.content ?? "", tool_calls: r.tool_calls } }], usage: { prompt_tokens: 1200, completion_tokens: 40, prompt_tokens_details: { cached_tokens: 0 } } });
+      return completion(body, { id: `cmpl-${Date.now()}`, model: body.model, choices: [{ index: 0, finish_reason: r.tool_calls ? "tool_calls" : "stop", message: { role: "assistant", content: r.content ?? "", tool_calls: r.tool_calls } }], usage: { prompt_tokens: 1200, completion_tokens: 40, prompt_tokens_details: { cached_tokens: 0 } } });
     }
     return json(404, { error: `fake ${provider}: no route ${req.method} ${path}` });
   }
@@ -381,7 +395,7 @@ const server = http.createServer(async (req, res) => {
     }
     const r = reply(body);
     if (r.delay) await new Promise((done) => setTimeout(done, r.delay));
-    return json(200, {
+    return completion(body, {
       id: `gen-${Date.now()}`,
       model: body.model,
       choices: [{ index: 0, finish_reason: r.tool_calls ? "tool_calls" : "stop", message: { role: "assistant", content: r.content ?? "", tool_calls: r.tool_calls } }],

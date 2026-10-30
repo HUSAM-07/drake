@@ -13,6 +13,7 @@ import {
   canMove,
   DRIVER_LABELS,
   id as newId,
+  knownDrivers,
   MIN_RUNNER_PROTOCOL,
   RUNNER_LIMITS,
   RUNNER_PROTOCOL,
@@ -29,9 +30,11 @@ import {
   type CodingStage,
   type CodingTask,
   type DeployResult,
+  type JobLlm,
   type JobPurpose,
   type JobResult,
   type ProjectCoding,
+  type RunnerAgent,
   type RunnerInfo,
   type RunnerMessage,
   type ScmEvent,
@@ -39,8 +42,8 @@ import {
 } from "@shipwith/core";
 import { backendVars, cloudflareConnector, serverTarget } from "../connectors/deploy";
 import { scm } from "../connectors/github";
-import { resolveLLM } from "../connectors/llm";
-import { resolveOpenRouterKey } from "../connectors/openrouter";
+import { syncAgentConnections } from "../connections/probe";
+import { resolveCodingLLM } from "../connections/resolve";
 import type { Env } from "../env";
 import { notify } from "../notifications";
 
@@ -87,6 +90,9 @@ type JobRow = {
   attempts: number;
   event_count: number;
 };
+
+/** The agents a runner can run jobs on now: installed and not signed out (unknown counts, as before). */
+const usableAgents = (agents: RunnerAgent[]) => agents.filter((a) => a.installed && a.auth !== "unauthenticated").map((a) => a.id);
 
 /** On a runner socket: its id comes from the credential it connected with; `ready` after hello. */
 export interface RunnerAttachment {
@@ -154,6 +160,8 @@ export class CodingPipeline {
     for (const [name, def] of [["sent_at", "INTEGER"], ["lease_until", "INTEGER"], ["attempts", "INTEGER NOT NULL DEFAULT 0"], ["event_count", "INTEGER NOT NULL DEFAULT 0"]]) {
       if (!cols.has(name)) sql.exec(`ALTER TABLE coding_jobs ADD COLUMN ${name} ${def}`);
     }
+    // Runner protocol v4: everything the runner reported, including agents this server doesn't support.
+    if (!sql.exec<{ name: string }>(`PRAGMA table_info(runners)`).toArray().some((c) => c.name === "agents")) sql.exec(`ALTER TABLE runners ADD COLUMN agents TEXT`);
   }
 
   // ------------------------------------------------------------ small helpers
@@ -313,13 +321,12 @@ export class CodingPipeline {
     const t = await this.task(taskId);
     if (t.stage !== "spec_review" || !t.spec) throw new Error("[bad_stage] The spec can be edited while it's in review");
     const p = await this.project(t.project_id);
-    // The coding agent's model is an OpenRouter id, so quick edits run on the OpenRouter key.
-    const llm = await resolveLLM(this.env, this.accountId(), "openrouter");
-    if (!llm) throw new Error("[no_key] Quick edits run on your OpenRouter key: connect one in the Marketplace");
+    // The coding agent's api connection (or the account's first one) on its model.
+    const resolved = await resolveCodingLLM(this.env, this.accountId(), p.coding.agent ?? { model: null });
+    if (!resolved) throw new Error("[no_key] Quick edits run on a model provider's key: connect one (OpenRouter, Anthropic, OpenAI…) in the Marketplace");
     const kind = input.selection ? "selection" : "document";
     this.addSpecMessage(t.id, "user", input.instruction, kind);
-    const model = p.coding.agent?.model || this.env.DEFAULT_MODEL;
-    const r = await suggestSpecEdit(llm, model, { spec: t.spec, instruction: input.instruction, selection: input.selection, title: t.title, repo: p.coding.repo?.fullName ?? "" });
+    const r = await suggestSpecEdit(resolved.llm, resolved.job.model, { spec: t.spec, instruction: input.instruction, selection: input.selection, title: t.title, repo: p.coding.repo?.fullName ?? "" });
     this.addSpecMessage(t.id, "agent", r.note || (kind === "selection" ? "Suggested a rewrite of the selection." : "Suggested a revision of the spec."), kind);
     await this.changed(t);
     return r.mode === "selection" ? { mode: r.mode, replacement: r.replacement, note: r.note } : { mode: r.mode, spec: r.spec, note: r.note };
@@ -417,7 +424,10 @@ export class CodingPipeline {
       }
       this.sql.exec(`UPDATE coding_jobs SET status = 'sent', sent_to = 'cloud', sent_at = ?, lease_until = ?, attempts = attempts + 1 WHERE id = ?`, now, now + CLOUD_LEASE_MS, row.id);
     } else {
-      const ws = this.pickRunner(row.target.slice("runner:".length), job.op === "spec" || job.op === "build" ? job.driver : null);
+      const agentJob = job.op === "spec" || job.op === "build" ? job : null;
+      // A job on a non-OpenRouter connection needs a runner that builds its client by driver (protocol 4).
+      const minProtocol = agentJob?.llm?.driver && agentJob.llm.driver !== "openrouter" ? 4 : 0;
+      const ws = this.pickRunner(row.target.slice("runner:".length), agentJob ? agentJob.driver : null, minProtocol);
       if (!ws) return void (await this.changed(t)); // stays queued until a runner connects
       ws.ws.send(JSON.stringify({ type: "job", job }));
       this.sql.exec(`UPDATE coding_jobs SET status = 'sent', sent_to = ?, sent_at = ?, lease_until = ?, attempts = attempts + 1 WHERE id = ?`, ws.runnerId, now, now + LEASE_MS, row.id);
@@ -435,12 +445,12 @@ export class CodingPipeline {
     const { token } = await source.accessToken(repo.installationId, repo.fullName);
     const base = { jobId: row.id, taskId: t.id, branch: t.branch ?? branchFor(t.id, t.title), repo: { fullName: repo.fullName, cloneUrl: repo.cloneUrl, token, defaultBranch: repo.defaultBranch } };
     const feedback = this.kv(`feedback:${t.id}`);
-    // Our own agent (API keys): the account's OpenRouter key goes with the job, never stored with it.
-    let llm: { apiKey: string; baseUrl: string; model: string } | null = null;
+    // Our own agent (API keys): the project's api connection goes with the job, never stored with it.
+    let llm: JobLlm | null = null;
     if ((row.purpose === "spec" || row.purpose === "build") && agent.driver === "shipwith") {
-      const apiKey = await resolveOpenRouterKey(this.env, this.accountId());
-      if (!apiKey) throw new Error("The shipwith agent runs on your OpenRouter key: connect one under Connect apps");
-      llm = { apiKey, baseUrl: this.env.OPENROUTER_BASE_URL, model: agent.model || this.env.DEFAULT_MODEL };
+      const resolved = await resolveCodingLLM(this.env, this.accountId(), agent);
+      if (!resolved) throw new Error("The shipwith agent runs on a model provider's key: connect one (OpenRouter, Anthropic, OpenAI…) under Connect apps");
+      llm = resolved.job;
     }
     if (row.purpose === "spec") {
       let docs: { name: string; text: string }[] = [];
@@ -696,8 +706,8 @@ export class CodingPipeline {
     return this.runnerSockets().find((r) => r.runnerId === runnerId)?.ws ?? null;
   }
 
-  private pickRunner(want: string, driver: string | null) {
-    const all = this.runnerSockets().filter((r) => !driver || r.drivers.includes(driver));
+  private pickRunner(want: string, driver: string | null, minProtocol = 0) {
+    const all = this.runnerSockets().filter((r) => (!driver || r.drivers.includes(driver)) && r.protocol >= minProtocol);
     return (want === "*" ? all[0] : all.find((r) => r.runnerId === want)) ?? null;
   }
 
@@ -714,6 +724,7 @@ export class CodingPipeline {
     if (!a.ready) return;
     const from = { runner: a.runnerId };
     if (m.type === "heartbeat") return this.extendLeases(a.runnerId, m.active);
+    if (m.type === "status") return this.runnerStatus(ws, a, m.agents);
     if (m.type === "event" || m.type === "result") {
       const chat = this.chatJob(m.jobId, a.runnerId);
       if (chat) return m.type === "event" ? this.chatEvent(chat, m.event) : this.endChat(chat, m.result);
@@ -735,18 +746,19 @@ export class CodingPipeline {
       ws.close(4426, message);
       return;
     }
-    const drivers = m.drivers.filter((d) => d.status.installed && d.status.signedIn !== false).map((d) => d.id);
-    ws.serializeAttachment({ runner: true, runnerId: a.runnerId, drivers, ready: true, protocol: m.protocol } satisfies RunnerAttachment);
+    ws.serializeAttachment({ runner: true, runnerId: a.runnerId, drivers: usableAgents(m.agents), ready: true, protocol: m.protocol } satisfies RunnerAttachment);
     this.sql.exec(
-      `INSERT INTO runners (id, name, platform, drivers, connected, last_seen) VALUES (?, ?, ?, ?, 1, ?)
-       ON CONFLICT(id) DO UPDATE SET name = excluded.name, platform = excluded.platform, drivers = excluded.drivers, connected = 1, last_seen = excluded.last_seen`,
+      `INSERT INTO runners (id, name, platform, drivers, agents, connected, last_seen) VALUES (?, ?, ?, ?, ?, 1, ?)
+       ON CONFLICT(id) DO UPDATE SET name = excluded.name, platform = excluded.platform, drivers = excluded.drivers, agents = excluded.agents, connected = 1, last_seen = excluded.last_seen`,
       a.runnerId,
       m.name,
       m.platform,
       JSON.stringify(m.drivers),
+      JSON.stringify(m.agents),
       Date.now(),
     );
     await this.publish({ type: "runners.updated" });
+    await this.syncConnections();
     // Jobs it still holds keep going; jobs we sent that it no longer has (it restarted) go back in the queue.
     const held = new Set(m.active);
     this.extendLeases(a.runnerId, m.active);
@@ -763,6 +775,27 @@ export class CodingPipeline {
     await this.armAlarm();
   }
 
+  /** Protocol v4: the runner's agents changed (a sign-in, an update) or it answered a probe. */
+  private async runnerStatus(ws: WebSocket, a: RunnerAttachment, agents: RunnerAgent[]): Promise<void> {
+    ws.serializeAttachment({ ...a, drivers: usableAgents(agents) } satisfies RunnerAttachment);
+    this.sql.exec(`UPDATE runners SET drivers = ?, agents = ?, last_seen = ? WHERE id = ?`, JSON.stringify(knownDrivers(agents)), JSON.stringify(agents), Date.now(), a.runnerId);
+    await this.publish({ type: "runners.updated" });
+    await this.syncConnections();
+    // A newly signed-in agent can take the jobs that were waiting for it.
+    const waiting = this.sql.exec<JobRow>(`SELECT * FROM coding_jobs WHERE status = 'queued' AND target IN (?, 'runner:*') ORDER BY created_at`, `runner:${a.runnerId}`).toArray();
+    for (const j of waiting) await this.send(j);
+  }
+
+  /** Agent connections follow what the runners report (D1 is the account-wide view). */
+  private async syncConnections(): Promise<void> {
+    await syncAgentConnections(this.env, this.accountId(), this.runners()).catch((err) => console.error("connection sync failed", err));
+  }
+
+  /** Asks every connected runner to probe again; v4 answers with `status`, v3 with a new hello. */
+  probeRunners(ids?: string[]): void {
+    for (const r of this.runnerSockets()) r.ws.send(JSON.stringify({ type: "probe", ...(ids?.length ? { ids } : {}) }));
+  }
+
   /** A runner dropped: its jobs keep their leases (it may be back in seconds); the alarm reclaims them if not. */
   async runnerClosed(ws: WebSocket): Promise<void> {
     const a = ws.deserializeAttachment() as RunnerAttachment | null;
@@ -771,15 +804,16 @@ export class CodingPipeline {
     this.sql.exec(`UPDATE runners SET connected = 0, last_seen = ? WHERE id = ?`, Date.now(), a.runnerId);
     await this.armAlarm();
     await this.publish({ type: "runners.updated" });
+    await this.syncConnections();
   }
 
   runners(): RunnerInfo[] {
     const live = new Set(this.runnerSockets().map((r) => r.runnerId));
     const chat = new Set(this.runnerSockets().filter((r) => r.protocol >= 3).map((r) => r.runnerId));
     return this.sql
-      .exec<{ id: string; name: string; platform: string; drivers: string; last_seen: number }>(`SELECT * FROM runners ORDER BY last_seen DESC`)
+      .exec<{ id: string; name: string; platform: string; drivers: string; agents: string | null; last_seen: number }>(`SELECT * FROM runners ORDER BY last_seen DESC`)
       .toArray()
-      .map((r) => ({ id: r.id, name: r.name, platform: r.platform, drivers: JSON.parse(r.drivers), connected: live.has(r.id), lastSeen: r.last_seen, chat: chat.has(r.id) }));
+      .map((r) => ({ id: r.id, name: r.name, platform: r.platform, drivers: JSON.parse(r.drivers), agents: r.agents ? JSON.parse(r.agents) : [], connected: live.has(r.id), lastSeen: r.last_seen, chat: chat.has(r.id) }));
   }
 
   /** Revoked: close its connection now and put its jobs back in the queue for another runner. */
