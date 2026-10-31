@@ -1,0 +1,159 @@
+# Deploys main to production (app.shipwith.si) once ci has passed on it: the web build, a
+# migration guard, D1 migrations, then `wrangler deploy`, which builds the computer image with the
+# runner's Docker and rolls it out. Its own workflow, not a job in ci.yml: ci cancels runs in
+# progress, and a deploy must never stop halfway.
+#
+# By hand: Actions → deploy → Run workflow (on main). "Dry run" checks the token, the migrations
+# and the build without changing anything.
+#
+# Migrations run unattended, so they must only add (tables, columns, indexes, inserts).
+# scripts/check-migrations.mjs refuses a pending one that drops or rewrites data; apply that one by
+# hand (cd apps/server && npx wrangler d1 migrations apply DB --remote --env=""), then re-run.
+#
+# Roll back the Worker: cd apps/server && npx wrangler rollback <version> --env=""
+# (the run summary names the version that was live before). The computer image isn't rolled back
+# by that; redeploy an older commit for it.
+#
+# Secrets: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID (repository secrets). Only the wrangler
+# steps see them: never `pnpm install`, whose dependencies' scripts run with the job's env.
+name: deploy
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Check the token, migrations and build without deploying
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One deploy at a time, never cancelled; a newer run waits for the one in progress.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # A passing ci run for a push to main in this repository, or a manual run on main.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      DRY_RUN: ${{ inputs.dry_run == true }}
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+
+      # ci for two quick merges can finish out of order: never deploy an older commit over a newer one.
+      - name: Check this is still the tip of main
+        id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$tip" = "$SHA" ]; then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            echo "main is at ${tip:0:7}, past ${SHA:0:7}: that commit's own run deploys it." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - if: steps.tip.outputs.go == 'true'
+        uses: ./.github/actions/setup
+
+      - if: steps.tip.outputs.go == 'true'
+        name: Build the web app (the Worker serves it as static assets)
+        run: pnpm --filter @shipwith/web build
+
+      # Fails fast, before anything changes, on a missing secret or a token without access.
+      - if: steps.tip.outputs.go == 'true'
+        name: Check the Cloudflare token
+        working-directory: apps/server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets."
+            exit 1
+          fi
+          pnpm exec wrangler whoami >/dev/null
+          # The version live now, for the summary's rollback line.
+          before=$(pnpm exec wrangler deployments status --env="" 2>/dev/null | grep -oE '[0-9a-f]{8}-[0-9a-f-]{27}' | head -1 || true)
+          echo "BEFORE=$before" >> "$GITHUB_ENV"
+
+      - if: steps.tip.outputs.go == 'true'
+        name: Check pending migrations only add
+        working-directory: apps/server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -o pipefail
+          pnpm exec wrangler d1 migrations list DB --remote --env="" | node ../../scripts/check-migrations.mjs
+
+      # Before the new code, so it never runs against a database missing its tables.
+      - if: steps.tip.outputs.go == 'true' && env.DRY_RUN != 'true'
+        name: Apply D1 migrations
+        working-directory: apps/server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm exec wrangler d1 migrations apply DB --remote --env=""
+
+      # --env="" is the top-level (production) config, not `dev`.
+      - if: steps.tip.outputs.go == 'true'
+        name: Deploy the Worker and the computer image
+        working-directory: apps/server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -o pipefail
+          if [ "$DRY_RUN" = "true" ]; then
+            pnpm exec wrangler deploy --env="" --dry-run --outdir "$RUNNER_TEMP/dist"
+            exit 0
+          fi
+          # Tagged with the commit, so Cloudflare's deployment list says what's live.
+          pnpm exec wrangler deploy --env="" --tag "${SHA:0:7}" --message "main ${SHA:0:7}, deploy run $GITHUB_RUN_ID" 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+          echo "AFTER=$(grep -oE 'Current Version ID: [0-9a-f-]+' "$RUNNER_TEMP/deploy.log" | awk '{print $4}')" >> "$GITHUB_ENV"
+
+      - if: steps.tip.outputs.go == 'true' && env.DRY_RUN != 'true'
+        name: Check the live app answers
+        run: |
+          for _ in $(seq 1 12); do
+            if curl -fsS https://app.shipwith.si/api/health | grep -q '"name":"shipwith"'; then exit 0; fi
+            sleep 10
+          done
+          echo "::error::app.shipwith.si/api/health didn't answer within two minutes of the deploy."
+          exit 1
+
+      - if: always() && steps.tip.outputs.go == 'true'
+        name: Summary
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          # `if`, not `[ … ] && …`: a false test as the last command would fail this step under bash -e.
+          title="Deploy"
+          if [ "$DRY_RUN" = "true" ]; then title="Dry-run deploy"; fi
+          {
+            echo "### $title: $RESULT"
+            echo ""
+            echo "- Commit: \`${SHA:0:7}\`"
+            if [ -n "$AFTER" ]; then echo "- Live version: \`$AFTER\` at https://app.shipwith.si"; fi
+            if [ -n "$BEFORE" ]; then echo "- Before: \`$BEFORE\`. Roll the Worker back with \`npx wrangler rollback $BEFORE --env=\"\"\` from apps/server."; fi
+          } >> "$GITHUB_STEP_SUMMARY"
