@@ -48,7 +48,11 @@ const theme = () => ({ background: token("card"), foreground: token("foreground"
 
 type Status = { kind: "connecting" | "open" | "reconnecting" } | { kind: "exited" } | { kind: "error"; message: string };
 
-export default function TerminalView() {
+/**
+ * `typed`: a command written at the prompt but not run, so the user checks it and presses Enter
+ * (a connection's sign-in). `compact`: a shorter box, for inside a form.
+ */
+export default function TerminalView({ typed, compact = false }: { typed?: string; compact?: boolean } = {}) {
   const host = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<Status>({ kind: "connecting" });
   /** Bumped by "New terminal" to start over. */
@@ -75,6 +79,7 @@ export default function TerminalView() {
     /** Set once the shell exits or the computer refuses: no more reconnecting. */
     let finished = false;
     let retry = 0;
+    let wroteTyped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const send = (msg: object) => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify(msg));
 
@@ -107,6 +112,11 @@ export default function TerminalView() {
           stored.set(msg.session ?? null);
           retry = 0;
           setStatus({ kind: "open" });
+          // Once per terminal: a reconnect replays the screen, which already shows it.
+          if (typed && !wroteTyped) {
+            wroteTyped = true;
+            send({ type: "input", data: typed });
+          }
         } else if (msg.type === "exit") {
           finished = true;
           stored.set(null);
@@ -141,7 +151,7 @@ export default function TerminalView() {
       themer.disconnect();
       term.dispose();
     };
-  }, [generation]);
+  }, [generation, typed]);
 
   const label = { connecting: "Connecting…", open: "Connected", reconnecting: "Reconnecting…", exited: "The shell exited", error: status.kind === "error" ? status.message : "" }[status.kind];
   return (
@@ -162,7 +172,7 @@ export default function TerminalView() {
           </button>
         )}
       </div>
-      <div ref={host} className="h-[60dvh] min-h-[220px] bg-card px-3 py-2" />
+      <div ref={host} className={compact ? "h-56 bg-card px-3 py-2" : "h-[60dvh] min-h-[220px] bg-card px-3 py-2"} />
     </div>
   );
 }

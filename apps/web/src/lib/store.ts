@@ -1,7 +1,7 @@
 // App state: a tiny external store fed by REST loads and the realtime socket.
 import { useRef, useSyncExternalStore } from "react";
 import { toast as sonner } from "sonner";
-import type { Approval, Attachment, BotSummary, Group, MemoryItem, Notification, Project, RunRecord, ServerEvent, Span, Task } from "@shipwith/core";
+import type { Approval, Attachment, BotSummary, Group, MemoryItem, ModelSelection, Notification, Project, RunFailure, RunRecord, ServerEvent, Span, Task } from "@shipwith/core";
 import { getToastCategories } from "./notifyPrefs";
 import { api, getToken, type Board, type Entry, type Me, type PendingNote, type ProjectInput, type SupabaseStatus } from "./api";
 
@@ -35,6 +35,41 @@ export interface State {
   lastMemory: MemoryItem | null;
   /** The notification center: newest first, the unread count, and whether older pages exist. */
   notifications: { items: Notification[]; unread: number; more: boolean; loaded: boolean };
+  /** The model picker's ★ models, as `connectionId|model`, in the order they were starred (this browser). */
+  favorites: string[];
+  /** Models hidden from the picker in Settings → Models (`connectionId|model`, this browser). */
+  hiddenModels: string[];
+  /** Role failovers in a bot's current run, for the run status row. */
+  failovers: Record<string, RunFailover[]>;
+}
+
+/** A run moved off a link that failed (a usage limit, a sign-out) onto the next link of its role. */
+export interface RunFailover {
+  runId: string;
+  from: ModelSelection;
+  to: ModelSelection | null;
+  failure: RunFailure;
+  at: number;
+}
+
+function saveKeys(key: string, keys: string[]) {
+  try {
+    localStorage.setItem(key, JSON.stringify(keys));
+  } catch {
+    // storage unavailable: it lasts for this visit
+  }
+}
+
+const FAVORITES_KEY = "shipwith.models.favorites";
+const HIDDEN_KEY = "shipwith.models.hidden";
+
+function loadKeys(key: string): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
 }
 
 let state: State = {
@@ -56,6 +91,9 @@ let state: State = {
   toasts: [],
   lastMemory: null,
   notifications: { items: [], unread: 0, more: false, loaded: false },
+  favorites: typeof localStorage === "undefined" ? [] : loadKeys(FAVORITES_KEY),
+  hiddenModels: typeof localStorage === "undefined" ? [] : loadKeys(HIDDEN_KEY),
+  failovers: {},
 };
 
 const listeners = new Set<() => void>();
@@ -372,6 +410,16 @@ export const actions = {
     const list = await api.groupMessages(gid);
     set((s) => ({ groupMessages: { ...s.groupMessages, [gid]: list } }));
   },
+  /** Stars or unstars a model in the picker (kept in this browser). */
+  setFavorites(favorites: string[]) {
+    set({ favorites });
+    saveKeys(FAVORITES_KEY, favorites);
+  },
+  /** Hides or shows a model in the picker (Settings → Models, kept in this browser). */
+  setHiddenModels(hiddenModels: string[]) {
+    set({ hiddenModels });
+    saveKeys(HIDDEN_KEY, hiddenModels);
+  },
   setMe(me: Me) {
     set({ me });
   },
@@ -455,9 +503,15 @@ function handle(e: ServerEvent) {
       }));
       break;
     }
-    case "run.step":
-      set((s) => ({ activity: { ...s.activity, [e.botId]: { step: e.step, detail: e.detail, at: Date.now() } } }));
+    case "run.step": {
+      const f = e.failover;
+      set((s) => ({
+        activity: { ...s.activity, [e.botId]: { step: e.step, detail: e.detail, at: Date.now() } },
+        // Only this run's failovers are kept: an older run's are history.
+        failovers: f ? { ...s.failovers, [e.botId]: [...(s.failovers[e.botId] ?? []).filter((x) => x.runId === e.runId), { runId: e.runId, from: f.from, to: f.to, failure: f.failure, at: Date.now() }] } : s.failovers,
+      }));
       break;
+    }
     case "approval.requested":
       set((s) => ({ approvals: [e.approval, ...s.approvals.filter((a) => a.id !== e.approval.id)] }));
       break;

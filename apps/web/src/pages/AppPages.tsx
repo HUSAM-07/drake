@@ -362,9 +362,24 @@ export function OpenRouterCallbackPage() {
     if (started.current) return; // the code is single-use; StrictMode would otherwise run this twice
     started.current = true;
     const code = params.get("code");
+    // A connection's sign-in flow (Settings → Models): the server holds the verifier.
+    const flow = params.get("flow");
+    const connection = params.get("connection");
+    if (code && flow && connection) {
+      api
+        .actOnAuth(connection, flow, "complete", { code })
+        .then(async ({ flow: f }) => {
+          if (f.phase !== "succeeded") throw new Error(f.message || "OpenRouter didn't finish the sign-in. Start again.");
+          actions.setMe(await api.me());
+          toast("OpenRouter connected");
+          navigate(`/app/settings/models/${connection}`, { replace: true });
+        })
+        .catch((e) => setError((e as Error).message));
+      return;
+    }
     const verifier = takeOpenRouterVerifier();
     if (!code || !verifier) {
-      setError("This sign-in link has expired. Start again from Connect apps.");
+      setError("This sign-in link has expired. Start again from Settings → Models.");
       return;
     }
     api
@@ -372,7 +387,7 @@ export function OpenRouterCallbackPage() {
       .then(async () => {
         actions.setMe(await api.me());
         toast("OpenRouter connected");
-        navigate("/app/connect", { replace: true });
+        navigate("/app/settings/models", { replace: true });
       })
       .catch((e) => setError((e as Error).message));
   }, []);
@@ -381,7 +396,7 @@ export function OpenRouterCallbackPage() {
       {error ? (
         <Empty icon={<Sparkles size={22} />} title="Couldn't connect OpenRouter">
           <p className="mb-4 text-[13px] text-muted-foreground">{error}</p>
-          <button className="btn btn-primary h-10" onClick={() => navigate("/app/connect", { replace: true })}>Back to Connect apps</button>
+          <button className="btn btn-primary h-10" onClick={() => navigate("/app/settings/models", { replace: true })}>Back to Models</button>
         </Empty>
       ) : (
         <Thinking label="Connecting OpenRouter" />

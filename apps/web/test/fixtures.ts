@@ -1,5 +1,6 @@
 // Builders for the shapes the server sends, with only what a test cares about spelled out.
 import { EMPTY_USAGE, type BotSummary, type Project, type RunRecord } from "@shipwith/core";
+import type { ConnectionView } from "../src/lib/api";
 
 export function botSummary(over: Partial<BotSummary> & { id: string }): BotSummary {
   return {
@@ -28,4 +29,28 @@ export function project(id: string, name = id): Project {
 
 export function run(over: Partial<RunRecord> & { id: string; botId: string }): RunRecord {
   return { engine: "workflows", status: "running", wakeIds: [], primaryKind: "user_message", surface: "web", thread: "main", steps: 1, usage: EMPTY_USAGE, loadedTools: [], startedAt: Date.now(), ...over };
+}
+
+let nextConnection = 0;
+
+/** A connection as GET /api/connections lists it (an OpenRouter key unless told otherwise). */
+export function connectionView(over: Partial<ConnectionView> = {}): ConnectionView {
+  const driver = over.driver ?? "openrouter";
+  return {
+    id: `con_${String(++nextConnection).padStart(10, "0")}`,
+    driverId: driver,
+    driver,
+    flavor: null,
+    family: "api",
+    supported: true,
+    label: "OpenRouter",
+    color: null,
+    host: "any",
+    disabled: false,
+    public: {},
+    status: { checkedAt: 0, installed: null, version: null, auth: "authenticated" },
+    createdAt: 0,
+    updatedAt: 0,
+    ...over,
+  };
 }

@@ -187,3 +187,49 @@ end of turn.
       `apps/web/src/lib/preview.test.ts`. Vite HMR verified through the proxy in local `wrangler dev`.
 - [ ] Deploy needs O3: wildcard DNS and a certificate for `*.preview.shipwith.si`, the Worker route, then
       `PREVIEW_DOMAIN` in the top-level vars (previews stay off until it's set). Then check a real container.
+
+## P2 · Connect-your-models UX (03-connect-ux.md §1-§5, §6.1, §7, §9)
+
+- [x] Settings → Models (above Marketplace): Connections master-detail (container query, stacked with
+      a back link when narrow), Roles, Usage; routes `/app/settings/models`, `/:connectionId`, `/roles`,
+      `/usage`, `/new`. Marketplace model tiles link into it; old `/marketplace/<provider>` links redirect.
+- [x] `connect/ConnectionAuth.tsx`: the one sign-in flow (credentials, browser + callback paste,
+      device code, terminal: embedded on the cloud computer, the command to run on a runner), live via
+      the flow's SSE (read with fetch, since the token is a bearer header). `OpenRouterCard` and
+      `ProviderKeyCard` are gone; the OpenRouter callback page completes server-owned flows.
+- [x] Add-connection wizard (Source → Account → Check) with "Use it for…" toggles that write roles.
+      Whether a driver is supported is the server's answer (`unknown_driver`), not a web list, so P7's
+      drivers work without a web change.
+- [x] Roles editor: chains of shared-picker chips (connection · model · effort), drag or arrow-key
+      reorder, + Add fallback, failover/wait policy, Defaults badge.
+- [x] `chat/ModelPicker/*` replaces `ModelMenu`: connection rail (★ Favorites), search mixing
+      connections, disabled rows with reasons, footer status + Open settings, ⌘1-9, traits from
+      `Model.options`, lock by continuation key, Shift multi-select. Favorites and hidden models in `lib/store.ts`.
+- [x] `lib/connections.ts`: `useConnections`, `useRoles`, `useCatalog`, `useConnectionModels` (shared
+      resources). The old app-status hook is `useAppConnections`.
+- [x] First-run "Connect your intelligence" step, in-chat recovery banner, failover notice in `RunStatus`.
+- [x] Tests: logic in `*.logic.ts` (connections status table, auth flow, wizard, roles, picker, failover
+      notice: 66 unit tests); browser tests for the wizard, the picker's keyboard paths and the flow.
+- [ ] Bots still store `provider` + `model`: the picker maps a connection to its old provider name, so
+      a bot can't name a second account of one vendor, connections without a legacy name (Groq, Codex…)
+      are listed but disabled for chat, and traits aren't offered in the composer. Needs the server to
+      read `bots.model_selection` (column exists since 0012).
+- [ ] Server gaps the UI works around: PATCH can't change a connection's host (shown read-only), no
+      sign-out endpoint (Remove only), the 409 `in_use` roles aren't on `ApiError` (re-read via `/api/roles`),
+      no per-connection spend (Usage shows vendor-reported windows).
+- [ ] The failover notice reads `run.step.failover` (added to the protocol, optional); nothing emits it
+      yet for chat runs. P3's SpecTask should send it with each `RoleRun` failover.
+- [ ] Per-project role overrides: `RolesEditor` takes `projectId`, but no project settings page mounts it yet.
+
+### Review
+
+**Verified.** Root `pnpm typecheck && pnpm test` green (web 13 files, plus core, server, desktop).
+Browser preview against `wrangler dev` + `scripts/fake-openrouter.mjs` at 1440 and 390, light and
+dark: connections list/detail, terminal sign-in (flow + SSE), roles editing (effort saved, Defaults
+badge drops), the wizard end to end on a phone, the composer picker (keyboard pick saved to the bot,
+search mixing connections, offline rows disabled). No console or server errors.
+
+**Decisions.** A bot's chat history is shipwith's own, so the composer doesn't lock the picker after
+the first turn; the lock is wired for P3's task views (`lockKey`). Status order follows the spec's
+table, except "Off" wins over an offline host, and "No machine connected" is told apart from offline.
+Hidden models and favorites are per browser.

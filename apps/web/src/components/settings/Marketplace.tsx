@@ -1,17 +1,18 @@
 // Marketplace: find a teammate (agent templates) or a tool to connect. Each tool opens its
-// existing connect card in a detail view; connection status comes from the same APIs.
+// existing connect card in a detail view; connection status comes from the same APIs. Model
+// providers live in Settings → Models: their tiles here are links into it.
 import { motion } from "motion/react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
 import { Check, ChevronRight, Search, Terminal, X } from "@/components/icons";
 import { IntegrationTile } from "../IntegrationLogo";
 import { cn } from "@/lib/utils";
 import { CharacterAvatar } from "../avatar/CharacterAvatar";
 import { CodeAndDeployCards, type CodeCard } from "../coding/ConnectCards";
 import { ProviderTile } from "../ProviderMark";
-import { GOOGLE_RESULT, GoogleCard, OpenRouterCard, ProviderKeyCard, SlackCard, SupabaseCard, TelegramCard, TerminalCard } from "../connect/cards";
+import { GOOGLE_RESULT, GoogleCard, SlackCard, SupabaseCard, TelegramCard, TerminalCard } from "../connect/cards";
 import { api } from "../../lib/api";
-import { useConnections, type AppId } from "../../lib/connections";
+import { useAppConnections, useConnections, type AppId } from "../../lib/connections";
 import { actions, toast, useStore } from "../../lib/store";
 import { TEAMMATES, type Teammate } from "../../lib/teammates";
 
@@ -31,7 +32,9 @@ interface AppDef {
   category: string;
   blurb: string;
   mark: ReactNode;
-  card: ReactNode;
+  card?: ReactNode;
+  /** A model provider: the driver id its tile opens in Settings → Models. */
+  models?: string;
 }
 
 const tile = (children: ReactNode, ink = false) => (
@@ -41,11 +44,11 @@ const tile = (children: ReactNode, ink = false) => (
 const code = (only: CodeCard) => <CodeAndDeployCards only={only} />;
 
 export const APPS: AppDef[] = [
-  { id: "openrouter", name: "OpenRouter", category: "Models", blurb: "Model access for every agent, on your own key and credits.", mark: <IntegrationTile name="openrouter" />, card: <OpenRouterCard /> },
-  { id: "anthropic", name: "Anthropic", category: "Models", blurb: "Claude models directly, on your Anthropic API key.", mark: <ProviderTile provider="anthropic" />, card: <ProviderKeyCard provider="anthropic" /> },
-  { id: "openai", name: "OpenAI", category: "Models", blurb: "GPT models directly, on your OpenAI API key.", mark: <ProviderTile provider="openai" />, card: <ProviderKeyCard provider="openai" /> },
-  { id: "xai", name: "xAI", category: "Models", blurb: "Grok models directly, on your xAI API key.", mark: <ProviderTile provider="xai" />, card: <ProviderKeyCard provider="xai" /> },
-  { id: "litellm", name: "LiteLLM", category: "Models", blurb: "Your own LiteLLM proxy: its models, keys and budgets.", mark: <ProviderTile provider="litellm" />, card: <ProviderKeyCard provider="litellm" /> },
+  { id: "openrouter", name: "OpenRouter", category: "Models", blurb: "Model access for every agent, on your own key and credits.", mark: <IntegrationTile name="openrouter" />, models: "openrouter" },
+  { id: "anthropic", name: "Anthropic", category: "Models", blurb: "Claude models directly, on your Anthropic API key.", mark: <ProviderTile provider="anthropic" />, models: "anthropic" },
+  { id: "openai", name: "OpenAI", category: "Models", blurb: "GPT models directly, on your OpenAI API key.", mark: <ProviderTile provider="openai" />, models: "openai-compatible:openai" },
+  { id: "xai", name: "xAI", category: "Models", blurb: "Grok models directly, on your xAI API key.", mark: <ProviderTile provider="xai" />, models: "openai-compatible:xai" },
+  { id: "litellm", name: "LiteLLM", category: "Models", blurb: "Your own LiteLLM proxy: its models, keys and budgets.", mark: <ProviderTile provider="litellm" />, models: "openai-compatible:litellm" },
   { id: "google", name: "Google", category: "Email and docs", blurb: "Send Gmail with your approval, and read and write Drive and Docs.", mark: <IntegrationTile name="google" />, card: <GoogleCard /> },
   { id: "supabase", name: "Supabase", category: "Database", blurb: "Query your databases and run migrations you can watch live.", mark: <IntegrationTile name="supabase" />, card: <SupabaseCard /> },
   { id: "github", name: "GitHub", category: "Code", blurb: "Pick the repositories coding agents work on. They open PRs; you merge.", mark: <IntegrationTile name="github" />, card: code("github") },
@@ -60,8 +63,17 @@ export const APPS: AppDef[] = [
 export function Marketplace({ app, onApp }: { app: AppId | null; onApp: (id: AppId | null) => void }) {
   const [tab, setTab] = useState<Tab>("discover");
   const [q, setQ] = useState("");
-  const connections = useConnections();
+  const navigate = useNavigate();
+  const connections = useAppConnections();
+  const models = useConnections().connections ?? [];
   const connected = Object.fromEntries(Object.entries(connections).map(([k, v]) => [k, v !== "off"])) as Partial<Record<AppId, boolean>>;
+  for (const a of APPS) if (a.models) connected[a.id] = models.some((c) => c.driverId === a.models);
+  /** A model tile opens its connection in Settings → Models, or the add wizard on that provider. */
+  const modelsPath = (driverId: string) => {
+    const c = models.find((x) => x.driverId === driverId);
+    return c ? `/app/settings/models/${c.id}` : `/app/settings/models/new?source=${encodeURIComponent(driverId)}`;
+  };
+  const open = (a: AppDef) => (a.models ? navigate(modelsPath(a.models), { replace: true, state: history.state?.usr }) : onApp(a.id));
 
   // Back from an OAuth flow (Google, GitHub): say how it went, then tidy the URL.
   useEffect(() => {
@@ -81,6 +93,8 @@ export function Marketplace({ app, onApp }: { app: AppId | null; onApp: (id: App
   const mates = useMemo(() => TEAMMATES.filter((t) => !query || `${t.name} ${t.label} ${t.role}`.toLowerCase().includes(query)), [query]);
 
   const detail = app ? APPS.find((a) => a.id === app) : null;
+  // An old link to a model provider's card: its home is Settings → Models now.
+  if (detail?.models) return <Navigate to={modelsPath(detail.models)} replace state={history.state?.usr} />;
   if (detail) {
     return (
       <motion.div key={detail.id} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.2 }} className="space-y-4">
@@ -134,7 +148,7 @@ export function Marketplace({ app, onApp }: { app: AppId | null; onApp: (id: App
           <SectionHead title={tab === "connected" ? "Connected" : "Tools for your workflow"} more={tab === "discover" && shownApps.length > 6 ? () => setTab("apps") : undefined} />
           <div className="grid gap-2.5 sm:grid-cols-2">
             {(tab === "discover" ? shownApps.slice(0, 6) : shownApps).map((a) => (
-              <AppCard key={a.id} a={a} connected={!!connected[a.id]} onOpen={() => onApp(a.id)} />
+              <AppCard key={a.id} a={a} connected={!!connected[a.id]} onOpen={() => open(a)} />
             ))}
           </div>
         </section>
@@ -143,7 +157,7 @@ export function Marketplace({ app, onApp }: { app: AppId | null; onApp: (id: App
       {((tab === "connected" && shownApps.length === 0) || (query && !apps.length && !mates.length)) && (
         <div className="rounded-2xl bg-card px-6 py-10 text-center">
           <p className="text-[15px] font-medium">{query ? `Nothing matches "${q}"` : "Nothing connected yet"}</p>
-          <p className="mt-1 text-[13px] text-muted-foreground">{query ? "Try a service name, like Gmail or GitHub." : "Start with OpenRouter so your agents can think."}</p>
+          <p className="mt-1 text-[13px] text-muted-foreground">{query ? "Try a service name, like Gmail or GitHub." : "Start in Settings → Models, so your agents can think."}</p>
         </div>
       )}
     </div>
