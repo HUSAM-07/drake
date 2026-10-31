@@ -85,8 +85,11 @@ up. Goose, Qwen Code and `cursor-agent` aren't installed. Usage limits can't be 
 - Cursor's docs now call the binary `agent`; Grok installs an `agent` too, so we call `cursor-agent`.
 - Grok's ACP approvals follow the user's own grok permission setting, and a client can't turn them
   back on: `grok agent stdio` has no `--permission-mode`, ignores `_meta.yoloMode: false`, and
-  `GROK_CONFIG` can't set `ui.permission_mode`. Under always-approve, shipwith's plan turns on Grok are
-  not read-only. Open: warn or refuse plan turns there, or cancel a turn on its first write.
+  `GROK_CONFIG` can't set `ui.permission_mode`. So the ACP driver now guards plan turns on agents
+  without a native plan mode: the first edit or command that starts or finishes without a permission
+  request sends `session/cancel` and fails the turn (`permission_error`, not retried) with the agent's
+  own setting to change. Recorded for real: `unasked_write/acp-grok` (grok 1.0.70 wrote `plan.txt`,
+  we cancelled). The write itself has already happened by then; the guard stops the rest of the turn.
 
 **Decisions.** OpenCode runs over `opencode acp` rather than `opencode serve` (HTTP + SSE): a
 ProcessHost carries stdio only and the replay envelope records stdio, and its ACP server has resume and

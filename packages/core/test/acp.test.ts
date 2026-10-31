@@ -39,6 +39,18 @@ describe("acp driver against real recordings", () => {
     expect(fixture("unauthenticated/acp-grok.ndjson")).not.toContain('"method":"authenticate"');
     expect(host.done()).toBe(true);
   });
+
+  it("a plan turn stops when an always-approve agent writes without asking", async () => {
+    // Grok 1.0.70 under `permission_mode = "always-approve"`: no session/request_permission, a write.
+    const plan = RECORDINGS("acp:grok").find((r) => r.scenario === "plan_mode")!;
+    const { turns, host } = await replay("acp:grok", "unasked_write/acp-grok.ndjson", plan.inputs);
+    expect(turns[0].status).toBe("failed");
+    expect(turns[0].error).toMatch(/Grok ran "Write `.*plan\.txt`" without asking.*permission_mode = "ask"/);
+    expect(turns[0].failure).toMatchObject({ reason: "permission_error", retryable: false });
+    // The replay checks we sent session/cancel right after the write, then read grok's "cancelled".
+    expect(host.errors).toEqual([]);
+    expect(host.done()).toBe(true);
+  });
 });
 
 describe("acp flavors", () => {

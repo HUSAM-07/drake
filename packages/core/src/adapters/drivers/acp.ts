@@ -42,6 +42,8 @@ export interface AcpAgentSpec {
   };
   /** The vendor's own sign-in, run in a terminal on the user's machine. */
   login: { command: string; remote?: string };
+  /** How the user makes the agent ask before it runs tools, if it can be set to approve everything. */
+  askSetting?: string;
   capabilities: DriverCapabilities;
 }
 
@@ -70,6 +72,8 @@ const kindOf = (k: unknown): ItemKind => (k === "execute" ? "command" : k === "e
 const statusOf = (s: unknown): ItemStatus => (s === "completed" ? "done" : s === "failed" ? "failed" : "running");
 /** Tool kinds that only look: allowed even in a plan turn. */
 const READ_KINDS = new Set(["read", "search", "think", "fetch"]);
+/** Items that change the workspace: a plan turn mustn't run one it never asked about. */
+const CHANGE_ITEMS = new Set<ItemKind>(["file_change", "command"]);
 
 /** A tool call's text output: its text blocks, and the paths of its diffs. */
 function contentText(content: unknown): string {
@@ -181,6 +185,27 @@ class AcpSession implements AgentSession {
     let segments = 0;
     let lastMessage = "";
     const items = new Map<string, { kind: ItemKind; name: string; detail: string; output?: string }>();
+    // Without a native plan mode, a plan turn stays read-only only because we decline the agent's
+    // requests. An agent set to approve everything never asks: the first change it starts without
+    // asking stops the turn (Grok under `permission_mode = "always-approve"` writes in plan turns).
+    const guarded = input.mode === "plan" && !this.spec.modes?.plan;
+    const asked = new Set<string>();
+    // Each call's ACP kind, from whichever update names it (Grok's tool_call has a title, no kind).
+    const kinds = new Map<string, unknown>();
+    let unasked: string | null = null;
+    const guard = (id: string, u: any) => {
+      if (typeof u.kind === "string") kinds.set(id, u.kind);
+      const status = u.status;
+      if (!guarded || unasked !== null || asked.has(id) || !CHANGE_ITEMS.has(kindOf(kinds.get(id))) || (status !== "in_progress" && status !== "completed")) return;
+      unasked = items.get(id)?.detail || String(kinds.get(id));
+      void this.send({ method: "session/cancel", params: { sessionId: this.sessionId } }).catch(() => {});
+    };
+    const unaskedFailure = () =>
+      failedTurn(
+        `${this.spec.label} ran "${unasked}" without asking, which is not allowed in a plan turn, so shipwith stopped it. ` +
+          `${this.spec.label} is set to approve every tool call; check the workspace for changes. ` +
+          `To plan with ${this.spec.label}, ${this.spec.askSetting ?? "set it to ask before it runs tools"}.`,
+      );
     const endSegments = () => {
       if (msg) out.push({ type: "message.updated", id: msg.id, text: msg.text, done: true });
       if (thought) out.push({ type: "item.updated", id: thought.id, kind: "reasoning", name: "thinking", detail: clip(thought.text), status: "done" });
@@ -221,12 +246,15 @@ class AcpSession implements AgentSession {
           }
           case "tool_call":
             endSegments();
-            if (u.toolCallId) item(String(u.toolCallId), statusOf(u.status), u);
+            if (!u.toolCallId) break;
+            item(String(u.toolCallId), statusOf(u.status), u);
+            guard(String(u.toolCallId), u);
             break;
           case "tool_call_update": {
             if (!u.toolCallId) break;
             const id = String(u.toolCallId);
             item(id, u.status ? statusOf(u.status) : "running", u);
+            guard(id, u);
             break;
           }
           case "plan":
@@ -243,6 +271,7 @@ class AcpSession implements AgentSession {
         const p = m.params ?? {};
         const call = p.toolCall ?? {};
         const id = String(call.toolCallId ?? m.id);
+        asked.add(id);
         const looks = READ_KINDS.has(call.kind);
         // Plan turns only look; build turns accept inside the worktree unless the session declines.
         const accept = looks || (input.mode === "build" && this.opts.approvals !== "decline");
@@ -272,13 +301,15 @@ class AcpSession implements AgentSession {
       const res = await this.request("session/prompt", { sessionId: this.sessionId, prompt: [{ type: "text", text: input.prompt }] });
       endSegments();
       const stop = res?.stopReason;
-      if (stop === "cancelled") out.push({ type: "turn.terminal", status: "interrupted", result: lastMessage });
+      if (unasked !== null) out.push({ type: "turn.terminal", status: "failed", result: lastMessage, ...unaskedFailure() });
+      else if (stop === "cancelled") out.push({ type: "turn.terminal", status: "interrupted", result: lastMessage });
       else if (stop === "refusal") out.push({ type: "turn.terminal", status: "failed", result: lastMessage, ...failedTurn(`${this.spec.label} refused the request`) });
       // end_turn, max_tokens and max_turn_requests all end the turn with what the agent did.
       else out.push({ type: "turn.terminal", status: "completed", result: lastMessage });
     } catch (err) {
       endSegments();
-      out.push({ type: "turn.terminal", status: this.interrupted ? "interrupted" : "failed", result: lastMessage, ...(this.interrupted ? {} : acpFailure(err, this.spec)) });
+      if (unasked !== null) out.push({ type: "turn.terminal", status: "failed", result: lastMessage, ...unaskedFailure() });
+      else out.push({ type: "turn.terminal", status: this.interrupted ? "interrupted" : "failed", result: lastMessage, ...(this.interrupted ? {} : acpFailure(err, this.spec)) });
     } finally {
       this.prompting = false;
       this.turn = null;
@@ -370,6 +401,7 @@ export const ACP_FLAVORS: Record<AcpFlavorId, AcpAgentSpec> = {
     args: ({ model }) => ["agent", ...modelFlag(model), "stdio"],
     probe: { version: "grok --version" },
     login: { command: "grok login", remote: "grok login --device-auth" },
+    askSetting: 'set `permission_mode = "ask"` under `[ui]` in ~/.grok/config.toml',
     capabilities: base({ resume: true, modes: ["ask"] }),
   },
   // Goose ≥ 1.8: `goose acp`. The model comes from goose's config or GOOSE_MODEL. Not recorded yet
