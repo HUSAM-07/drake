@@ -7,11 +7,14 @@ import { Activity, AlertTriangle, ArrowLeft, Ban, Check, CheckCheck, Code, Exter
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, ApiError, type TaskActivityRow, type TaskCommandBody, type TaskEventRow, type TaskSnapshot } from "../../../lib/api";
+import { SHARED_OPENROUTER } from "../../../lib/connections";
 import { onCodingEvent, toast } from "../../../lib/store";
+import { ModelPicker } from "../../chat/ModelPicker/ModelPicker";
+import { usePickerSources } from "../../chat/ModelPicker/usePickerSources";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../kobra/tabs";
 import { Trace, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "../../ui/trace";
 import { ActivityTab, ChangesTab, ChecksTab, PreviewTab, ReviewTab, SpecTab } from "./TaskTabs";
-import { appendActivity, defaultTab, stageStrip, tabBadges, timeline, type ItemStatus, type TabId } from "./task.logic";
+import { appendActivity, builderPick, defaultTab, stageStrip, tabBadges, timeline, type ItemStatus, type TabId } from "./task.logic";
 
 export interface TaskData {
   task: TaskState;
@@ -137,6 +140,35 @@ export function TaskPage() {
   );
 }
 
+// The shared OpenRouter key isn't a connection of the account's own, so the builder can't name it.
+const builderUnusable = (c: { id: string }) => (c.id === SHARED_OPENROUTER ? "Builder turns need a connection of your own: add one under Settings → Models" : null);
+
+/**
+ * Who builds: the person's pick, ahead of the project's code.builder role. Turns never resume an
+ * agent session (each prompt carries the spec), so any connection can take the next turn: no lock.
+ */
+function BuilderPicker({ s, busy, send }: { s: TaskState; busy: string | null; send: (b: TaskCommandBody) => Promise<boolean> }) {
+  const { sources, loading, failed } = usePickerSources(builderUnusable);
+  const pick = builderPick(s);
+  if (!pick.editable && !pick.value.length) return null;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
+      <span>Builder</span>
+      {pick.editable ? (
+        <ModelPicker sources={sources} value={pick.value} onChange={(v) => send({ type: "builder.set", builder: v[0] ?? null })} variant="field" side="bottom" align="start" placeholder="From your roles" loading={loading} failed={failed} />
+      ) : (
+        <span className="text-foreground-2">{s.turns.findLast((t) => t.connectionId === pick.value[0]?.connectionId)?.label ?? pick.value[0]?.model}</span>
+      )}
+      {pick.chosen && pick.editable && (
+        <button className="text-[12.5px] hover:text-foreground disabled:opacity-50" disabled={!!busy} onClick={() => send({ type: "builder.set", builder: null })}>
+          Use the role's
+        </button>
+      )}
+      {!pick.chosen && pick.value.length > 0 && <span className="text-[12.5px]">· from your roles</span>}
+    </div>
+  );
+}
+
 function Header({ s, projectId, busy, send, onTab }: { s: TaskState; projectId: string; busy: string | null; send: (b: TaskCommandBody) => Promise<boolean>; onTab: (t: TabId) => void }) {
   const action = primaryAction(s);
   const strip = stageStrip(s);
@@ -176,6 +208,7 @@ function Header({ s, projectId, busy, send, onTab }: { s: TaskState; projectId: 
             )}
             {s.costUsd > 0 && <span className="tabular-nums">· ${s.costUsd.toFixed(3)} in model calls</span>}
           </p>
+          <BuilderPicker s={s} busy={busy} send={send} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {s.stage === "human_review" && !s.humanApproved && (

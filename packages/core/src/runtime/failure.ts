@@ -39,7 +39,8 @@ const UNAUTH = /not (logged|signed) in|unauthori[sz]ed|invalid (api[ _-]?key|x-a
 const NOT_INSTALLED = /command not found|ENOENT|no such file or directory.*(claude|codex)|exited with code 127/i;
 const TRANSPORT = /ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|fetch failed|socket hang up|network error|request failed|timed? ?out/i;
 const PERMISSION = /permission denied|not allowed|forbidden|access denied|403\b/i;
-const VALIDATION = /invalid_request|validation|bad request|unsupported (parameter|value)|400\b|422\b/i;
+// An outdated CLI is refused until the user updates it (Grok: "426 Upgrade Required … via `grok update`"): not worth a retry.
+const VALIDATION = /invalid_request|validation|bad request|unsupported (parameter|value)|400\b|422\b|\b426\b|upgrade required/i;
 const PROVIDER = /overloaded|internal (server )?error|service unavailable|bad gateway|5\d\d\b|529\b/i;
 
 /**

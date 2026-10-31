@@ -176,6 +176,8 @@ class CodexSession implements AgentSession {
 export const codexDriver: AgentDriver = {
   id: "codex",
   label: "Codex",
+  vendor: "openai",
+  login: { command: "codex login", remote: "codex login --device-auth" },
   // Not "container": hosted app-server auth isn't permitted (see the header).
   capabilities: {
     hosts: ["node"],

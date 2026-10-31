@@ -326,6 +326,27 @@ describe("from spec to an AI review on GitHub", () => {
     expect(gh.tokens.every((t) => t.repositories?.join() === "todo" && (t.permissions.contents === "write" || t.permissions.checks === "read"))).toBe(true);
   });
 
+  it("the builder picked on the task page runs the next turns, ahead of the project's agent", async () => {
+    fakeModels((system) => (/spec council/.test(system) ? councilClean : "{}"));
+    const { u, project, reviewer } = await setup({ reviewer: true });
+    const id = await createTask(u, project.id);
+    await stub(id).drain();
+    await finishTurn(id, { ok: true, text: SPEC });
+    await stub(id).drain();
+    expect((await snap(id)).task.stage).toBe("spec_approval");
+
+    const cmd = (body: Record<string, unknown>) => u.api("POST", `/api/coding/v2/tasks/${id}/commands`, body);
+    expect((await cmd({ type: "builder.set", builder: { connectionId: "con_nope", model: "x" } })).json).toMatchObject({ error: "unknown_connection" });
+    expect((await cmd({ type: "builder.set", builder: { connectionId: reviewer, model: "anthropic/claude-sonnet-4.5" } })).json.receipt.status).toBe("applied");
+    expect((await snap(id)).task.builder).toEqual({ connectionId: reviewer, model: "anthropic/claude-sonnet-4.5" });
+
+    await cmd({ type: "spec.approve" });
+    await stub(id).drain();
+    // An api connection runs the shipwith harness where the project's agent runs.
+    expect(JSON.parse((await hubJobs(u.account.id, id)).at(-1)!.v2)).toMatchObject({ op: "prepare", driver: "shipwith", llm: { connectionId: reviewer, model: "anthropic/claude-sonnet-4.5" } });
+    expect((await snap(id)).task.turns.at(-1)).toMatchObject({ purpose: "prepare", connectionId: reviewer, label: "OpenRouter · anthropic/claude-sonnet-4.5" });
+  });
+
   it("a check run webhook on the task's PR makes the watch read now", async () => {
     fakeModels((system) => (/spec council/.test(system) ? councilClean : JSON.stringify({ verdict: "approve", summary: "Fine.", findings: [] })));
     const { u, project, gh } = await setup({ reviewer: true });

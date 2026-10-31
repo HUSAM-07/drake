@@ -267,6 +267,18 @@ codingApi.post("/coding/v2/tasks/:id/commands", async (c) => {
       if (!str(b.feedback, 20_000).trim()) return send({ error: "feedback_required" }, 400);
       cmd = { type, feedback: str(b.feedback, 20_000) };
       break;
+    case "builder.set": {
+      const sel = b.builder as { connectionId?: unknown; model?: unknown } | null | undefined;
+      if (!sel) {
+        cmd = { type, builder: null };
+        break;
+      }
+      const conn = await getConnection(c.env, c.get("account").id, str(sel.connectionId, 64));
+      if (!conn || conn.disabled) return send({ error: "unknown_connection", detail: "That connection isn't set up on this account" }, 400);
+      if (!str(sel.model, 200).trim()) return send({ error: "model_required" }, 400);
+      cmd = { type, builder: { connectionId: conn.id, model: str(sel.model, 200) } };
+      break;
+    }
     default:
       cmd = { type } as CommandBody;
   }

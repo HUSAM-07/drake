@@ -7,7 +7,7 @@ import { approvalGate, mergeGate } from "./gate";
 import { acceptanceCriteria, ciFixPrompt, CODE_REVIEW_SYSTEM, COUNCIL_SYSTEM, councilReviewPrompt, draftPrompt, implementPrompt, rebasePrompt, remarksFixPrompt, revisePrompt, reviewFixPrompt, verifyFixPrompt } from "./prompts";
 import { checksGreen, evaluatePrWatch, initialWatch, nextWatchTick, WATCH_TICK_MS, watchReadFailed } from "./watch";
 import type { RoleId } from "../runtime/roles";
-import { isTerminal, type CheckResult, type CodeFinding, type Command, type Decision, type DomainEvent, type Effect, type FixReason, type JobSpec, type Question, type ReviewerRef, type SpecFinding, type Stage, type TaskState, type TurnPurpose, type TurnRecord } from "./types";
+import { isTerminal, USER_COMMANDS, type CheckResult, type CodeFinding, type Command, type Decision, type DomainEvent, type Effect, type FixReason, type JobSpec, type Question, type ReviewerRef, type SpecFinding, type Stage, type TaskState, type TurnPurpose, type TurnRecord } from "./types";
 
 export const COUNCIL_ROUNDS = 3;
 /** A failing link is retried (transport) or failed over (usage limit) this many times per turn. */
@@ -49,6 +49,7 @@ export function newTaskState(t: Extract<Command, { type: "task.create" }>["task"
     error: null,
     failedStage: null,
     waiting: null,
+    builder: null,
     costUsd: 0,
     createdAt: at,
     updatedAt: at,
@@ -93,6 +94,8 @@ export function evolve(s: TaskState, e: DomainEvent, at: number): TaskState {
     case "spec.revised":
     case "spec.edited":
       return { ...n, spec: d.spec, specVersion: d.version, ...(e.type === "spec.revised" && d.responses ? { findings: [...others(s, "spec"), ...applyResponses(specFindings(s), d.responses, { fixedIn: d.version } as Partial<SpecFinding>)] } : {}) };
+    case "builder.set":
+      return { ...n, builder: d.builder };
     case "council.reviewers":
       return { ...n, council: { ...s.council, reviewers: d.reviewers, note: d.note ?? null } };
     case "council.budget_ask":
@@ -669,7 +672,7 @@ function watchRead(d: Draft, c: Extract<Command, { type: "watch.read" }>): Decis
 
 // ---------------------------------------------------------------- the command switch
 
-const PEOPLE = new Set<string>(["spec.edit", "question.answer", "council.confirm", "spec.approve", "spec.request_changes", "pr.approve", "pr.request_changes", "merge.request", "retry", "cancel", "settle"]);
+const PEOPLE = new Set<string>(USER_COMMANDS);
 
 export function decide(state: TaskState | null, c: Command): Decision {
   if (c.type === "task.create") {
@@ -734,6 +737,12 @@ export function decide(state: TaskState | null, c: Command): Decision {
       d.stage("cancelled");
       d.turn("cleanup", { role: "code.builder", op: "cleanup", prompt: "" });
       return d.done();
+    case "builder.set": {
+      const b = c.builder;
+      if (b && (!b.connectionId || !b.model)) return refuse("[bad_request] Pick a connection and a model");
+      // Turns never resume an agent session (each prompt carries the spec), so this takes effect on the next turn.
+      return d.emit("builder.set", { builder: b ? { connectionId: b.connectionId, model: b.model, ...(b.options?.length ? { options: b.options } : {}) } : null }).done();
+    }
     case "settle":
       if (s.stage !== "monitoring") return refuse("[bad_stage] Only a deployed task can be settled by hand");
       settle(d);

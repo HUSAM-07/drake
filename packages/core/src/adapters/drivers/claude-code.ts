@@ -153,6 +153,8 @@ class ClaudeSession implements AgentSession {
 export const claudeCodeDriver: AgentDriver = {
   id: "claude-code",
   label: "Claude Code",
+  vendor: "anthropic",
+  login: { command: "claude auth login" },
   capabilities: {
     hosts: ["node", "container"],
     subscriptionLogin: true,

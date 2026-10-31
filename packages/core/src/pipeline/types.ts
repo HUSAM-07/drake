@@ -2,7 +2,7 @@
 // three things that flow through a SpecTask: commands in (from people, jobs, webhooks and the
 // alarm), domain events out (the audit log), and effects (everything external, run by the outbox).
 // Pure types: the server persists them, `decide()` produces them, the web renders them.
-import type { RunFailure } from "../runtime/types";
+import type { ModelSelection, RunFailure } from "../runtime/types";
 import type { RoleId } from "../runtime/roles";
 
 export type Stage =
@@ -371,6 +371,8 @@ export interface TaskState {
   failedStage: Stage | null;
   /** What the task waits on, for the header ("Waiting for your runner"). */
   waiting: string | null;
+  /** The person's pick for the builder's turns, ahead of the project's code.builder role (null: the role). */
+  builder?: ModelSelection | null;
   costUsd: number;
   createdAt: number;
   updatedAt: number;
@@ -405,6 +407,7 @@ export type CommandBody =
   | { type: "retry" }
   | { type: "cancel" }
   | { type: "settle" }
+  | { type: "builder.set"; builder: ModelSelection | null }
   // effects reporting back
   | { type: "reviewers.picked"; kind: "spec" | "code"; reviewers: ReviewerRef[]; note?: string | null; estimateUsd?: number }
   | { type: "turn.started"; turnId: string; jobId: string; connectionId?: string; model?: string; label?: string }
@@ -437,7 +440,7 @@ export type Command = CommandBody & { id: string; at: number };
 export type CommandType = CommandBody["type"];
 
 /** Commands a person may send from the task page (everything else comes from inside). */
-export const USER_COMMANDS: CommandType[] = ["spec.edit", "question.answer", "council.confirm", "spec.approve", "spec.request_changes", "pr.approve", "pr.request_changes", "merge.request", "retry", "cancel", "settle"];
+export const USER_COMMANDS: CommandType[] = ["spec.edit", "question.answer", "council.confirm", "spec.approve", "spec.request_changes", "pr.approve", "pr.request_changes", "merge.request", "retry", "cancel", "settle", "builder.set"];
 
 // ------------------------------------------------------------------ events (the audit log)
 

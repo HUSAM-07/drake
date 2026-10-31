@@ -113,6 +113,11 @@ async function pickRunner(env: Env, s: TaskState, job: JobSpec): Promise<Pick | 
   const role = job.role ?? "code.builder";
   const eff = await resolveRole(env, s.accountId, s.projectId, role);
   const exclude = new Set(job.exclude ?? []);
+  // The person's pick on the task page goes first; when it fails this turn, the role's chain takes over.
+  if (role === "code.builder" && s.builder && !exclude.has(s.builder.connectionId)) {
+    const conn = await getConnection(env, s.accountId, s.builder.connectionId);
+    if (conn && !conn.disabled) return fromConnection(conn, s.builder.model);
+  }
   for (const l of eff.links) {
     if (l.skip || exclude.has(l.link.connectionId)) continue;
     const conn = await getConnection(env, s.accountId, l.link.connectionId);

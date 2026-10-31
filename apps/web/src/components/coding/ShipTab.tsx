@@ -198,7 +198,8 @@ function RunnerHint() {
   );
 }
 
-const AGENT_CHOICE: Record<DriverId, "Claude Code" | "Codex" | "API key"> = { "claude-code": "Claude Code", codex: "Codex", shipwith: "API key" };
+/** The agents this picker offers; the newer CLI agents (ACP, OpenCode, Cursor) are picked by connection (P2). */
+const AGENT_CHOICE: Partial<Record<DriverId, "Claude Code" | "Codex" | "API key">> = { "claude-code": "Claude Code", codex: "Codex", shipwith: "API key" };
 
 const DEPLOY_OPTIONS: { kind: DeployKind | "none"; title: string; sub: string }[] = [
   { kind: "shipwith-cloudflare", title: "shipwith hosts it", sub: "On Cloudflare, with a preview link for every PR. Pro and Max." },
@@ -248,7 +249,7 @@ function SetupDialog({ open, project, coding, setup, onClose, onSaved }: { open:
           )}
         </Field>
         <Field label="Coding agent" hint={driver === "shipwith" ? "shipwith's own agent, on your OpenRouter key: any model, billed to your key." : "Runs with your own Claude plan or ChatGPT plan (or their API keys)."}>
-          <Segmented value={AGENT_CHOICE[driver]} options={["Claude Code", "Codex", "API key"] as const} onChange={(v) => setDriver(v === "Codex" ? "codex" : v === "API key" ? "shipwith" : "claude-code")} />
+          <Segmented value={AGENT_CHOICE[driver] ?? "Claude Code"} options={["Claude Code", "Codex", "API key"] as const} onChange={(v) => setDriver(v === "Codex" ? "codex" : v === "API key" ? "shipwith" : "claude-code")} />
         </Field>
         {driver === "shipwith" && (
           <Field label="Model" hint="An OpenRouter model id. Empty: the default model.">

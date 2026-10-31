@@ -242,6 +242,18 @@ describe("spec approval", () => {
     expect(t.send({ type: "merge.request" }).error).toMatch(/^\[gate\] There's no pull request yet/);
     expect(t.send({ type: "settle" }).error).toMatch(/^\[bad_stage\]/);
   });
+
+  it("a person can pick the builder (or go back to the role) until the task ends; no effect runs", () => {
+    const t = atApproval();
+    t.send({ type: "builder.set", builder: { connectionId: "con_claude", model: "opus", options: [{ id: "effort", value: "high" }] } });
+    expect(t.last.effects).toEqual([]);
+    expect(t.s.builder).toEqual({ connectionId: "con_claude", model: "opus", options: [{ id: "effort", value: "high" }] });
+    expect(t.send({ type: "builder.set", builder: { connectionId: "con_claude", model: "" } }).error).toMatch(/^\[bad_request\]/);
+    t.send({ type: "builder.set", builder: null });
+    expect(t.s.builder).toBeNull();
+    t.send({ type: "cancel" });
+    expect(t.send({ type: "builder.set", builder: null }).error).toMatch(/^\[bad_stage\]/);
+  });
 });
 
 describe("build and verify", () => {

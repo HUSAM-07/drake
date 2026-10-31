@@ -7,6 +7,7 @@
 // event for an id is its current state. Only output.delta is a delta (not persisted).
 import type { ApiDriverId } from "../runtime/api";
 import type { FlavorId } from "../runtime/flavors";
+import type { AcpFlavorId } from "./drivers/acp";
 import type { Capabilities, RunFailure } from "../runtime/types";
 import type { ProcessHost, ProcessHostKind } from "./process";
 
@@ -14,7 +15,7 @@ import type { ProcessHost, ProcessHostKind } from "./process";
 export type { AgentProbe, AuthState, Capabilities, FailureReason, RunFailure, RuntimeMode } from "../runtime/types";
 
 /** The agent drivers this build has. Runner protocol v4 accepts any `driver[:flavor]` id (runtime/registry.ts). */
-export type DriverId = "claude-code" | "codex" | "shipwith";
+export type DriverId = "claude-code" | "codex" | "shipwith" | "opencode" | "cursor" | `acp:${AcpFlavorId}`;
 
 export type ItemKind = "command" | "file_change" | "tool" | "reasoning" | "web";
 export type ItemStatus = "running" | "done" | "failed";
@@ -99,6 +100,10 @@ export interface AgentSession {
 export interface AgentDriver {
   id: DriverId;
   label: string;
+  /** Who makes the agent (anthropic, openai, google…). */
+  vendor: string;
+  /** The vendor's own sign-in, run in a terminal on the user's machine (remote: device auth). */
+  login?: { command: string; remote?: string };
   capabilities: DriverCapabilities;
   probe(host: ProcessHost): Promise<DriverStatus>;
   openSession(opts: SessionOptions): AgentSession;
@@ -113,6 +118,12 @@ export const DRIVER_LABELS: Record<DriverId, string> = {
   "claude-code": "Claude Code",
   codex: "Codex",
   shipwith: "shipwith agent",
+  opencode: "OpenCode",
+  cursor: "Cursor",
+  "acp:gemini": "Gemini CLI",
+  "acp:grok": "Grok",
+  "acp:goose": "Goose",
+  "acp:qwen": "Qwen Code",
 };
 
 /** The registry: drivers by id, so hosts and the pipeline pick one by name. */

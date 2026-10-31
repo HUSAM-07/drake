@@ -6,6 +6,7 @@ import { BotPanel } from "../components/BotPanel";
 import { ChatView } from "../components/Chat";
 import { CommandPalette, NewBotDialog, NewGroupDialog } from "../components/Dialogs";
 import { DesktopRunnerPrompt } from "../components/DesktopRunnerPrompt";
+import { ConnectOnboarding } from "../components/connect/ConnectOnboarding";
 import { desktop } from "../lib/desktop";
 import { Sidebar } from "../components/Sidebar";
 import { SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
@@ -221,7 +222,8 @@ export function AppShell() {
       <NewGroupDialog open={newGroup !== null} preselect={newGroup ?? []} onClose={() => setNewGroup(null)} />
       <CommandPalette open={palette} onClose={() => setPalette(false)} onNewBot={() => setNewBot(true)} />
       {desktop && <DesktopRunnerPrompt />}
-      {inSettings && <SettingsModal section={section} app={app} onClose={closeSettings} />}
+      {!inSettings && <ConnectOnboarding />}
+      {inSettings && <SettingsModal section={section} app={app} sub={section === "models" ? (rawApp ?? null) : null} onClose={closeSettings} />}
     </SidebarProvider>
     </TooltipProvider>
   );

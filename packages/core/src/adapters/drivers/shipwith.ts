@@ -209,6 +209,7 @@ export function makeShipwithDriver(makeLlm: LlmFactory = fromConnection): AgentD
   return {
     id: "shipwith",
     label: "shipwith agent",
+    vendor: "shipwith",
     capabilities: { ...HARNESS_CAPABILITIES, hosts: ["node", "container"], subscriptionLogin: false, resume: false, interrupt: true },
     // Built in: it needs nothing installed, only the API key that arrives with each job.
     probe: async () => ({ installed: true, version: "built-in", signedIn: null }),

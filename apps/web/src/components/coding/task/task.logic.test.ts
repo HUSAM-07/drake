@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { CodeFinding, TurnRecord } from "@shipwith/core";
 import { taskState } from "../../../../test/fixtures";
-import { activityByTurn, appendActivity, checkRows, defaultTab, diffSources, feedbackText, findingsByFile, splitDiff, stageStrip, tabBadges, timeline, visibleFiles } from "./task.logic";
+import { activityByTurn, appendActivity, builderPick, checkRows, defaultTab, diffSources, feedbackText, findingsByFile, splitDiff, stageStrip, tabBadges, timeline, visibleFiles } from "./task.logic";
 
 const turn = (over: Partial<TurnRecord> & { id: string }): TurnRecord => ({ purpose: "build", attempt: 1, status: "completed", startedAt: 0, ...over });
 const finding = (over: Partial<CodeFinding> & { id: string }): CodeFinding => ({ kind: "code", severity: "minor", file: "a.ts", line: 1, title: "t", body: "b", confidence: "high", raisedBy: ["GPT"], round: 1, status: "open", ...over });
@@ -117,5 +117,15 @@ describe("checks, findings, activity, tabs", () => {
     expect(defaultTab(taskState({ stage: "human_review" }))).toBe("review");
     expect(defaultTab(taskState({ stage: "failed", failedStage: "verifying" }))).toBe("checks");
     expect(defaultTab(taskState({ stage: "monitoring" }))).toBe("preview");
+  });
+});
+
+describe("builder picker", () => {
+  it("shows the person's pick, else what the builder role last ran on, and locks once the task ends", () => {
+    expect(builderPick(taskState())).toEqual({ value: [], chosen: false, editable: true });
+    const ran = taskState({ stage: "human_review", turns: [turn({ id: "t1", purpose: "prepare", connectionId: "con_a", model: "x" }), turn({ id: "t2", connectionId: "con_b", model: "opus" }), turn({ id: "t3", purpose: "verify", connectionId: "con_c", model: "y" })] });
+    expect(builderPick(ran)).toEqual({ value: [{ connectionId: "con_b", model: "opus" }], chosen: false, editable: true });
+    expect(builderPick({ ...ran, builder: { connectionId: "con_d", model: "gpt-5.5" } })).toEqual({ value: [{ connectionId: "con_d", model: "gpt-5.5" }], chosen: true, editable: true });
+    expect(builderPick({ ...ran, stage: "settled" }).editable).toBe(false);
   });
 });

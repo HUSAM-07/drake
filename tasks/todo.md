@@ -42,6 +42,62 @@ the redacted reason in `error` and `failure`, not in `result`. OpenAI reasoning 
 **Left for later.** The runner-side PTY for terminal sign-in (the Mac app opens it locally), the web UI
 (P2), ACP/OpenCode/Cursor (P7).
 
+## P7 · More agent drivers (01-runtimes.md §1.1, §9)
+
+- [x] `adapters/drivers/acp.ts`: one Agent Client Protocol session (initialize → session/new or
+      session/load → session/prompt, session/update, session/request_permission, session/cancel) and
+      flavors as data: `acp:gemini` (`gemini --experimental-acp`), `acp:grok` (`grok agent stdio`),
+      `acp:goose` (`goose acp`), `acp:qwen` (`qwen --acp`).
+- [x] `adapters/drivers/opencode.ts`: `opencode acp` through the same session, with OpenCode's own
+      `plan`/`build` modes (session/set_mode) and session/set_model.
+- [x] `adapters/drivers/cursor.ts`: `cursor-agent --print --output-format stream-json`, `--mode plan`,
+      `--force`, `--resume`; probe `cursor-agent --version` + `cursor-agent status`.
+- [x] Registered in `defaultDrivers()` (the runner probes and reports them), `RuntimeRegistry.get`
+      resolves `acp:<flavor>`, drivers carry their own `vendor` and `login`, catalog entries for all six,
+      a Grok compat rule (`<1.0.13`: `grok update`), runner-reported agents get connections by registry label.
+- [x] Tests: contract suite over all nine agent drivers, with a `PENDING` table that names each
+      required fixture not recorded yet and why; `acp.test.ts`, `cursor.test.ts`; recorder
+      `test/replay/record.ts` (`RECORD=acp:grok,… vitest run test/replay/record.test.ts`).
+- [ ] Record the pending scenarios (see `PENDING` in `drivers.contract.test.ts`), then delete each entry.
+- [ ] Pick these agents in the coding UI (`apps/server/src/coding-api.ts` `DRIVERS`, the web picker): P2/P3.
+
+### Review
+
+**Recorded for real (Mac, 2026-10-31).** `unauthenticated/acp-gemini` (Gemini CLI 0.23.0),
+`unauthenticated/acp-grok` and `outdated/acp-grok` (grok 0.2.3), then, after the user approved
+`grok update`, `simple/acp-grok` and `multi_turn/acp-grok` (grok 1.0.70), all through the real driver
+and a scrubber (home, hostname, user, install ids, the developer's skills, MCP servers and tool lists,
+`redact()`; ACP `_vendor/...` notifications are left out). No frames were hand-written.
+
+**Pending live checks, and why.** Gemini signs in with a Workspace Google account that needs
+`GOOGLE_CLOUD_PROJECT` (over ACP that reads "Authentication required"). Grok's `approval` and
+`plan_mode`: this Mac's `~/.grok/config.toml` sets `permission_mode = "always-approve"`, so grok never
+asks and wrote `plan.txt` in a plan turn; those recordings were discarded. OpenCode's free tier is used
+up. Goose, Qwen Code and `cursor-agent` aren't installed. Usage limits can't be provoked on purpose.
+
+**Findings.**
+- OpenCode 1.2.1's ACP server never answers `session/prompt` when the provider fails (its log says
+  "Free usage limit reached"); the turn hangs until interrupted. Worth a stall timeout in the pipeline.
+- Grok's useful error text is in JSON-RPC `error.data.message` ("Internal error" alone says nothing);
+  the driver now includes `data`. "426 / Upgrade Required" classifies as `validation_error`, not retryable.
+- With an expired login, Grok's ACP `authenticate` starts its browser OIDC flow, so drivers never call
+  it: a signed-out agent fails with `unauthenticated` and the vendor's own sign-in command.
+- Cursor's docs now call the binary `agent`; Grok installs an `agent` too, so we call `cursor-agent`.
+- Grok's ACP approvals follow the user's own grok permission setting, and a client can't turn them
+  back on: `grok agent stdio` has no `--permission-mode`, ignores `_meta.yoloMode: false`, and
+  `GROK_CONFIG` can't set `ui.permission_mode`. So the ACP driver now guards plan turns on agents
+  without a native plan mode: the first edit or command that starts or finishes without a permission
+  request sends `session/cancel` and fails the turn (`permission_error`, not retried) with the agent's
+  own setting to change. Recorded for real: `unasked_write/acp-grok` (grok 1.0.70 wrote `plan.txt`,
+  we cancelled). The write itself has already happened by then; the guard stops the rest of the turn.
+
+**Decisions.** OpenCode runs over `opencode acp` rather than `opencode serve` (HTTP + SSE): a
+ProcessHost carries stdio only and the replay envelope records stdio, and its ACP server has resume and
+native plan mode. ACP probes run `--version` only and report auth `unknown`: `initialize` lists sign-in
+methods, not whether one is active. Plan turns on agents without a native plan mode (Gemini, Grok)
+reject edit and execute permission requests through ACP's own approval channel. The contract suite
+asserts `resetAt` only when the vendor's text says when (Gemini: "Try again later.").
+
 ## P6 · Testing infrastructure (06-testing.md §9)
 
 - [x] `apps/server`: Workers-runtime tests (`@cloudflare/vitest-plugin` 1.4.11, the renamed
@@ -160,8 +216,11 @@ end of turn.
       `POST …/commands` (person commands, idempotent by `commandId`), `GET …/diff?source=`.
 - [x] Web: `/app/project/:id/task/:taskId` with the header action and its reason, stage strip, timeline,
       and the Spec, Changes, Checks, Review, Preview and Activity tabs; a Pipeline v2 toggle on Ship.
+- [x] Builder picker in the task header (P2's `ModelPicker` and connection hooks): `builder.set` puts the
+      person's pick ahead of the `code.builder` role for the next turns (a failed pick falls back to the
+      role's chain); "Use the role's" clears it. The API checks the connection is the account's.
 - [x] Tests: core `pipeline-{decide,watch,findings,scm}` (100 cases), runner protocol; server
-      `spec-task.test.ts` (13, workerd, crash/replay); web `task.logic.test.ts` + `TaskPage.browser.test.tsx`;
+      `spec-task.test.ts` (14, workerd, crash/replay); web `task.logic.test.ts` + `TaskPage.browser.test.tsx`;
       e2e `pipeline-v2` (33 checks, spec → settled) in CI.
 - [ ] Before turning it on in production: apply 0013, give the GitHub App `checks`, `actions` and
       `statuses` read plus the new webhook events (a GitHub setting), deploy the server before a protocol 5
@@ -185,14 +244,67 @@ for job lookups; the spec's separate `rounds`/`findings` tables weren't needed. 
 rather than embeddings. GitHub refuses REQUEST_CHANGES from the app on its own PR, so reviews fall back to
 COMMENT (and to everything in the body if a line can't be placed). The PR writer and guide use the
 `fast` role, with deterministic fallbacks. A job-build failure (GitHub token, api key) is a transport
-error, so the turn retries.
+error, so the turn retries. The builder picker doesn't lock to a `continuationKey` (03 §6.1): v2 turns
+never resume an agent session (each prompt carries the spec), so any connection can take the next turn.
+
+**Merged with P2 and P7** (main at 50f1a7f): kept both sides of `lib/api.ts`, `test/fixtures.ts` and
+`protocol.ts`; re-ran root typecheck, tests and every e2e suite, and the browser check.
 
 **Left for later.**
 - The spec editor's tracked suggestions for council edits (findings show beside the spec instead) and
-  TipTap editing on the task page (a plain editor for now); the model picker (P2) on the task page.
+  TipTap editing on the task page (a plain editor for now).
+- Several builders for one spec (the picker's `multiple`: N tasks, N branches, compare PRs), and a
+  picker for the spec writer; P7's agents (`acp:*`, `opencode`, `cursor`) as a project's v1 agent
+  (`coding-api.ts` `DRIVERS` still lists three). As a v2 builder or reviewer they work through connections.
 - Verify's preview + Browser Rendering screenshot (04), monitor screenshots, console errors and Workers
   analytics; **Revert** from a regression and **Open fix task** with the evidence.
 - Writer/builder handoff carries the spec and criteria, not yet the diff stat or last turns.
 - `request_human` doesn't pause a running turn; answers reach the next turn's prompt only through the spec.
 - The `gh pr create` parse in the runner (02 §5.1); agents use `link_pull_request` instead.
 - The role policy `wait` (sleep until a usage window resets) isn't applied to v2 turns; they fail over.
+
+## P2 · Connect-your-models UX (03-connect-ux.md §1-§5, §6.1, §7, §9)
+
+- [x] Settings → Models (above Marketplace): Connections master-detail (container query, stacked with
+      a back link when narrow), Roles, Usage; routes `/app/settings/models`, `/:connectionId`, `/roles`,
+      `/usage`, `/new`. Marketplace model tiles link into it; old `/marketplace/<provider>` links redirect.
+- [x] `connect/ConnectionAuth.tsx`: the one sign-in flow (credentials, browser + callback paste,
+      device code, terminal: embedded on the cloud computer, the command to run on a runner), live via
+      the flow's SSE (read with fetch, since the token is a bearer header). `OpenRouterCard` and
+      `ProviderKeyCard` are gone; the OpenRouter callback page completes server-owned flows.
+- [x] Add-connection wizard (Source → Account → Check) with "Use it for…" toggles that write roles.
+      Whether a driver is supported is the server's answer (`unknown_driver`), not a web list, so P7's
+      drivers work without a web change.
+- [x] Roles editor: chains of shared-picker chips (connection · model · effort), drag or arrow-key
+      reorder, + Add fallback, failover/wait policy, Defaults badge.
+- [x] `chat/ModelPicker/*` replaces `ModelMenu`: connection rail (★ Favorites), search mixing
+      connections, disabled rows with reasons, footer status + Open settings, ⌘1-9, traits from
+      `Model.options`, lock by continuation key, Shift multi-select. Favorites and hidden models in `lib/store.ts`.
+- [x] `lib/connections.ts`: `useConnections`, `useRoles`, `useCatalog`, `useConnectionModels` (shared
+      resources). The old app-status hook is `useAppConnections`.
+- [x] First-run "Connect your intelligence" step, in-chat recovery banner, failover notice in `RunStatus`.
+- [x] Tests: logic in `*.logic.ts` (connections status table, auth flow, wizard, roles, picker, failover
+      notice: 66 unit tests); browser tests for the wizard, the picker's keyboard paths and the flow.
+- [ ] Bots still store `provider` + `model`: the picker maps a connection to its old provider name, so
+      a bot can't name a second account of one vendor, connections without a legacy name (Groq, Codex…)
+      are listed but disabled for chat, and traits aren't offered in the composer. Needs the server to
+      read `bots.model_selection` (column exists since 0012).
+- [ ] Server gaps the UI works around: PATCH can't change a connection's host (shown read-only), no
+      sign-out endpoint (Remove only), the 409 `in_use` roles aren't on `ApiError` (re-read via `/api/roles`),
+      no per-connection spend (Usage shows vendor-reported windows).
+- [ ] The failover notice reads `run.step.failover` (added to the protocol, optional); nothing emits it
+      yet for chat runs. P3's SpecTask should send it with each `RoleRun` failover.
+- [ ] Per-project role overrides: `RolesEditor` takes `projectId`, but no project settings page mounts it yet.
+
+### Review
+
+**Verified.** Root `pnpm typecheck && pnpm test` green (web 13 files, plus core, server, desktop).
+Browser preview against `wrangler dev` + `scripts/fake-openrouter.mjs` at 1440 and 390, light and
+dark: connections list/detail, terminal sign-in (flow + SSE), roles editing (effort saved, Defaults
+badge drops), the wizard end to end on a phone, the composer picker (keyboard pick saved to the bot,
+search mixing connections, offline rows disabled). No console or server errors.
+
+**Decisions.** A bot's chat history is shipwith's own, so the composer doesn't lock the picker after
+the first turn; the lock is wired for P3's task views (`lockKey`). Status order follows the spec's
+table, except "Off" wins over an offline host, and "No machine connected" is told apart from offline.
+Hidden models and favorites are per browser.

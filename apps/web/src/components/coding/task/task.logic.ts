@@ -1,7 +1,7 @@
 // The task page's logic (02 §10, 03 §6.2), out of the components so it's unit-tested: the left
 // timeline from the event log, the stage strip, the diff source picker, per-file diffs with their
 // filters, the Checks tab's rows, findings by file, agent activity folded per turn, tab badges.
-import { STAGE_TITLES, type AgentEvent, type CodeFinding, type Finding, type SpecFinding, type Stage, type TaskState, type TurnPurpose } from "@shipwith/core";
+import { isTerminal, STAGE_TITLES, type AgentEvent, type CodeFinding, type Finding, type ModelSelection, type SpecFinding, type Stage, type TaskState, type TurnPurpose } from "@shipwith/core";
 import type { TaskActivityRow, TaskEventRow } from "../../../lib/api";
 
 export type ItemStatus = "done" | "active" | "failed" | "pending";
@@ -294,4 +294,15 @@ export function defaultTab(s: TaskState): TabId {
   if (s.stage === "verifying" || (s.stage === "failed" && s.failedStage === "verifying")) return "checks";
   if (s.stage === "monitoring" || s.stage === "deploying") return "preview";
   return "activity";
+}
+
+/**
+ * The header's builder picker: the person's pick, else what the code.builder role last ran on
+ * (null before a builder turn: the picker shows "Builder from your roles"). Locked once the task ends.
+ */
+export function builderPick(s: TaskState): { value: ModelSelection[]; chosen: boolean; editable: boolean } {
+  const editable = !isTerminal(s.stage);
+  if (s.builder) return { value: [s.builder], chosen: true, editable };
+  const last = s.turns.findLast((t) => (t.purpose === "build" || t.purpose === "fix" || t.purpose === "rebase") && t.connectionId && t.model);
+  return { value: last ? [{ connectionId: last.connectionId!, model: last.model! }] : [], chosen: false, editable };
 }

@@ -1,6 +1,6 @@
 // Thin REST client for the shipwith app server.
 import type { AgentEvent, AgentHost, Autonomy, CodingEvent, CodingTask, CommandBody, DeployKind, DriverId, DriverStatus, ProjectCoding, Repo, RunnerInfo, SpecEditResult, SpecMessage, TaskState, TurnPurpose } from "@shipwith/core";
-import type { ProviderId } from "@shipwith/core";
+import type { AuthFlow, Catalog, ConnectionStatus, DriverFamily, LinkView, Model, ModelSelection, ProviderId, RoleId, RolePolicy } from "@shipwith/core";
 import type { Approval, Attachment, BotSummary, ContextMapData, Group, MemoryItem, Notification, Project, Routine, RunRecord, Skill, Span, Task, TranscriptEntry } from "@shipwith/core";
 import type { PreparedImage } from "./images";
 
@@ -396,7 +396,102 @@ export const api = {
   claudeLoginCode: (code: string) => req<{ output: string; status: DriverStatus }>("POST", "/api/computer/claude/login/code", { code }),
   claudeLoginCancel: () => req("DELETE", "/api/computer/claude/login"),
   claudeLogout: () => req<DriverStatus>("POST", "/api/computer/claude/logout"),
+
+  // connections: every source of intelligence (01-runtimes.md §3.3)
+  connections: () => req<{ connections: ConnectionView[] }>("GET", "/api/connections"),
+  createConnection: (b: NewConnection) => req<{ connection: ConnectionView }>("POST", "/api/connections", b),
+  updateConnection: (id: string, b: { label?: string; color?: string | null; disabled?: boolean; config?: Record<string, unknown> }) => req<{ connection: ConnectionView }>("PATCH", `/api/connections/${id}`, b),
+  /** 409 `in_use` (with the roles) while a role chain still names it. */
+  deleteConnection: (id: string) => req<{ ok: true }>("DELETE", `/api/connections/${id}`),
+  checkConnection: (id: string) => req<{ status: ConnectionStatus }>("POST", `/api/connections/${id}/check`),
+  connectionModels: (id: string) => req<{ models: Model[] }>("GET", `/api/connections/${id}/models`),
+  startAuth: (id: string, method?: string) => req<{ flow: AuthFlow }>("POST", `/api/connections/${id}/auth`, method ? { method } : {}),
+  actOnAuth: (id: string, flowId: string, action: "complete" | "respond" | "cancel", payload?: Record<string, unknown>) => req<{ flow: AuthFlow }>("POST", `/api/connections/${id}/auth/${flowId}`, { action, payload }),
+  roles: (projectId?: string | null) => req<{ roles: EffectiveRole[] }>("GET", `/api/roles${projectId ? `?project=${encodeURIComponent(projectId)}` : ""}`),
+  setRole: (role: RoleId, b: { chain: ModelSelection[]; policy?: Partial<RolePolicy> }, projectId?: string | null) =>
+    req<{ role: EffectiveRole }>("PUT", `/api/roles/${role}${projectId ? `?project=${encodeURIComponent(projectId)}` : ""}`, b),
+  catalog: () => req<Catalog>("GET", "/api/catalog"),
 };
+
+/**
+ * Follows a sign-in flow's server-sent updates until it ends or `signal` aborts. The server closes
+ * the stream after a minute; this reconnects while the flow is still going. (EventSource can't
+ * send the bearer token, so this reads the stream with fetch.)
+ */
+export async function followAuthFlow(connectionId: string, flowId: string, onFlow: (f: AuthFlow) => void, signal: AbortSignal): Promise<void> {
+  const done = (p: string) => p === "succeeded" || p === "failed" || p === "cancelled";
+  let failures = 0;
+  while (!signal.aborted && failures < 5) {
+    let last: AuthFlow | null = null;
+    try {
+      const token = getToken();
+      const res = await fetch(`/api/connections/${connectionId}/auth/${flowId}/events`, { headers: token ? { authorization: `Bearer ${token}` } : {}, signal });
+      if (!res.ok || !res.body) throw new Error(String(res.status));
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buf = "";
+      for (;;) {
+        const { value, done: end } = await reader.read();
+        if (end) break;
+        buf += value;
+        let i: number;
+        while ((i = buf.indexOf("\n\n")) >= 0) {
+          const line = buf.slice(0, i).split("\n").find((l) => l.startsWith("data: "));
+          buf = buf.slice(i + 2);
+          if (!line) continue;
+          last = JSON.parse(line.slice(6)) as AuthFlow;
+          onFlow(last);
+        }
+      }
+      // A stream that said nothing counts against the retries, so a broken endpoint stops.
+      failures = last ? 0 : failures + 1;
+      if (last && done(last.phase)) return;
+    } catch {
+      if (signal.aborted) return;
+      failures++;
+    }
+    await new Promise((r) => setTimeout(r, 1500 * (failures + 1)));
+  }
+}
+
+/** A connection as the API shows it: never a secret (apps/server/src/connections/store.ts). */
+export interface ConnectionView {
+  id: string;
+  /** `driver` or `driver:flavor`. */
+  driverId: string;
+  driver: string;
+  flavor: string | null;
+  family: DriverFamily | null;
+  /** False when this server version doesn't know the driver (a newer runner reported it). */
+  supported: boolean;
+  label: string;
+  /** An accent token name ("chart-3"), never a hex. */
+  color: string | null;
+  /** "server" | "computer" | "runner:<id>" | "runner:*" | "any". */
+  host: string;
+  disabled: boolean;
+  public: { last4?: string; host?: string; source?: "paste" | "oauth" | "backfill" | "runner"; legacyKind?: string; keyLabel?: string | null };
+  status: ConnectionStatus | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface NewConnection {
+  driver: string;
+  flavor?: string | null;
+  label?: string;
+  host?: string;
+  color?: string | null;
+  config?: Record<string, unknown>;
+}
+
+/** A role's chain as it applies now: its own, the account's, or the default from the connections. */
+export interface EffectiveRole {
+  role: RoleId;
+  chain: ModelSelection[];
+  policy: RolePolicy;
+  source: "project" | "account" | "default";
+  links: LinkView[];
+}
 
 export type CloudClaude = DriverStatus & { available: boolean };
 
@@ -411,7 +506,7 @@ export interface PipelineSettings {
   config: PipelineConfig;
 }
 /** What a person may send a v2 task (the server refuses everything else). */
-export type TaskCommandBody = Extract<CommandBody, { type: "spec.edit" | "question.answer" | "council.confirm" | "spec.approve" | "spec.request_changes" | "pr.approve" | "pr.request_changes" | "merge.request" | "retry" | "cancel" | "settle" }>;
+export type TaskCommandBody = Extract<CommandBody, { type: "spec.edit" | "question.answer" | "council.confirm" | "spec.approve" | "spec.request_changes" | "pr.approve" | "pr.request_changes" | "merge.request" | "retry" | "cancel" | "settle" | "builder.set" }>;
 export interface TaskReceipt {
   commandId: string;
   status: "applied" | "refused" | "duplicate";
