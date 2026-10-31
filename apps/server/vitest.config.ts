@@ -2,10 +2,13 @@
 // Object storage, isolated per test file. Migrations are applied in test/setup.ts; outbound calls
 // to vendors go through test/fakeFetch.ts, never the network.
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
+import { generateKeyPairSync } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 const migrations = await readD1Migrations(fileURLToPath(new URL("./migrations", import.meta.url)));
+// A throwaway GitHub App key per run: the pipeline tests mint real app JWTs against the faked API.
+const appKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }).toString();
 
 export default defineConfig({
   plugins: [
@@ -20,7 +23,8 @@ export default defineConfig({
           INTERNAL_SECRET: "test-internal-secret",
           GITHUB_APP_ID: "4242",
           GITHUB_APP_SLUG: "shipwith-test",
-          GITHUB_APP_PRIVATE_KEY: "unused-in-webhook-tests",
+          GITHUB_APP_PRIVATE_KEY: appKey,
+          GITHUB_API_BASE: "https://github.test",
           GITHUB_WEBHOOK_SECRET: "test-webhook-secret",
           OPENROUTER_BASE_URL: "https://openrouter.test/api/v1",
           ANTHROPIC_API_BASE: "https://anthropic.test",

@@ -39,6 +39,33 @@ export async function issueRunToken(env: Env, c: RunClaims, ttlMs: number): Prom
   return `${PREFIX}.${payload}.${await hmacSha256Hex(tokenKey(env), payload)}`;
 }
 
+// Pipeline v2 (02 §9): a build turn's agent gets shipwith's task tools with a token for that one
+// turn of that one task, under its own prefix. Children never escalate: the token names no bot.
+export interface TaskClaims {
+  accountId: string;
+  taskId: string;
+  turnId: string;
+}
+const TASK_PREFIX = "mcpt1";
+const taskKey = (env: Env) => `mcp-task:${requireSecret(env)}`;
+
+export async function issueTaskToken(env: Env, c: TaskClaims, ttlMs: number): Promise<string> {
+  const payload = b64url(enc.encode(JSON.stringify({ a: c.accountId, t: c.taskId, u: c.turnId, e: Date.now() + ttlMs })));
+  return `${TASK_PREFIX}.${payload}.${await hmacSha256Hex(taskKey(env), payload)}`;
+}
+
+export async function verifyTaskToken(env: Env, token: string | null | undefined): Promise<TaskClaims | null> {
+  const [prefix, payload, sig] = (token ?? "").split(".");
+  if (prefix !== TASK_PREFIX || !payload || !sig || !timingSafeEqual(await hmacSha256Hex(taskKey(env), payload), sig)) return null;
+  try {
+    const t = JSON.parse(dec.decode(fromB64url(payload))) as { a: string; t: string; u: string; e: number };
+    if (typeof t.e !== "number" || t.e < Date.now() || typeof t.t !== "string" || typeof t.u !== "string") return null;
+    return { accountId: t.a, taskId: t.t, turnId: t.u };
+  } catch {
+    return null;
+  }
+}
+
 /** The run a token is for, or null if it's forged or expired. */
 export async function verifyRunToken(env: Env, token: string | null | undefined): Promise<RunClaims | null> {
   const [prefix, payload, sig] = (token ?? "").split(".");
@@ -68,8 +95,10 @@ const APPROVE_TOOL = {
 
 mcpPublic.post("/api/mcp", async (c) => {
   const auth = c.req.header("authorization");
-  const claims = await verifyRunToken(c.env, auth?.startsWith("Bearer ") ? auth.slice(7).trim() : null);
-  if (!claims) return c.json(fail(null, -32001, "unauthorized"), 401);
+  const bearer = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : null;
+  const task = bearer?.startsWith(`${TASK_PREFIX}.`) ? await verifyTaskToken(c.env, bearer) : null;
+  const claims = task ? null : await verifyRunToken(c.env, bearer);
+  if (!claims && !task) return c.json(fail(null, -32001, "unauthorized"), 401);
   const raw = await c.req.text();
   if (raw.length > MAX_BODY) return c.json(fail(null, -32600, "request too large"), 413);
   let msg: Rpc | Rpc[];
@@ -78,8 +107,47 @@ mcpPublic.post("/api/mcp", async (c) => {
   } catch {
     return c.json(fail(null, -32700, "parse error"), 400);
   }
-  const bot = c.env.BOT.get(c.env.BOT.idFromName(claims.botId));
-  const handle = async (m: Rpc): Promise<object | null> => {
+  const handle = task ? taskHandler(c.env, task) : botHandler(c.env, claims!);
+  if (Array.isArray(msg)) {
+    const out = (await Promise.all(msg.slice(0, 20).map(handle))).filter(Boolean);
+    return out.length ? c.json(out) : c.body(null, 202);
+  }
+  const out = await handle(msg);
+  return out ? c.json(out) : c.body(null, 202);
+});
+
+const initialize = (m: Rpc) => ok(m.id, { protocolVersion: typeof m.params?.protocolVersion === "string" ? m.params.protocolVersion : "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "shipwith", version: "1" } });
+
+/** A build turn's task tools, answered by the task's SpecTask (which knows whether the turn is still live). */
+function taskHandler(env: Env, claims: TaskClaims) {
+  const task = env.TASK.get(env.TASK.idFromName(claims.taskId));
+  return async (m: Rpc): Promise<object | null> => {
+    if (m.id === undefined || m.id === null) return null;
+    const p = m.params ?? {};
+    switch (m.method) {
+      case "initialize":
+        return initialize(m);
+      case "ping":
+        return ok(m.id, {});
+      case "tools/list": {
+        const tools = await task.mcpTools(claims.turnId);
+        return tools ? ok(m.id, { tools }) : fail(m.id, -32002, "This turn is over");
+      }
+      case "tools/call": {
+        const name = typeof p.name === "string" ? p.name : "";
+        const args = p.arguments && typeof p.arguments === "object" && !Array.isArray(p.arguments) ? (p.arguments as Record<string, unknown>) : {};
+        const r = await task.mcpCall(claims.turnId, name, args);
+        return ok(m.id, { content: [{ type: "text", text: r.output }], isError: !r.ok });
+      }
+      default:
+        return fail(m.id, -32601, `Unknown method ${m.method ?? ""}`);
+    }
+  };
+}
+
+function botHandler(env: Env, claims: RunClaims) {
+  const bot = env.BOT.get(env.BOT.idFromName(claims.botId));
+  return async (m: Rpc): Promise<object | null> => {
     // Notifications (no id) get no answer.
     if (m.id === undefined || m.id === null) return null;
     const p = m.params ?? {};
@@ -106,13 +174,7 @@ mcpPublic.post("/api/mcp", async (c) => {
         return fail(m.id, -32601, `Unknown method ${m.method ?? ""}`);
     }
   };
-  if (Array.isArray(msg)) {
-    const out = (await Promise.all(msg.slice(0, 20).map(handle))).filter(Boolean);
-    return out.length ? c.json(out) : c.body(null, 202);
-  }
-  const out = await handle(msg);
-  return out ? c.json(out) : c.body(null, 202);
-});
+}
 
 // No server-to-client stream: the agent only ever POSTs.
 mcpPublic.get("/api/mcp", (c) => c.body(null, 405));

@@ -76,6 +76,8 @@ export interface SessionOptions {
    * by shipwith's approval tool. Drivers without chat support fail the turn.
    */
   chat?: { system: string; mcpConfigPath: string; permission: "auto" | "manual" | "plan" | "bypass" };
+  /** A coding turn (pipeline v2): shipwith's task tools over MCP, for drivers with `context.mcpTools`. */
+  mcpConfigPath?: string;
 }
 
 /** The api connection a shipwith job runs on, resolved by the server when the job is sent. */

@@ -887,6 +887,12 @@ async function main() {
   const su = await api("POST", "/api/auth/signup", { email, password: "correct horse battery", name: "E2E", timezone: "America/New_York" });
   ok(su.status === 200 && su.json.token, "signup returns a token");
   token = su.json.token;
+  if (process.env.E2E_ONLY === "pipeline-v2") {
+    const { pipelineV2Checks } = await import("./e2e-pipeline.mjs");
+    await pipelineV2Checks({ api, ok, until, sleep, BASE, FAKE, email, token });
+    console.log(failures ? `\n${failures} check(s) failed` : "\nall e2e checks passed");
+    process.exit(failures ? 1 : 0);
+  }
   if (process.env.E2E_ONLY === "coding") {
     // Just the coding-agent checks (they need nothing from the rest of the run).
     await codingChecks(email);

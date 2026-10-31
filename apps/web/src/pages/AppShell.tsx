@@ -1,6 +1,6 @@
 import { Menu, WifiOff } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams, type Location } from "react-router-dom";
 import { BotPanel } from "../components/BotPanel";
 import { ChatView } from "../components/Chat";
@@ -24,6 +24,9 @@ import { APPS, type AppId } from "../components/settings/Marketplace";
 import { ContextPage } from "./ContextPage";
 import { TracePage } from "./TracePage";
 import { QueuePage } from "./QueuePage";
+
+// A v2 coding task's page (diffs, previews): loaded when first opened.
+const TaskPage = lazy(() => import("../components/coding/task/TaskPage").then((m) => ({ default: m.TaskPage })));
 
 function BotRoute({ panelOpen, setPanelOpen, onStartGroup }: { panelOpen: boolean; setPanelOpen: (v: boolean) => void; onStartGroup: (botIds: string[]) => void }) {
   const { id = "" } = useParams();
@@ -196,6 +199,14 @@ export function AppShell() {
           <Route path="bot/:id/context" element={<ContextPage />} />
           <Route path="group/:id" element={<GroupPage />} />
           <Route path="project/:id" element={<ProjectPage onNewAgent={(pid) => setNewBot(pid)} />} />
+          <Route
+            path="project/:id/task/:taskId"
+            element={
+              <Suspense fallback={<Thinking label="Opening the task" />}>
+                <TaskPage />
+              </Suspense>
+            }
+          />
           <Route path="inbox" element={<InboxPage />} />
           <Route path="computer" element={<ComputerPage />} />
           <Route path="queue" element={<QueuePage />} />

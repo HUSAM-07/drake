@@ -1,5 +1,5 @@
 // Builders for the shapes the server sends, with only what a test cares about spelled out.
-import { EMPTY_USAGE, type BotSummary, type Project, type RunRecord } from "@shipwith/core";
+import { DEFAULT_AUTONOMY, EMPTY_USAGE, newTaskState, type BotSummary, type Project, type RunRecord, type TaskState } from "@shipwith/core";
 import type { ConnectionView } from "../src/lib/api";
 
 export function botSummary(over: Partial<BotSummary> & { id: string }): BotSummary {
@@ -29,6 +29,23 @@ export function project(id: string, name = id): Project {
 
 export function run(over: Partial<RunRecord> & { id: string; botId: string }): RunRecord {
   return { engine: "workflows", status: "running", wakeIds: [], primaryKind: "user_message", surface: "web", thread: "main", steps: 1, usage: EMPTY_USAGE, loadedTools: [], startedAt: Date.now(), ...over };
+}
+
+/** A pipeline-v2 task's projection, as the SpecTask holds it. */
+export function taskState(over: Partial<TaskState> = {}): TaskState {
+  const base = newTaskState(
+    {
+      id: "task_1",
+      accountId: "acct_1",
+      projectId: "prj_1",
+      title: "Add dark mode",
+      body: "A toggle in the header.",
+      docs: [],
+      config: { repo: "acme/todo", baseBranch: "main", branch: "shipwith/add-dark-mode-abc123", autonomy: DEFAULT_AUTONOMY, deploy: "none", setup: null, checks: null, monitorWindowMin: 30 },
+    },
+    1_700_000_000_000,
+  );
+  return { ...base, stage: "drafting", ...over };
 }
 
 let nextConnection = 0;

@@ -8,6 +8,8 @@ import { buildArtifact } from "./adapters/build";
 import type { BuildArtifact, DeployApp, DeployKind, DeployResult } from "./adapters/deploy";
 import { cloudflareAccount } from "./adapters/deploy/cloudflare";
 import { shq, type ProcessHost } from "./adapters/process";
+import { redact } from "./runtime/failure";
+import type { CheckResult, CheckSpec } from "./pipeline/types";
 
 export type CodingStage = "drafting_spec" | "spec_review" | "implementing" | "pr_review" | "merged" | "deploying" | "deployed" | "failed" | "cancelled";
 
@@ -59,7 +61,8 @@ interface JobBase {
 }
 
 export interface AgentJob extends JobBase {
-  op: "spec" | "build";
+  /** spec and review run in plan mode (no writes); build and rebase commit and push. */
+  op: "spec" | "build" | "review" | "rebase";
   driver: DriverId;
   prompt: string;
   resume: string | null;
@@ -67,6 +70,29 @@ export interface AgentJob extends JobBase {
   commitMessage?: string;
   /** shipwith driver only: the api connection and model, resolved when the job is sent. */
   llm?: JobLlm | null;
+  /**
+   * Pipeline v2: the turn this job runs. Its commit carries a `Shipwith-Turn:` trailer, so a turn
+   * re-dispatched after a crash finds its own commit and answers with it instead of running twice.
+   */
+  turnId?: string;
+  /** A fix turn may end without changes (its checks now pass). */
+  allowEmpty?: boolean;
+  /** shipwith's task tools for this turn (02 §9), for agents that take MCP servers. */
+  mcp?: { url: string; token: string } | null;
+}
+/** v2: clone or update the repo, make the task's worktree and run the project's setup command. */
+export interface PrepareJob extends JobBase {
+  op: "prepare";
+  setup: string | null;
+}
+/** v2: run the project's checks at the branch head (configured, or detected from the repo). */
+export interface VerifyJob extends JobBase {
+  op: "verify";
+  checks: CheckSpec[] | null;
+}
+/** v2: the task settled or was cancelled: remove its worktree (kept if it has uncommitted changes). */
+export interface CleanupJob extends JobBase {
+  op: "cleanup";
 }
 /** Build the app at a commit into an artifact for a managed deploy. */
 export interface ArtifactJob extends JobBase {
@@ -85,7 +111,7 @@ export interface DeployJob extends JobBase {
   /** apiToken null: the runner's own `wrangler login`. */
   cloudflare: { apiToken: string | null; accountId: string | null };
 }
-export type CodingJob = AgentJob | ArtifactJob | DeployJob;
+export type CodingJob = AgentJob | ArtifactJob | DeployJob | PrepareJob | VerifyJob | CleanupJob;
 
 /**
  * A chat message for a bot on the user's Claude plan: their own Claude Code answers it on their
@@ -122,6 +148,10 @@ export interface JobResult {
   usage?: { tokensIn: number; tokensOut: number; cachedTokens: number; costUsd: number | null } | null;
   /** Why it failed, the same way for every driver (role failover reads `usage_limit` and `resetAt`). */
   failure?: RunFailure;
+  /** v2 verify: each check's result. */
+  checks?: CheckResult[];
+  /** v2 build: `git diff --stat` against the base, for handoffs and the timeline. */
+  diffStat?: string;
 }
 
 // ------------------------------------------------------------------ project + task shapes
@@ -178,6 +208,9 @@ export interface CodingTask {
   /** Bumped by every change to the spec (yours or the agent's): saves name the version they edited. */
   specVersion: number;
   createdAt: number;
+  /** "v2": run by a SpecTask; open it on its task page (`stage` is the nearest v1 stage, `v2Stage` the real one). */
+  pipeline?: "v2";
+  v2Stage?: import("./pipeline/types").Stage;
 }
 
 /** The conversation beside the spec: what you asked for, and what the agent said it changed. */
@@ -227,9 +260,12 @@ export type RunnerAgent = AgentProbe & { supported: boolean };
 /**
  * Bumped when the runner protocol changes. 3 added chat jobs. 4: open agent ids with full probes
  * (`hello.agents`, `status`, `probe { ids }`), job failures with a reason, and jobs on any api
- * connection (`llm.driver`).
+ * connection (`llm.driver`). 5: pipeline v2's jobs (prepare, verify, review, rebase, cleanup),
+ * turn trailers and task tools over MCP on coding turns.
  */
-export const RUNNER_PROTOCOL = 4;
+export const RUNNER_PROTOCOL = 5;
+/** Pipeline v2 jobs only go to runners at least this new. */
+export const V2_RUNNER_PROTOCOL = 5;
 /** Older runners than this are turned away with "update"; older than RUNNER_PROTOCOL just get no chat jobs. */
 export const MIN_RUNNER_PROTOCOL = 2;
 
@@ -330,15 +366,29 @@ export async function prepareWorktree(host: ProcessHost, root: string, job: JobB
   return worktree;
 }
 
-async function commitAndPush(host: ProcessHost, worktree: string, job: JobBase, message: string): Promise<{ sha: string; changedFiles: number }> {
+/** The trailer that ties a commit to the pipeline turn that made it. */
+export const turnTrailer = (taskId: string, turnId: string) => `Shipwith-Turn: ${taskId}/${turnId}`;
+const SAFE_TURN = /^[A-Za-z0-9_-]{1,64}$/;
+
+async function commitAndPush(host: ProcessHost, worktree: string, job: JobBase, message: string, opts: { allowEmpty?: boolean; force?: boolean } = {}): Promise<{ sha: string; changedFiles: number; diffStat: string }> {
   await sh(host, "git add -A", worktree);
   const dirty = (await host.exec("git diff --cached --quiet", { cwd: worktree })).exitCode !== 0;
   if (dirty) await sh(host, `git -c user.name=shipwith -c user.email=agent@shipwith.si commit --quiet -m ${shq(message)}`, worktree);
   const base = `origin/${job.repo.defaultBranch}`;
   const changed = Number((await host.exec(`git diff --name-only ${shq(base)}...HEAD | wc -l`, { cwd: worktree })).stdout.trim()) || 0;
-  if (!changed) throw new Error("The agent finished without changing any files");
-  await sh(host, `git ${GIT_AUTH} push --quiet origin ${shq(`HEAD:refs/heads/${job.branch}`)}`, worktree, 5 * 60_000, gitEnv(job));
-  return { sha: await sh(host, "git rev-parse HEAD", worktree), changedFiles: changed };
+  if (!changed && !opts.allowEmpty) throw new Error("The agent finished without changing any files");
+  // A rebase rewrote the branch: replace it, but only if nobody pushed to it since we fetched.
+  await sh(host, `git ${GIT_AUTH} push --quiet ${opts.force ? "--force-with-lease " : ""}origin ${shq(`HEAD:refs/heads/${job.branch}`)}`, worktree, 5 * 60_000, gitEnv(job));
+  const diffStat = (await host.exec(`git diff --stat ${shq(base)}...HEAD | tail -n 60`, { cwd: worktree })).stdout.trim();
+  return { sha: await sh(host, "git rev-parse HEAD", worktree), changedFiles: changed, diffStat };
+}
+
+/** The commit an earlier attempt of this turn already pushed, if there is one (the turn is done). */
+async function turnCommit(host: ProcessHost, worktree: string, job: AgentJob): Promise<string | null> {
+  if (!job.turnId) return null;
+  if (!SAFE_TURN.test(job.turnId)) throw new Error("Refusing an unexpected turn id");
+  const r = await host.exec(`git log -n 50 --format=%H --fixed-strings --grep=${shq(turnTrailer(job.taskId, job.turnId))} HEAD`, { cwd: worktree });
+  return r.exitCode === 0 ? r.stdout.trim().split("\n")[0] || null : null;
 }
 
 type HostCtx = { host: ProcessHost; root: string; drivers: DriverRegistry; emit: (e: AgentEvent) => void | Promise<void>; signal?: AbortSignal; denyPaths?: string[] };
@@ -347,14 +397,104 @@ async function agentTurn(job: AgentJob, worktree: string, ctx: HostCtx): Promise
   const driver = ctx.drivers.get(job.driver);
   if (!driver.capabilities.hosts.includes(ctx.host.kind) && ctx.host.kind !== "fake") throw new Error(`${driver.label} can't run on this host`);
   if (job.resume && !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(job.resume)) throw new Error("Refusing an unexpected session id");
-  const session = driver.openSession({ host: ctx.host, cwd: worktree, resume: job.resume, model: job.model, approvals: "auto", llm: job.llm, denyPaths: ctx.denyPaths });
-  ctx.signal?.addEventListener("abort", () => void session.interrupt());
-  const turn = await collectTurn(session.runTurn({ prompt: job.prompt, mode: job.op === "spec" ? "plan" : "build" }), ctx.emit);
-  await session.close();
-  if (turn.status !== "completed") return { ok: false, error: turn.error ?? `The agent's turn ${turn.status}`, sessionId: session.sessionId, usage: turn.usage, ...(turn.failure ? { failure: turn.failure } : {}) };
-  if (job.op === "spec") return { ok: true, text: turn.result.trim(), sessionId: session.sessionId, usage: turn.usage };
-  const pushed = await commitAndPush(ctx.host, worktree, job, job.commitMessage ?? "shipwith: implement spec");
-  return { ok: true, text: turn.result.trim(), sessionId: session.sessionId, usage: turn.usage, ...pushed };
+  const writes = job.op === "build" || job.op === "rebase";
+  if (writes) {
+    // Re-dispatched after a crash or a lost result: this turn's commit is already on the branch.
+    const done = await turnCommit(ctx.host, worktree, job);
+    if (done) return { ok: true, text: "This turn already finished; its commit is on the branch.", sha: done };
+  }
+  if (job.op === "rebase") {
+    // Start the rebase; conflicts leave it in progress for the agent to resolve.
+    await ctx.host.exec(`git ${GIT_AUTH} fetch --quiet origin && git -c user.name=shipwith -c user.email=agent@shipwith.si rebase ${shq(`origin/${job.repo.defaultBranch}`)}`, { cwd: worktree, timeoutMs: 5 * 60_000, env: gitEnv(job) });
+  }
+  // The task's tools over MCP: a token for this turn only, in a file only this user can read.
+  const mcpConfigPath = writes && job.mcp && driver.capabilities.context?.mcpTools !== false ? `${worktree}/.shipwith-mcp-${job.jobId}.json` : undefined;
+  try {
+    if (mcpConfigPath && job.mcp) await writePrivate(ctx.host, worktree, mcpConfigPath, JSON.stringify({ mcpServers: { [AGENT_MCP_SERVER]: { type: "http", url: job.mcp.url, headers: { Authorization: `Bearer ${job.mcp.token}` } } } }));
+    const session = driver.openSession({ host: ctx.host, cwd: worktree, resume: job.resume, model: job.model, approvals: "auto", llm: job.llm, denyPaths: ctx.denyPaths, ...(mcpConfigPath ? { mcpConfigPath } : {}) });
+    ctx.signal?.addEventListener("abort", () => void session.interrupt());
+    const turn = await collectTurn(session.runTurn({ prompt: job.prompt, mode: writes ? "build" : "plan" }), ctx.emit);
+    await session.close();
+    if (turn.status !== "completed") return { ok: false, error: turn.error ?? `The agent's turn ${turn.status}`, sessionId: session.sessionId, usage: turn.usage, ...(turn.failure ? { failure: turn.failure } : {}) };
+    if (!writes) return { ok: true, text: turn.result.trim(), sessionId: session.sessionId, usage: turn.usage };
+    if (mcpConfigPath) await ctx.host.exec(`rm -f ${shq(mcpConfigPath)}`);
+    if (job.op === "rebase" && (await ctx.host.exec("test -d \"$(git rev-parse --git-path rebase-merge)\" -o -d \"$(git rev-parse --git-path rebase-apply)\"", { cwd: worktree })).exitCode === 0) {
+      await sh(ctx.host, "git add -A && GIT_EDITOR=true git -c user.name=shipwith -c user.email=agent@shipwith.si rebase --continue", worktree);
+    }
+    const message = `${job.commitMessage ?? "shipwith: implement spec"}${job.turnId ? `\n\n${turnTrailer(job.taskId, job.turnId)}` : ""}`;
+    const pushed = await commitAndPush(ctx.host, worktree, job, message, { allowEmpty: job.allowEmpty, force: job.op === "rebase" });
+    return { ok: true, text: turn.result.trim(), sessionId: session.sessionId, usage: turn.usage, ...pushed };
+  } finally {
+    if (mcpConfigPath) await ctx.host.exec(`rm -f ${shq(mcpConfigPath)}`).catch(() => {});
+  }
+}
+
+async function writePrivate(host: ProcessHost, cwd: string, path: string, content: string): Promise<void> {
+  const w = await host.spawn("sh", ["-c", `umask 077 && cat > ${shq(path)}`], { cwd });
+  await w.write(content);
+  await w.closeStdin();
+  if ((await w.exited) !== 0) throw new Error("Couldn't write the agent's MCP config");
+}
+
+// ------------------------------------------------------------------ v2 host steps: setup, checks, cleanup
+
+const TAIL_LINES = 200;
+const tail = (s: string) => redact(s.split("\n").slice(-TAIL_LINES).join("\n"));
+
+/** The project's checks, from its scripts and manifests, when none are configured (02 §4). */
+export async function detectChecks(host: ProcessHost, cwd: string): Promise<CheckSpec[]> {
+  const has = async (f: string) => (await host.exec(`test -f ${shq(f)}`, { cwd })).exitCode === 0;
+  const checks: CheckSpec[] = [];
+  if (await has("package.json")) {
+    let scripts: Record<string, string> = {};
+    try {
+      scripts = JSON.parse((await host.exec("cat package.json", { cwd })).stdout).scripts ?? {};
+    } catch {
+      scripts = {};
+    }
+    const pm = (await has("pnpm-lock.yaml")) ? "pnpm" : (await has("yarn.lock")) ? "yarn" : (await has("bun.lockb")) || (await has("bun.lock")) ? "bun" : "npm";
+    for (const name of ["typecheck", "lint", "test"]) if (scripts[name]) checks.push({ name, command: `${pm} run ${name}` });
+  }
+  if (await has("Cargo.toml")) checks.push({ name: "cargo test", command: "cargo test" });
+  if ((await has("pyproject.toml")) || (await has("pytest.ini"))) checks.push({ name: "pytest", command: "pytest -q" });
+  if (await has("go.mod")) checks.push({ name: "go test", command: "go test ./..." });
+  return checks;
+}
+
+const CHECK_TIMEOUT_MS = 20 * 60_000;
+
+async function runChecks(job: VerifyJob, worktree: string, ctx: HostCtx): Promise<JobResult> {
+  const checks = job.checks ?? (await detectChecks(ctx.host, worktree));
+  const results: CheckResult[] = [];
+  for (const c of checks.slice(0, 20)) {
+    if (ctx.signal?.aborted) return { ok: false, error: "cancelled" };
+    const started = Date.now();
+    ctx.emit({ type: "item.updated", id: `check:${c.name}`, kind: "command", name: c.name, detail: c.command, status: "running" });
+    const r = await ctx.host.exec(c.command, { cwd: worktree, timeoutMs: CHECK_TIMEOUT_MS });
+    const result: CheckResult = { name: c.name, command: c.command, exitCode: r.exitCode, durationMs: Date.now() - started, tail: tail(`${r.stdout}${r.stderr ? `\n${r.stderr}` : ""}`.trim()) };
+    results.push(result);
+    ctx.emit({ type: "item.updated", id: `check:${c.name}`, kind: "command", name: c.name, detail: c.command, status: r.exitCode === 0 ? "done" : "failed", output: result.tail.slice(-4000) });
+  }
+  return { ok: true, checks: results };
+}
+
+async function setup(job: PrepareJob, worktree: string, ctx: HostCtx): Promise<JobResult> {
+  ctx.emit({ type: "output.delta", itemId: "preparing", delta: "worktree ready\n" });
+  if (!job.setup?.trim()) return { ok: true, text: "Worktree ready" };
+  const r = await ctx.host.exec(job.setup, { cwd: worktree, timeoutMs: CHECK_TIMEOUT_MS });
+  const out = tail(`${r.stdout}${r.stderr ? `\n${r.stderr}` : ""}`.trim());
+  ctx.emit({ type: "output.delta", itemId: "preparing", delta: `${out}\n` });
+  return r.exitCode === 0 ? { ok: true, text: "Setup passed" } : { ok: false, error: `Setup (${job.setup}) exited with ${r.exitCode}:\n${out.slice(-1500)}` };
+}
+
+/** Removes the task's worktree, unless it holds uncommitted work (then it's kept and said so). */
+async function cleanup(job: CleanupJob, ctx: HostCtx): Promise<JobResult> {
+  const { repoDir, worktree } = workPaths(ctx.root, job.repo.fullName, job.taskId);
+  if ((await ctx.host.exec(`test -d ${shq(worktree)}`)).exitCode !== 0) return { ok: true, text: "No worktree to remove" };
+  const dirty = (await ctx.host.exec("git status --porcelain", { cwd: worktree })).stdout.trim();
+  if (dirty) return { ok: true, text: "Kept the worktree: it has uncommitted changes" };
+  await sh(ctx.host, `git worktree remove --force ${shq(worktree)}`, repoDir);
+  return { ok: true, text: "Removed the worktree" };
 }
 
 async function hostStep(job: ArtifactJob | DeployJob, worktree: string, ctx: HostCtx): Promise<JobResult> {
@@ -373,8 +513,11 @@ async function hostStep(job: ArtifactJob | DeployJob, worktree: string, ctx: Hos
 /** Runs one job on a host. Used by the CLI runner (node host) and the Computer (container host). */
 export async function runCodingJob(job: CodingJob, ctx: HostCtx): Promise<JobResult> {
   try {
+    if (job.op === "cleanup") return await cleanup(job, ctx);
     const worktree = await prepareWorktree(ctx.host, ctx.root, job);
     if (job.op === "artifact" || job.op === "deploy") return await hostStep(job, worktree, ctx);
+    if (job.op === "prepare") return await setup(job, worktree, ctx);
+    if (job.op === "verify") return await runChecks(job, worktree, ctx);
     return await agentTurn(job, worktree, ctx);
   } catch (err) {
     return { ok: false, error: (err as Error).message };

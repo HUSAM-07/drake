@@ -4,7 +4,7 @@
 import { DEPLOY_LABELS, DRIVER_LABELS, STAGE_LABELS, type AgentEvent, type AgentHost, type CodingEvent, type CodingStage, type CodingTask, type DeployKind, type DriverId, type Project, type ProjectCoding, type Repo } from "@shipwith/core";
 import { AlertTriangle, Ban, Check, Cloud, ExternalLink, FileText, GitPullRequest, Laptop, Loader2, Maximize2, Paperclip, Pencil, RotateCcw, Rocket, Settings2, Terminal, X } from "@/components/icons";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError, type CodingSetup } from "../../lib/api";
 import { onCodingEvent, toast } from "../../lib/store";
 import { Modal } from "../controls";
@@ -46,12 +46,17 @@ export function ShipTab({ project }: { project: Project }) {
   const [tasks, setTasks] = useState<CodingTask[]>([]);
   const [setup, setSetup] = useState<CodingSetup | null>(null);
   const [editing, setEditing] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
+  const [modalTask, setOpen] = useState<string | null>(null);
+  const [pipeline, setPipeline] = useState<"v1" | "v2">("v1");
+  const navigate = useNavigate();
+  /** v2 tasks have their own page; v1 tasks open in the modal. */
+  const open = (id: string) => (tasks.find((t) => t.id === id)?.pipeline === "v2" ? navigate(`/app/project/${project.id}/task/${id}`) : setOpen(id));
 
   const load = () =>
     api.projectCoding(project.id).then((r) => {
       setCoding(r.coding);
       setTasks(r.tasks);
+      setPipeline(r.pipeline === "v2" ? "v2" : "v1");
     });
   useEffect(() => {
     load().catch((e) => toast((e as Error).message, "err"));
@@ -69,7 +74,8 @@ export function ShipTab({ project }: { project: Project }) {
   return (
     <div className="space-y-5">
       {ready ? <SetupSummary coding={coding} setup={setup} onEdit={() => setEditing(true)} /> : <SetupIntro setup={setup} onSetUp={() => setEditing(true)} />}
-      {ready && <NewSpec project={project} setup={setup} onCreated={(t) => (setTasks((x) => [t, ...x]), setOpen(t.id))} />}
+      {ready && <PipelineToggle projectId={project.id} value={pipeline} onChange={setPipeline} />}
+      {ready && <NewSpec project={project} setup={setup} onCreated={(t) => (t.pipeline === "v2" ? navigate(`/app/project/${project.id}/task/${t.id}`) : (setTasks((x) => [t, ...x]), setOpen(t.id)))} />}
       {ready && tasks.length > 0 && (
         <div className="@container">
           <div className="grid gap-3 @3xl:grid-cols-4">
@@ -83,7 +89,7 @@ export function ShipTab({ project }: { project: Project }) {
                   </h3>
                   <div className="space-y-2">
                     {items.map((t) => (
-                      <TaskCard key={t.id} task={t} onOpen={() => setOpen(t.id)} />
+                      <TaskCard key={t.id} task={t} onOpen={() => open(t.id)} />
                     ))}
                     {!items.length && <div className="px-1.5 pb-1 text-[12.5px] text-muted-foreground">Nothing here</div>}
                   </div>
@@ -95,19 +101,43 @@ export function ShipTab({ project }: { project: Project }) {
             <div className="mt-4 space-y-2">
               <h3 className="px-1 text-[13px] font-semibold text-foreground-2">Stopped</h3>
               {stopped.map((t) => (
-                <TaskCard key={t.id} task={t} onOpen={() => setOpen(t.id)} />
+                <TaskCard key={t.id} task={t} onOpen={() => open(t.id)} />
               ))}
             </div>
           )}
         </div>
       )}
       <SetupDialog open={editing} project={project} coding={coding} setup={setup} onClose={() => setEditing(false)} onSaved={(c) => (setCoding(c), setEditing(false))} />
-      <TaskModal taskId={open} coding={coding} onClose={() => setOpen(null)} />
+      <TaskModal taskId={modalTask} coding={coding} onClose={() => setOpen(null)} />
     </div>
   );
 }
 
 // ---------------------------------------------------------------- setup
+
+/** Pipeline v2 (a spec council, verify, AI review, CI watch, merge here) is a per-project opt-in for now. */
+function PipelineToggle({ projectId, value, onChange }: { projectId: string; value: "v1" | "v2"; onChange: (v: "v1" | "v2") => void }) {
+  const [busy, setBusy] = useState(false);
+  const set = async (v: "v1" | "v2") => {
+    setBusy(true);
+    try {
+      onChange((await api.setPipeline(projectId, { pipeline: v })).pipeline);
+    } catch (e) {
+      toast((e as Error).message, "err");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <label className={`${CARD} flex items-center gap-3 px-4 py-3 text-[13px]`}>
+      <input type="checkbox" checked={value === "v2"} disabled={busy} onChange={(e) => set(e.target.checked ? "v2" : "v1")} />
+      <span className="min-w-0 flex-1">
+        <span className="font-medium">Pipeline v2 (preview)</span>
+        <span className="block text-muted-foreground">New tasks get a spec council, verification, AI review on the PR, CI watching and merging from here. Running tasks keep their pipeline.</span>
+      </span>
+    </label>
+  );
+}
 
 function SetupIntro({ setup, onSetUp }: { setup: CodingSetup; onSetUp: () => void }) {
   return (

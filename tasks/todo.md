@@ -188,6 +188,81 @@ end of turn.
 - [ ] Deploy needs O3: wildcard DNS and a certificate for `*.preview.shipwith.si`, the Worker route, then
       `PREVIEW_DOMAIN` in the top-level vars (previews stay off until it's set). Then check a real container.
 
+## P3 · Pipeline v2 (02-pipeline.md §11)
+
+- [x] `packages/core/src/pipeline/`: the stages, a pure `decide(state, command) → events + effects` with
+      `evolve` (the projection replays from the log), `evaluatePrWatch`, the merge/approval gates and
+      the page's primary action, findings parsing, merge/dedupe, dispute carry-over and diff placement,
+      prompts (council, revise, build with acceptance checklist, verify/review/CI/comment fixes, rebase,
+      code review, PR text, review guide) with deterministic fallbacks, council diversity (`vendorOf`).
+- [x] `apps/server/src/do/spec-task.ts`: one DO per task (`TASK` binding, migration tag `v2`). Receipts,
+      events, projection and outbox in one `transactionSync`; FIFO effect worker on the alarm with 60 s
+      leases, 5 tries with backoff; replay-safe effects re-run, `job.dispatch` is retired and re-sent as a
+      new attempt of the same turn. Timers for the 2-minute watch tick (forced read every 30 min) and the
+      monitor. Snapshot + events after `seq` (≤128, else a fresh snapshot).
+- [x] AccountHub forwards v2 jobs by turn (`taskDispatch`, idempotent per turn attempt; secrets added at
+      send time), their events and results, deploys (`taskDeploy`), and webhooks. v1 routes on a v2 task
+      become v2 commands. Runner protocol 5: job ops `prepare`, `verify`, `review`, `rebase`, `cleanup`;
+      `Shipwith-Turn:` commit trailers so a re-sent turn answers with its commit; MCP on build turns.
+- [x] `SourceControl`: `findPullRequest`, `compare`, `readFile`, `getChecks`, `getFailedLogTail`,
+      `listRemarks`, `submitReview`, `merge`, `watchFingerprint`; CI reads use their own read-only token.
+      Webhooks `check_run`, `check_suite`, `workflow_run`, `status`, `pull_request` (synchronize,
+      ready_for_review, reopened), `pull_request_review_comment`, `issue_comment` poke the watch.
+- [x] Autonomy per project (`projects.autonomy`): humans merge by default (O4 as proposed); auto-merge
+      and auto spec approval are opt-in. Merge from the app, deploy (existing targets), monitor, settle.
+- [x] Orchestration MCP tools on `/api/mcp` with task tokens (`mcpt1`): `task_read`, `report_acceptance`,
+      `request_human`, `link_pull_request`, `watch_pull_request`, `unwatch_pull_request`.
+- [x] API: `PUT /api/projects/:id/pipeline`, `GET /api/coding/v2/tasks/:id?after=`,
+      `POST …/commands` (person commands, idempotent by `commandId`), `GET …/diff?source=`.
+- [x] Web: `/app/project/:id/task/:taskId` with the header action and its reason, stage strip, timeline,
+      and the Spec, Changes, Checks, Review, Preview and Activity tabs; a Pipeline v2 toggle on Ship.
+- [x] Builder picker in the task header (P2's `ModelPicker` and connection hooks): `builder.set` puts the
+      person's pick ahead of the `code.builder` role for the next turns (a failed pick falls back to the
+      role's chain); "Use the role's" clears it. The API checks the connection is the account's.
+- [x] Tests: core `pipeline-{decide,watch,findings,scm}` (100 cases), runner protocol; server
+      `spec-task.test.ts` (14, workerd, crash/replay); web `task.logic.test.ts` + `TaskPage.browser.test.tsx`;
+      e2e `pipeline-v2` (33 checks, spec → settled) in CI.
+- [ ] Before turning it on in production: apply 0013, give the GitHub App `checks`, `actions` and
+      `statuses` read plus the new webhook events (a GitHub setting), deploy the server before a protocol 5
+      CLI (older runners never get v2 jobs).
+- [ ] Make v2 the default for new projects (02 §2.3), then delete `CodingPipeline` two weeks after the
+      last v1 task.
+
+### Review
+
+**Verified.** Root `pnpm typecheck` and `pnpm test` green; all five e2e suites pass. Browser check of
+the task page against a real v2 task from the e2e fakes (kept running with `E2E_KEEP=1`), at 1440 px:
+review, changes, checks, spec, activity and a settled task.
+
+**Found by the e2e, fixed.** `parseRunnerMessage` dropped unknown result fields, so verify results never
+reached the server and a red check read as green; it now validates and keeps `checks`. The council's
+re-review didn't see findings the writer claimed fixed, so reviewers re-raised and reopened them until
+the cap; claims stay in the re-review until a reviewer closes them (`verified`).
+
+**Decisions.** Rounds, findings and checks live in the projection (one JSON row), with a `turns` table
+for job lookups; the spec's separate `rounds`/`findings` tables weren't needed. Dedupe uses word overlap
+rather than embeddings. GitHub refuses REQUEST_CHANGES from the app on its own PR, so reviews fall back to
+COMMENT (and to everything in the body if a line can't be placed). The PR writer and guide use the
+`fast` role, with deterministic fallbacks. A job-build failure (GitHub token, api key) is a transport
+error, so the turn retries. The builder picker doesn't lock to a `continuationKey` (03 §6.1): v2 turns
+never resume an agent session (each prompt carries the spec), so any connection can take the next turn.
+
+**Merged with P2 and P7** (main at 50f1a7f): kept both sides of `lib/api.ts`, `test/fixtures.ts` and
+`protocol.ts`; re-ran root typecheck, tests and every e2e suite, and the browser check.
+
+**Left for later.**
+- The spec editor's tracked suggestions for council edits (findings show beside the spec instead) and
+  TipTap editing on the task page (a plain editor for now).
+- Several builders for one spec (the picker's `multiple`: N tasks, N branches, compare PRs), and a
+  picker for the spec writer; P7's agents (`acp:*`, `opencode`, `cursor`) as a project's v1 agent
+  (`coding-api.ts` `DRIVERS` still lists three). As a v2 builder or reviewer they work through connections.
+- Verify's preview + Browser Rendering screenshot (04), monitor screenshots, console errors and Workers
+  analytics; **Revert** from a regression and **Open fix task** with the evidence.
+- Writer/builder handoff carries the spec and criteria, not yet the diff stat or last turns.
+- `request_human` doesn't pause a running turn; answers reach the next turn's prompt only through the spec.
+- The `gh pr create` parse in the runner (02 §5.1); agents use `link_pull_request` instead.
+- The role policy `wait` (sleep until a usage window resets) isn't applied to v2 turns; they fail over.
+
 ## P2 · Connect-your-models UX (03-connect-ux.md §1-§5, §6.1, §7, §9)
 
 - [x] Settings → Models (above Marketplace): Connections master-detail (container query, stacked with

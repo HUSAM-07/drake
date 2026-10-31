@@ -6,6 +6,8 @@ export interface Env {
   BOT: DurableObjectNamespace<import("./do/bot").BotAgent>;
   HUB: DurableObjectNamespace<import("./do/hub").AccountHub>;
   COMPUTER: DurableObjectNamespace<import("./do/computer").Computer>;
+  /** Pipeline v2: one SpecTask per spec task (idFromName(taskId)). */
+  TASK: DurableObjectNamespace<import("./do/spec-task").SpecTask>;
   RUN_WORKFLOW: Workflow<AgentRunParams>;
   ASSETS?: Fetcher;
   BROWSER?: Fetcher;

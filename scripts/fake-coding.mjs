@@ -41,6 +41,10 @@ const tokenScopes = [];
 const oauthUsers = new Map();
 const pulls = [];
 const comments = [];
+/** Pipeline v2: reviews posted on PRs, check runs per head sha, Actions logs by job id. */
+const reviews = [];
+const checkRuns = new Map();
+const jobLogs = new Map();
 const cfScripts = new Map();
 const cfSessions = new Map();
 const cfAssets = new Map();
@@ -53,7 +57,16 @@ function verifyAppJwt(auth) {
   return ok && claims.exp > Date.now() / 1000 && claims.iss === "4242";
 }
 
-const prOut = (p) => ({ number: p.number, html_url: `https://github.example/${REPO}/pull/${p.number}`, state: p.state, merged: p.merged, merged_at: p.merged ? new Date().toISOString() : null, merge_commit_sha: p.mergeSha ?? null, head: { ref: p.head, sha: p.headSha }, base: { ref: p.base }, title: p.title, body: p.body });
+/** A PR's head follows its branch (pushes move it), as on GitHub. */
+function refresh(p) {
+  if (p.state !== "open") return p;
+  try {
+    p.headSha = git(bare, "rev-parse", `refs/heads/${p.head}`);
+  } catch {}
+  return p;
+}
+const prOut = (p) => ({ number: p.number, html_url: `https://github.example/${REPO}/pull/${p.number}`, state: p.state, merged: p.merged, merged_at: p.merged ? new Date().toISOString() : null, merge_commit_sha: p.mergeSha ?? null, mergeable: p.state === "open" ? true : null, mergeable_state: "clean", updated_at: new Date(p.updatedAt ?? 0).toISOString(), head: { ref: p.head, sha: refresh(p).headSha }, base: { ref: p.base }, title: p.title, body: p.body });
+const iso = (t) => new Date(t).toISOString();
 
 async function hmac(secret, body) {
   return `sha256=${crypto.createHmac("sha256", secret).update(body).digest("hex")}`;
@@ -108,6 +121,67 @@ export async function handleCoding(req, url, raw, json, rawOut) {
       if (!asInstallation) return json(401, { message: "Bad credentials" });
       return json(200, { total_count: 1, repositories: [{ full_name: REPO, default_branch: "main", private: false, html_url: `https://github.example/${REPO}`, clone_url: `file://${bare}` }] });
     }
+    // ---------------------------------------------------------- pipeline v2: reviews, checks, merge, compare
+    const v2 = /^\/repos\/acme\/todo\/(.+)$/.exec(path)?.[1] ?? "";
+    if (v2 && !/^pulls(\/\d+)?$/.test(v2) && !/^issues\/\d+\/comments$/.test(v2) && !asInstallation) return json(401, { message: "Bad credentials" });
+    if (v2 === "pulls" && req.method === "GET") {
+      const head = url.searchParams.get("head")?.replace(/^acme:/, "");
+      return json(200, pulls.filter((p) => p.state === "open" && (!head || p.head === head)).map(prOut));
+    }
+    let m2 = /^pulls\/(\d+)\/reviews$/.exec(v2);
+    if (m2) {
+      const n = Number(m2[1]);
+      if (req.method === "POST") {
+        const b = JSON.parse(raw);
+        // As on GitHub: the app that opened a PR can't request changes on it.
+        if (b.event === "REQUEST_CHANGES") return json(422, { message: "Review Can not request changes on your own pull request" });
+        const r = { id: 9000 + reviews.length, number: n, event: b.event, body: b.body, comments: b.comments ?? [], commit_id: b.commit_id ?? null, at: Date.now() };
+        reviews.push(r);
+        return json(200, { id: r.id });
+      }
+      return json(200, reviews.filter((r) => r.number === n).map((r) => ({ id: r.id, state: r.event === "APPROVE" ? "APPROVED" : "COMMENTED", body: r.body, user: { login: "shipwith-test[bot]", type: "Bot" }, author_association: "NONE", submitted_at: iso(r.at) })));
+    }
+    if (/^pulls\/\d+\/comments$/.test(v2)) return json(200, []);
+    m2 = /^pulls\/(\d+)\/merge$/.exec(v2);
+    if (m2 && req.method === "PUT") {
+      const p = refresh(pulls.find((x) => x.number === Number(m2[1])));
+      const b = JSON.parse(raw);
+      if (!p || p.state !== "open") return json(405, { message: "Pull Request is not mergeable" });
+      if (b.sha && b.sha !== p.headSha) return json(409, { message: "Head branch was modified. Review and try the merge again." });
+      git(bare, "update-ref", "refs/heads/main", p.headSha);
+      Object.assign(p, { state: "closed", merged: true, mergeSha: p.headSha });
+      return json(200, { merged: true, sha: p.headSha, message: "Pull Request successfully merged" });
+    }
+    m2 = /^compare\/(.+)$/.exec(v2);
+    if (m2) {
+      const [base, head] = decodeURIComponent(m2[1]).split("...");
+      try {
+        return rawOut(200, "text/plain", git(bare, "diff", `${base}...${head}`) + "\n");
+      } catch (err) {
+        return json(404, { message: `No common ancestor: ${err.message.split("\n")[0]}` });
+      }
+    }
+    if (v2.startsWith("contents/")) return json(404, { message: "Not Found" });
+    m2 = /^commits\/(\w+)\/check-runs$/.exec(v2);
+    if (m2) return json(200, { total_count: (checkRuns.get(m2[1]) ?? []).length, check_runs: checkRuns.get(m2[1]) ?? [] });
+    if (/^commits\/\w+\/status$/.test(v2)) return json(200, { state: "pending", statuses: [] });
+    if (/^branches\/[^/]+\/protection\/required_status_checks$/.test(v2)) return json(404, { message: "Branch not protected" });
+    m2 = /^actions\/jobs\/(\d+)\/logs$/.exec(v2);
+    if (m2) return jobLogs.has(Number(m2[1])) ? rawOut(200, "text/plain", jobLogs.get(Number(m2[1]))) : json(404, { message: "Not Found" });
+    m2 = /^check-runs\/(\d+)$/.exec(v2);
+    if (m2) return json(200, { id: Number(m2[1]), output: { title: "CI", summary: "" } });
+    // Test control: set the check runs GitHub reports for a sha (a failing one carries a job log).
+    if (path === "/__checks" && req.method === "POST") {
+      const b = JSON.parse(raw);
+      const runs = (b.runs ?? []).map((r, i) => {
+        const id = 7000 + checkRuns.size * 10 + i;
+        if (r.log) jobLogs.set(id, r.log);
+        return { id, name: r.name, status: r.status ?? "completed", conclusion: r.conclusion ?? null, html_url: `https://ci.example/runs/${id}`, started_at: iso(Date.now() + i) };
+      });
+      checkRuns.set(b.sha, runs);
+      return json(200, { runs });
+    }
+
     const pr = /^\/repos\/acme\/todo\/pulls(?:\/(\d+))?$/.exec(path);
     if (pr) {
       if (!asInstallation) return json(401, { message: "Bad credentials" });
@@ -119,7 +193,7 @@ export async function handleCoding(req, url, raw, json, rawOut) {
         } catch {
           return json(422, { message: `No commits between main and ${b.head}` });
         }
-        const p = { number: pulls.length + 1, head: b.head, base: b.base, title: b.title, body: b.body, headSha, state: "open", merged: false };
+        const p = { number: pulls.length + 1, head: b.head, base: b.base, title: b.title, body: b.body, headSha, state: "open", merged: false, updatedAt: Date.now() };
         pulls.push(p);
         return json(201, prOut(p));
       }
@@ -129,8 +203,12 @@ export async function handleCoding(req, url, raw, json, rawOut) {
     const cm = /^\/repos\/acme\/todo\/issues\/(\d+)\/comments$/.exec(path);
     if (cm && req.method === "POST") {
       if (!asInstallation) return json(401, { message: "Bad credentials" });
-      comments.push({ number: Number(cm[1]), body: JSON.parse(raw).body });
+      comments.push({ number: Number(cm[1]), body: JSON.parse(raw).body, at: Date.now() });
       return json(201, { id: comments.length });
+    }
+    if (cm) {
+      if (!asInstallation) return json(401, { message: "Bad credentials" });
+      return json(200, comments.map((c, i) => ({ ...c, id: i + 1 })).filter((c) => c.number === Number(cm[1])).map((c) => ({ id: c.id, body: c.body, user: { login: "shipwith-test[bot]", type: "Bot" }, author_association: "NONE", created_at: iso(c.at ?? 0) })));
     }
     // Test control: merge (or close) a PR and deliver the signed webhook to shipwith.
     // Test control: deliver any signed webhook (installation removed, a PR review…) to shipwith.
@@ -157,7 +235,7 @@ export async function handleCoding(req, url, raw, json, rawOut) {
       const res = await fetch(b.hookUrl, { method: "POST", headers: { "content-type": "application/json", "x-github-event": "pull_request", "x-hub-signature-256": await hmac(b.secret, payload) }, body: payload });
       return json(200, { delivered: res.status });
     }
-    if (path === "/__state") return json(200, { pulls, comments, main: git(bare, "rev-parse", "refs/heads/main"), branches: git(bare, "branch", "--format=%(refname:short)").split("\n"), gitRoot });
+    if (path === "/__state") return json(200, { pulls, comments, reviews, main: git(bare, "rev-parse", "refs/heads/main"), branches: git(bare, "branch", "--format=%(refname:short)").split("\n"), gitRoot });
     if (path.startsWith("/__show/")) {
       // /__show/<ref>/<file>: a file's content at a ref in the bare repo.
       const [, ref, ...file] = path.slice(1).split("/");
