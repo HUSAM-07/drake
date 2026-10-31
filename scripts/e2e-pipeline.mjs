@@ -100,8 +100,11 @@ export async function pipelineV2Checks({ api, ok, until, sleep, BASE, FAKE, emai
 
     // ------------------------------------------------ AI review: blocker inline → fix → round 2 clean → guide
     s = await stageIs(id, "human_review", "AI review done", 120000);
-    const gh1 = await fake("/__state");
-    const reviews = gh1.reviews.filter((r) => r.number === pr.number);
+    // Each round's review is posted by an outbox effect, which can land just after the stage moves on.
+    const reviews = await until(async () => {
+      const r = (await fake("/__state")).reviews.filter((x) => x.number === pr.number);
+      return r.length >= 2 ? r : null;
+    }, "both rounds' reviews posted", 30000).catch(async () => (await fake("/__state")).reviews.filter((x) => x.number === pr.number));
     if (process.env.E2E_DEBUG) console.log(JSON.stringify(reviews, null, 1).slice(0, 4000));
     ok(reviews.length >= 2 && reviews[0].event === "COMMENT" && reviews[0].comments.some((c) => c.path === "index.html" && /The choice isn't saved/.test(c.body)), "round 1 posted a GitHub review with the blocker inline (as a COMMENT: GitHub refuses REQUEST_CHANGES on the app's own PR)");
     ok(reviews.every((r) => /<!-- shipwith:review /.test(r.body)) && new Set(reviews.map((r) => r.body.match(/shipwith:review \S+ (\S+)/)?.[1])).size === reviews.length, "each round's review is keyed and posted once");
@@ -109,7 +112,7 @@ export async function pipelineV2Checks({ api, ok, until, sleep, BASE, FAKE, emai
     ok(/Changes from review applied/.test((await fake(`/__show/${encodeURIComponent(s.task.config.branch)}/FEATURE.md`)).content ?? ""), "the review fix was committed");
     s = await until(async () => ((await snap(id)).task.review.guide ? snap(id) : null), "review guide", 30000);
     ok(s.task.review.guide.stops[0]?.file === "index.html" && s.task.review.guide.stops.length >= 2, "the review guide places every changed file");
-    ok(gh1.comments.some((c) => c.number === pr.number && /Review guide from shipwith/.test(c.body)) || (await fake("/__state")).comments.some((c) => c.number === pr.number && /Review guide from shipwith/.test(c.body)), "the guide is on the PR as a collapsed comment");
+    ok((await fake("/__state")).comments.some((c) => c.number === pr.number && /Review guide from shipwith/.test(c.body)), "the guide is on the PR as a collapsed comment");
     const blocked = await command(id, { type: "merge.request" });
     ok(blocked.status === 409 && blocked.json.error === "gate" && /CI/.test(blocked.json.detail), "merging waits for CI, and says so");
 
