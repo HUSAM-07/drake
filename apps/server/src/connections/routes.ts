@@ -9,7 +9,7 @@ import { proxyProblem } from "../connectors/llm";
 import { actOnFlow, FlowError, pollFlow, startFlow } from "./auth-flow";
 import { getCatalog } from "./catalog";
 import { checkConnection, connectionModels, fetchModelIds, ProviderUnavailable } from "./probe";
-import { parseRoleRow, resolveRole, specFromConfig } from "./resolve";
+import { cleanSelection, parseRoleRow, resolveRole, specFromConfig } from "./resolve";
 import { deleteConnection, getConnection, insertConnection, listConnections, readConfig, rolesUsing, toView, updateConnection, type ConnectionConfig, type ConnectionPublic, type ConnectionRow } from "./store";
 
 const runtime = defaultRuntime();
@@ -65,6 +65,22 @@ async function verifyApi(c: Context<AppEnv>, row: Pick<ConnectionRow, "driver" |
   }
 }
 
+/**
+ * Where a connection may run. Agents and local model servers run on a runner (one, or any) or the
+ * cloud computer, where the driver allows it; API connections anywhere. Null: not allowed.
+ */
+function pickHost(driverId: string, requested: string | undefined): string | null {
+  const info = runtime.get(driverId);
+  if (!info) return null;
+  const { flavor } = splitDriverId(driverId);
+  const pinned = (isFlavor(flavor) && !!FLAVORS[flavor].local) || info.family === "agent";
+  if (!pinned) return HOST.test(requested ?? "any") ? (requested ?? "any") : null;
+  const onRunner = info.hosts.includes("runner");
+  if (requested === undefined) return onRunner ? "runner:*" : "computer";
+  if (requested.startsWith("runner:")) return onRunner && HOST.test(requested) ? requested : null;
+  return requested === "computer" && info.hosts.includes("computer") ? "computer" : null;
+}
+
 export const connectionsApi = new Hono<AppEnv>();
 
 connectionsApi.get("/connections", async (c) => {
@@ -80,8 +96,8 @@ connectionsApi.post("/connections", async (c) => {
   if (!info) return bad(c, "unknown_driver", `This server doesn't support "${driverId}".`);
   const { driver, flavor } = splitDriverId(driverId);
   const local = isFlavor(flavor) && !!FLAVORS[flavor].local;
-  const host = local || info.family === "agent" ? (b.host && b.host.startsWith("runner:") ? b.host : info.hosts.includes("runner") ? "runner:*" : "computer") : (b.host ?? "any");
-  if (!HOST.test(host)) return bad(c, "bad_host");
+  const host = pickHost(driverId, b.host);
+  if (!host) return bad(c, "bad_host", `${info.label} can't run there.`);
   if (b.color != null && !COLOR.test(b.color)) return bad(c, "bad_color", "Use an accent token name.");
   const label = (typeof b.label === "string" && b.label.trim()) || (isFlavor(flavor) ? FLAVORS[flavor].label : info.label);
   const config = cleanConfig(b.config);
@@ -109,8 +125,10 @@ connectionsApi.patch("/connections/:id", async (c) => {
   const a = c.get("account");
   const row = await getConnection(c.env, a.id, c.req.param("id"));
   if (!row) return bad(c, "not_found", undefined, 404);
-  const b = await body<{ label: string; color: string | null; disabled: boolean; config: unknown }>(c);
+  const b = await body<{ label: string; color: string | null; disabled: boolean; host: string; config: unknown }>(c);
   if (b.color != null && !COLOR.test(b.color)) return bad(c, "bad_color", "Use an accent token name.");
+  const host = typeof b.host === "string" ? pickHost(joinDriverId(row.driver, row.flavor), b.host) : undefined;
+  if (host === null) return bad(c, "bad_host", `${row.label} can't run there.`);
   let config: ConnectionConfig | undefined;
   let pub: ConnectionPublic | undefined;
   if (b.config !== undefined) {
@@ -126,6 +144,7 @@ connectionsApi.patch("/connections/:id", async (c) => {
     ...(typeof b.label === "string" && b.label.trim() ? { label: b.label.trim() } : {}),
     ...(b.color !== undefined ? { color: b.color } : {}),
     ...(typeof b.disabled === "boolean" ? { disabled: b.disabled } : {}),
+    ...(host && host !== row.host ? { host, status: null } : {}),
     ...(config ? { config, public: pub } : {}),
   });
   return c.json({ connection: toView(next) });
@@ -139,6 +158,32 @@ connectionsApi.delete("/connections/:id", async (c) => {
   if (roles.length) return c.json({ error: "in_use", detail: "Take it out of these roles first.", roles }, 409);
   await deleteConnection(c.env, row);
   return c.json({ ok: true });
+});
+
+/**
+ * Signs a connection out but keeps it (and the roles that name it). A key is forgotten; an agent on
+ * the cloud computer runs its CLI's own sign-out there. On the user's machine shipwith never touches
+ * the vendor's login, so the answer is the command to run there.
+ */
+connectionsApi.post("/connections/:id/sign-out", async (c) => {
+  const a = c.get("account");
+  const row = await getConnection(c.env, a.id, c.req.param("id"));
+  if (!row) return bad(c, "not_found", undefined, 404);
+  const driverId = joinDriverId(row.driver, row.flavor);
+  const info = runtime.get(driverId);
+  if (info?.family === "agent") {
+    const logout = info.login?.logout;
+    if (!logout) return bad(c, "no_sign_out", `${row.label} has no sign-out command; sign out in the app itself.`);
+    if (row.host !== "computer") return c.json({ connection: toView(row), command: logout });
+    await c.env.COMPUTER.get(c.env.COMPUTER.idFromName(a.id)).agentLogout(driverId);
+    const status = await checkConnection(c.env, row);
+    return c.json({ connection: toView({ ...row, status: JSON.stringify(status) }) });
+  }
+  const { apiKey: _key, ...config } = await readConfig(c.env, row);
+  const { last4: _last4, ...pub } = JSON.parse(row.public || "{}") as ConnectionPublic;
+  const status = { checkedAt: Date.now(), installed: null, version: null, auth: "unauthenticated" as const, error: { reason: "unauthenticated" as const, message: "Signed out. Add a key to use it again." } };
+  const next = await updateConnection(c.env, row, { config, public: pub, status });
+  return c.json({ connection: toView(next) });
 });
 
 connectionsApi.post("/connections/:id/check", async (c) => {
@@ -246,9 +291,9 @@ connectionsApi.put("/roles/:role", async (c) => {
   const mine = new Set((await listConnections(c.env, a.id)).map((r) => r.id));
   const chain: ModelSelection[] = [];
   for (const l of b.chain) {
-    if (!l || typeof l.connectionId !== "string" || !mine.has(l.connectionId) || typeof l.model !== "string" || !l.model.trim() || l.model.length > 200) return bad(c, "bad_chain", "Each link needs one of your connections and a model.");
-    const options = Array.isArray(l.options) ? l.options.filter((o) => o && typeof o.id === "string" && (typeof o.value === "string" || typeof o.value === "boolean")).slice(0, 8) : undefined;
-    chain.push({ connectionId: l.connectionId, model: l.model.trim(), ...(options?.length ? { options } : {}) });
+    const link = cleanSelection(l);
+    if (!link || !mine.has(link.connectionId)) return bad(c, "bad_chain", "Each link needs one of your connections and a model.");
+    chain.push(link);
   }
   const p = b.policy ?? {};
   if (p.onUsageLimit !== undefined && p.onUsageLimit !== "failover" && p.onUsageLimit !== "wait") return bad(c, "bad_policy");

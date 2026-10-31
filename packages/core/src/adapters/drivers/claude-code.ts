@@ -154,7 +154,7 @@ export const claudeCodeDriver: AgentDriver = {
   id: "claude-code",
   label: "Claude Code",
   vendor: "anthropic",
-  login: { command: "claude auth login" },
+  login: { command: "claude auth login", logout: "claude auth logout" },
   capabilities: {
     hosts: ["node", "container"],
     subscriptionLogin: true,

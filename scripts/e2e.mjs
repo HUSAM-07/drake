@@ -176,6 +176,28 @@ async function connectionChecks() {
   ok((await api("PUT", "/api/roles/code.builder", { chain: [{ connectionId: "con_0000000000", model: "x" }] })).json.error === "bad_chain", "a chain can only name your own connections");
   const roles = (await api("GET", "/api/roles")).json.roles;
   ok(roles.length >= 6 && roles.find((r) => r.role === "chat")?.source === "default", "every role reports its effective chain and where it came from");
+  // A bot on this connection (it has no old provider name): its turns go to the connection's server.
+  const bot = (await api("POST", "/api/bots", { name: "On the proxy" })).json;
+  const picked = await api("PATCH", `/api/bots/${bot.id}`, { modelSelection: { connectionId: con.id, model: "team-claude", options: [{ id: "effort", value: "high" }] } });
+  ok(picked.status === 200 && picked.json.modelSelection?.connectionId === con.id && picked.json.model === "team-claude" && !picked.json.provider, "a bot takes a connection and model, mirrored as its model");
+  await say(bot.id, "through the connection");
+  const run = await waitIdle(bot.id, "connection run");
+  const calls = await (await fetch(`${FAKE}/provider-calls`)).json();
+  ok(run.status === "completed" && calls.some((x) => x.provider === "litellm" && x.model === "team-claude"), "the bot's turn runs on its connection's server and model");
+  // At a usage limit the turn fails over along the chat role: here a second account on the same server.
+  const second = (await api("POST", "/api/connections", { driver: "openai-compatible", flavor: "custom", label: "Team proxy · second", config: { apiKey: "sk-litellm-e2e", baseUrl: `${FAKE}/litellm` } })).json.connection;
+  await api("PUT", "/api/roles/chat", { chain: [{ connectionId: second.id, model: "team-claude" }] });
+  await api("PATCH", `/api/bots/${bot.id}`, { modelSelection: { connectionId: con.id, model: "team-over-limit" } });
+  await say(bot.id, "over the limit");
+  const moved = await waitIdle(bot.id, "failover run");
+  const after = (await (await fetch(`${FAKE}/provider-calls`)).json()).slice(calls.length);
+  ok(moved.status === "completed" && after.some((x) => x.model === "team-over-limit" && x.limited) && after.some((x) => x.model === "team-claude" && !x.limited), "at a usage limit the turn continues on the chat role's next link");
+  await api("PUT", "/api/roles/chat", { chain: [] });
+  await api("DELETE", `/api/connections/${second.id}`);
+  ok((await api("PATCH", `/api/bots/${bot.id}`, { modelSelection: { connectionId: "con_0000000000", model: "x" } })).json.error === "bad_selection", "a bot can only name your own connections");
+  const legacy = (await api("PATCH", `/api/bots/${bot.id}`, { provider: "openrouter", model: "anthropic/claude-sonnet-5-5" })).json;
+  ok(legacy.modelSelection === null && legacy.model === "anthropic/claude-sonnet-5-5", "an old client's provider + model replaces the selection");
+  await api("DELETE", `/api/bots/${bot.id}`);
   const blocked = await api("DELETE", `/api/connections/${con.id}`);
   ok(blocked.status === 409 && blocked.json.roles?.[0]?.role === "code.builder", "a connection used by a role can't be deleted");
   await api("PUT", "/api/roles/code.builder", { chain: [] });
@@ -446,6 +468,9 @@ async function codingChecks(email) {
   const project = (await api("POST", "/api/projects", { name: "Todo app" })).json;
   const codexCloud = await api("PUT", `/api/projects/${project.id}/coding`, { repo: "acme/todo", agent: { driver: "codex", host: "cloud" }, deploy: { kind: "none" } });
   ok(codexCloud.status === 400 && codexCloud.json.error === "codex_local_only", "Codex can't run in the cloud (OpenAI forbids hosted app-server sign-in)");
+  const grokLocal = await api("PUT", `/api/projects/${project.id}/coding`, { repo: null, agent: { driver: "acp:grok", host: "local" } });
+  const grokCloud = await api("PUT", `/api/projects/${project.id}/coding`, { repo: null, agent: { driver: "acp:grok", host: "cloud" } });
+  ok(grokLocal.status === 200 && grokLocal.json.agent?.driver === "acp:grok" && grokCloud.status === 400 && grokCloud.json.error === "local_only", "the newer agents (here Grok over ACP) can build on your machine, not in the cloud");
   const managedFree = await api("PUT", `/api/projects/${project.id}/coding`, { repo: "acme/todo", agent: { driver: "claude-code", host: "local" }, deploy: { kind: "shipwith-cloudflare" } });
   ok(managedFree.status === 402 && managedFree.json.error === "upgrade_required", "hosted deploys need a paid plan");
   const specFree = await api("POST", `/api/projects/${project.id}/specs`, { title: "Add dark mode" });

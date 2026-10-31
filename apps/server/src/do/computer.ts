@@ -930,8 +930,16 @@ export class Computer extends DurableObject<Env> {
   }
 
   async claudeLogout(): Promise<DriverStatus> {
+    return this.agentLogout("claude-code");
+  }
+
+  /** Signs an agent CLI out of the vendor account on this computer, with the CLI's own sign-out. */
+  async agentLogout(driverId: string): Promise<DriverStatus> {
+    const drivers = defaultDrivers();
+    const d = drivers.has(driverId) ? drivers.get(driverId) : null;
+    if (!d?.login?.logout) throw new Error(`${d?.label ?? driverId} has no sign-out command.`);
     if (!this.container) return { installed: false, version: null, signedIn: null };
-    await this.agentHost().exec("claude auth logout", { timeoutMs: 20_000 });
-    return claudeCodeDriver.probe(this.agentHost());
+    await this.agentHost().exec(d.login.logout, { timeoutMs: 20_000 });
+    return d.probe(this.agentHost());
   }
 }

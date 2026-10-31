@@ -1,5 +1,6 @@
 // Shared domain types for shipwith. Runtime-agnostic: used by the Cloudflare server,
 // the Temporal worker, the web app and the CLI.
+import type { ModelSelection } from "./runtime/types";
 
 export type Surface = "web" | "cli" | "telegram" | "slack" | "api" | "system";
 
@@ -66,6 +67,11 @@ export interface BotConfig {
    * (heartbeats, routines, webhooks, and the cheap calls). Unset: the account's first connected one.
    */
   background?: { provider: Exclude<ProviderId, SubscriptionProviderId>; model: string | null } | null;
+  /**
+   * The connection and model the bot runs on (01-runtimes.md §3.4). When set it wins over
+   * `provider` + `model`, which mirror it (where a legacy provider name exists) for old clients.
+   */
+  modelSelection?: ModelSelection | null;
   emoji: string;
   color: string;
   heartbeatMinutes?: number | null;

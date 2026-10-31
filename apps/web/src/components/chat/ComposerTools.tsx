@@ -9,7 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { cn } from "@/lib/utils";
 import { api, type ConnectionView, type GoogleStatus } from "../../lib/api";
 import { SHARED_OPENROUTER } from "../../lib/connections";
-import { botProviderOf, botSelection } from "../../lib/connections.logic";
+import { botSelection, chatCapable } from "../../lib/connections.logic";
 import { actions, toast, useStore } from "../../lib/store";
 import { ModelPicker } from "./ModelPicker/ModelPicker";
 import { usePickerSources } from "./ModelPicker/usePickerSources";
@@ -206,27 +206,30 @@ export function PermissionMenu({ bot }: { bot: BotSummary }) {
 // ---------------------------------------------------------------- Model
 
 /**
- * The bot's model, in the shared picker. Bots still store a provider name and a model id (a
- * ModelSelection replaces them later), so a connection a bot can't name yet is listed but disabled.
+ * The bot's model, in the shared picker, with its traits (effort…). The bot keeps the connection
+ * and model as a ModelSelection, so any api connection works, a second account of one vendor
+ * included. Agents other than Claude Code are listed but disabled: chat doesn't run on them yet.
  * Chat history is shipwith's own, so a bot may switch connections between turns: no lock here.
  */
 export function BotModelPicker({ bot }: { bot: BotSummary }) {
-  const unusable = useCallback((c: ConnectionView) => (botProviderOf(c) || c.id === SHARED_OPENROUTER ? null : `Chat doesn't run on ${c.label} yet`), []);
+  const unusable = useCallback((c: ConnectionView) => (chatCapable(c) ? null : `Chat doesn't run on ${c.label} yet`), []);
   const { sources, loading, failed } = usePickerSources(unusable);
   const value = useMemo(() => botSelection(bot, sources.map((s) => s.conn)), [bot, sources]);
   return (
     <ModelPicker
       sources={sources}
       value={value}
+      traits
       loading={loading}
       failed={failed}
       placeholder={bot.model ? modelLabel(bot.model) : "Default model"}
       onChange={([sel]) => {
         const source = sources.find((s) => s.conn.id === sel?.connectionId);
-        const provider = source ? (source.conn.id === SHARED_OPENROUTER ? "openrouter" : botProviderOf(source.conn)) : null;
-        if (!sel || !source || !provider || (sel.model === bot.model && provider === (bot.provider ?? "openrouter"))) return;
+        if (!sel || !source || JSON.stringify(sel) === JSON.stringify(value[0] ?? null)) return;
         const name = source.models?.find((m) => m.id === sel.model)?.label ?? modelLabel(sel.model);
-        void updateBot(bot, { model: sel.model, provider }, `${bot.name} now runs on ${name} via ${source.conn.label}`);
+        // The server's shared OpenRouter key isn't a connection of the account's: it's named by provider.
+        const patch = source.conn.id === SHARED_OPENROUTER ? { model: sel.model, provider: "openrouter" as const } : { modelSelection: sel };
+        void updateBot(bot, patch, `${bot.name} now runs on ${name} via ${source.conn.label}`);
       }}
     />
   );

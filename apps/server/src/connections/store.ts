@@ -56,6 +56,10 @@ export interface ConnectionView {
   label: string;
   color: string | null;
   host: string;
+  /** Where its driver can run ("server", "runner", "computer"), for the host picker. */
+  hosts: string[];
+  /** The CLI's own sign-out, for agents that have one. */
+  logout: string | null;
   disabled: boolean;
   public: ConnectionPublic;
   status: ConnectionStatus | null;
@@ -93,6 +97,7 @@ const parse = <T>(s: string | null, fallback: T): T => {
 
 export function toView(r: ConnectionRow): ConnectionView {
   const driverId = joinDriverId(r.driver, r.flavor);
+  const info = runtime.get(driverId);
   return {
     id: r.id,
     driverId,
@@ -103,6 +108,8 @@ export function toView(r: ConnectionRow): ConnectionView {
     label: r.label,
     color: r.color,
     host: r.host,
+    hosts: info ? [...info.hosts] : [],
+    logout: info?.family === "agent" ? (info.login?.logout ?? null) : null,
     disabled: !!r.disabled,
     public: parse<ConnectionPublic>(r.public, {}),
     status: parse<ConnectionStatus | null>(r.status, null),
@@ -231,6 +238,7 @@ export interface ConnectionPatch {
   label?: string;
   color?: string | null;
   disabled?: boolean;
+  host?: string;
   config?: ConnectionConfig;
   public?: ConnectionPublic;
   status?: ConnectionStatus | null;
@@ -242,13 +250,14 @@ export async function updateConnection(env: Env, row: ConnectionRow, patch: Conn
     ...(patch.label !== undefined ? { label: patch.label.slice(0, 80) } : {}),
     ...(patch.color !== undefined ? { color: patch.color } : {}),
     ...(patch.disabled !== undefined ? { disabled: patch.disabled ? 1 : 0 } : {}),
+    ...(patch.host !== undefined ? { host: patch.host } : {}),
     ...(patch.config !== undefined ? { config_enc: await encryptConfig(env, row.id, patch.config) } : {}),
     ...(patch.public !== undefined ? { public: JSON.stringify(patch.public) } : {}),
     ...(patch.status !== undefined ? { status: patch.status ? JSON.stringify(patch.status) : null } : {}),
     updated_at: Date.now(),
   };
-  await env.DB.prepare(`UPDATE connections SET label = ?, color = ?, disabled = ?, config_enc = ?, public = ?, status = ?, updated_at = ? WHERE id = ? AND account_id = ?`)
-    .bind(next.label, next.color, next.disabled, next.config_enc, next.public, next.status, next.updated_at, row.id, row.account_id)
+  await env.DB.prepare(`UPDATE connections SET label = ?, color = ?, disabled = ?, host = ?, config_enc = ?, public = ?, status = ?, updated_at = ? WHERE id = ? AND account_id = ?`)
+    .bind(next.label, next.color, next.disabled, next.host, next.config_enc, next.public, next.status, next.updated_at, row.id, row.account_id)
     .run();
   return next;
 }

@@ -18,7 +18,7 @@ export const OPENCODE_SPEC: AcpAgentSpec = {
   setModel: true,
   modes: { plan: "plan", build: "build" },
   probe: { version: "opencode --version" },
-  login: { command: "opencode auth login" },
+  login: { command: "opencode auth login", logout: "opencode auth logout" },
   capabilities: {
     hosts: ["node"],
     subscriptionLogin: true,

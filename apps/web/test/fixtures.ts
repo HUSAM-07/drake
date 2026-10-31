@@ -63,6 +63,8 @@ export function connectionView(over: Partial<ConnectionView> = {}): ConnectionVi
     label: "OpenRouter",
     color: null,
     host: "any",
+    hosts: ["server", "runner", "computer"],
+    logout: null,
     disabled: false,
     public: {},
     status: { checkedAt: 0, installed: null, version: null, auth: "authenticated" },

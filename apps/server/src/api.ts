@@ -66,6 +66,7 @@ import type { AccountRow, AccountSettings, BotRow, Env } from "./env";
 import { entitlements } from "./plans";
 import { codingApi, codingPublic } from "./coding-api";
 import { catalogPublic, connectionsApi } from "./connections/routes";
+import { botSelection, cleanSelection } from "./connections/resolve";
 import { mcpPublic } from "./mcp";
 import { listNotifications, markNotificationsRead, pruneNotifications } from "./notifications";
 import { runMaintenance } from "./maintenance";
@@ -121,6 +122,14 @@ function parseBackground(raw: string | null | undefined): BotConfig["background"
   }
 }
 
+function parseSelection(raw: string | null | undefined): BotConfig["modelSelection"] {
+  try {
+    return raw ? cleanSelection(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
 function rowToConfig(r: BotRow): BotConfig {
   return {
     id: r.id,
@@ -131,6 +140,7 @@ function rowToConfig(r: BotRow): BotConfig {
     model: r.model ?? undefined,
     provider: isModelProvider(r.provider) ? r.provider : undefined,
     background: parseBackground(r.background),
+    modelSelection: parseSelection(r.model_selection),
     emoji: r.emoji,
     color: r.color,
     timezone: r.timezone,
@@ -819,8 +829,13 @@ api.get("/bots/:id", async (c) => {
 api.patch("/bots/:id", async (c) => {
   const r = await ownBot(c);
   if (!r) return notFound(c);
-  const b = await body<{ name: string; role: string; emoji: string; color: string; model: string | null; provider: ProviderId | null; background: { provider: string; model?: string | null } | null; timezone: string; heartbeatMinutes: number | null; section: string | null; projectId: string | null; pinned: boolean; hidden: boolean; avatar: BotAvatar; label: string; language: string; notify: boolean; voice: BotVoice | null; permission: PermissionMode }>(c);
+  const b = await body<{ name: string; role: string; emoji: string; color: string; model: string | null; provider: ProviderId | null; background: { provider: string; model?: string | null } | null; modelSelection: unknown; timezone: string; heartbeatMinutes: number | null; section: string | null; projectId: string | null; pinned: boolean; hidden: boolean; avatar: BotAvatar; label: string; language: string; notify: boolean; voice: BotVoice | null; permission: PermissionMode }>(c);
   if (b.provider != null && !isModelProvider(b.provider)) return c.json({ error: "bad_provider" }, 400);
+  // A selection names the connection; provider + model are mirrored for old clients. An old
+  // client that sends provider or model (and no selection) goes back to provider + model.
+  const picked = b.modelSelection ? await botSelection(c.env, r.account_id, b.modelSelection) : null;
+  if (picked && "error" in picked) return c.json(picked, 400);
+  const selection = picked ? { model_selection: JSON.stringify(picked.selection), model: picked.selection.model, provider: picked.provider && picked.provider !== "openrouter" ? picked.provider : null } : b.modelSelection === null || b.provider !== undefined || b.model !== undefined ? { model_selection: null } : {};
   if (b.background != null && (!isApiProvider(b.background.provider) || (b.background.model != null && typeof b.background.model !== "string"))) return c.json({ error: "bad_background" }, 400);
   if (b.projectId && !(await getProject(c.env, r.account_id, b.projectId))) return c.json({ error: "project_not_found" }, 400);
   if (b.permission !== undefined && !PERMISSION_MODES.includes(b.permission)) return c.json({ error: "bad_permission" }, 400);
@@ -848,9 +863,10 @@ api.patch("/bots/:id", async (c) => {
     notify: b.notify === undefined ? r.notify : b.notify ? 1 : 0,
     voice: b.voice === undefined ? r.voice : b.voice ? JSON.stringify(parseVoice(JSON.stringify(b.voice))) : null,
     permission: b.permission ?? r.permission,
+    ...selection,
   };
-  await c.env.DB.prepare(`UPDATE bots SET name=?, role=?, emoji=?, color=?, model=?, provider=?, background=?, timezone=?, heartbeat_minutes=?, section=?, project_id=?, pinned=?, hidden=?, avatar=?, label=?, language=?, notify=?, voice=?, permission=? WHERE id = ?`)
-    .bind(next.name, next.role, next.emoji, next.color, next.model, next.provider ?? null, next.background ?? null, next.timezone, next.heartbeat_minutes, next.section, next.project_id, next.pinned, next.hidden, next.avatar ?? null, next.label ?? "", next.language ?? "auto", next.notify ?? 1, next.voice ?? null, next.permission ?? "auto", r.id)
+  await c.env.DB.prepare(`UPDATE bots SET name=?, role=?, emoji=?, color=?, model=?, provider=?, model_selection=?, background=?, timezone=?, heartbeat_minutes=?, section=?, project_id=?, pinned=?, hidden=?, avatar=?, label=?, language=?, notify=?, voice=?, permission=? WHERE id = ?`)
+    .bind(next.name, next.role, next.emoji, next.color, next.model, next.provider ?? null, next.model_selection ?? null, next.background ?? null, next.timezone, next.heartbeat_minutes, next.section, next.project_id, next.pinned, next.hidden, next.avatar ?? null, next.label ?? "", next.language ?? "auto", next.notify ?? 1, next.voice ?? null, next.permission ?? "auto", r.id)
     .run();
   await botStub(c.env, r.id).configure(rowToConfig(next));
   const hub = hubStub(c.env, r.account_id);

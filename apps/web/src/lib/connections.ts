@@ -132,6 +132,8 @@ export function sharedOpenRouter(me: Me | null, connections: ConnectionView[]): 
     label: "OpenRouter",
     color: null,
     host: "server",
+    hosts: ["server"],
+    logout: null,
     disabled: false,
     public: {},
     status: { checkedAt: 0, installed: null, version: null, auth: "authenticated" },

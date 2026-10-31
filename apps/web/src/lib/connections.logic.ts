@@ -74,6 +74,27 @@ export function vendorLabel(c: Pick<ConnectionView, "driver" | "flavor" | "drive
   return "the provider";
 }
 
+/** The places an agent (or local model server) connection can be moved to, for "Where it runs". */
+export function hostChoices(c: Pick<ConnectionView, "hosts" | "host">, runners: RunnerLite[], thisRunnerId?: string | null): { value: string; label: string }[] {
+  const out: { value: string; label: string }[] = [];
+  if (c.hosts.includes("runner")) {
+    out.push({ value: "runner:*", label: "Any of my machines" });
+    for (const r of runners) out.push({ value: `runner:${r.id}`, label: r.id === thisRunnerId ? "This Mac" : r.name });
+    // A pinned runner that's been removed still shows, so the picker reads true.
+    if (c.host.startsWith("runner:") && c.host !== "runner:*" && !runners.some((r) => `runner:${r.id}` === c.host)) out.push({ value: c.host, label: "A removed runner" });
+  }
+  if (c.hosts.includes("computer")) out.push({ value: "computer", label: "Cloud computer" });
+  return out;
+}
+
+/** The roles a 409 `in_use` names, as "Spec writer" or "Builder (a project)". */
+export function inUseRoles(data: Record<string, unknown>, label: (role: string) => string): string[] {
+  const roles = Array.isArray(data.roles) ? (data.roles as { role?: unknown; projectId?: unknown }[]) : [];
+  const seen = new Set<string>();
+  for (const r of roles) if (typeof r?.role === "string") seen.add(r.projectId ? `${label(r.role)} (a project)` : label(r.role));
+  return [...seen];
+}
+
 /** Whether a runner can take this connection's work now. Hosts that aren't runners are always up. */
 export function hostOnline(host: string, runners: RunnerLite[]): boolean {
   if (host === "runner:*") return runners.some((r) => r.connected);
@@ -171,6 +192,8 @@ export function statusView(c: ConnectionView, ctx: StatusContext): StatusView {
     return { kind: "not_installed", tone: "error", headline: "Not installed", detail: `\`${cli}\` isn't on ${where}'s PATH.`, action: cmd ? { kind: "install", label: "Install", command: cmd } : null };
   }
   if (agent && s.auth === "unauthenticated") return { kind: "signed_out", tone: "error", headline: "Signed out", detail: `Sign in to your ${vendor} account.`, action: { kind: "sign_in", label: "Sign in" } };
+  // Signed out on purpose: the key is gone, not refused.
+  if (!agent && s.auth === "unauthenticated" && !c.public.last4) return { kind: "signed_out", tone: "error", headline: "Signed out", detail: `Add your ${vendor} key to use it again.`, action: { kind: "replace_key", label: "Add key" } };
   if (!agent && (s.auth === "unauthenticated" || s.error?.reason === "unauthenticated")) {
     return { kind: "key_rejected", tone: "error", headline: "Key rejected", detail: `${vendor} said: ${s.error?.message ?? "the key isn't valid."}`, action: { kind: "replace_key", label: "Replace key" } };
   }
@@ -230,8 +253,16 @@ export function botProviderOf(c: Pick<ConnectionView, "driver" | "flavor" | "fam
   return legacyProviderFor(c.driver, c.flavor);
 }
 
-/** The connection a bot's provider name means: the one migrated from its old key first, else the first that fits. */
-export function botSelection(bot: Pick<BotSummary, "provider" | "model">, conns: Pick<ConnectionView, "id" | "driver" | "flavor" | "family" | "public">[]): ModelSelection[] {
+/** A connection chat can run on: an api one, or Claude Code on the user's plan. */
+export const chatCapable = (c: Pick<ConnectionView, "id" | "driver" | "family">) => c.id === SHARED_OPENROUTER || c.family === "api" || c.driver === "claude-code";
+
+/**
+ * What the bot's picker shows: its selection when it has one (a connection that's gone shows
+ * nothing), else the connection its provider name means: the one migrated from its old key first,
+ * else the first that fits.
+ */
+export function botSelection(bot: Pick<BotSummary, "provider" | "model" | "modelSelection">, conns: Pick<ConnectionView, "id" | "driver" | "flavor" | "family" | "public">[]): ModelSelection[] {
+  if (bot.modelSelection) return conns.some((c) => c.id === bot.modelSelection!.connectionId) ? [bot.modelSelection] : [];
   const provider = bot.provider ?? "openrouter";
   const legacy = provider === "openrouter" ? "openrouter" : `llm:${provider}`;
   const matching = conns.filter((c) => (c.id === SHARED_OPENROUTER ? provider === "openrouter" : botProviderOf(c) === provider));

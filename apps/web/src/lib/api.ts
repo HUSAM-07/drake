@@ -36,6 +36,8 @@ export class ApiError extends Error {
     public status: number,
     public code: string,
     public detail?: string,
+    /** The rest of the error body (a 409 `in_use` names the roles). */
+    public data: Record<string, unknown> = {},
   ) {
     super(detail || code);
   }
@@ -52,7 +54,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   const json = text ? JSON.parse(text) : null;
   if (!res.ok) {
     if (res.status === 401 && path !== "/api/auth/login" && path !== "/api/auth/exchange") window.dispatchEvent(new Event("shipwith:unauthorized"));
-    throw new ApiError(res.status, json?.error ?? "error", json?.detail);
+    throw new ApiError(res.status, json?.error ?? "error", json?.detail, json && typeof json === "object" ? json : {});
   }
   return json as T;
 }
@@ -400,9 +402,11 @@ export const api = {
   // connections: every source of intelligence (01-runtimes.md §3.3)
   connections: () => req<{ connections: ConnectionView[] }>("GET", "/api/connections"),
   createConnection: (b: NewConnection) => req<{ connection: ConnectionView }>("POST", "/api/connections", b),
-  updateConnection: (id: string, b: { label?: string; color?: string | null; disabled?: boolean; config?: Record<string, unknown> }) => req<{ connection: ConnectionView }>("PATCH", `/api/connections/${id}`, b),
-  /** 409 `in_use` (with the roles) while a role chain still names it. */
+  updateConnection: (id: string, b: { label?: string; color?: string | null; disabled?: boolean; host?: string; config?: Record<string, unknown> }) => req<{ connection: ConnectionView }>("PATCH", `/api/connections/${id}`, b),
+  /** 409 `in_use` while a role chain still names it; `inUseRoles(err)` reads which. */
   deleteConnection: (id: string) => req<{ ok: true }>("DELETE", `/api/connections/${id}`),
+  /** Keeps the connection and its roles. On the user's own machine the answer is the command to run there. */
+  signOutConnection: (id: string) => req<{ connection: ConnectionView; command?: string }>("POST", `/api/connections/${id}/sign-out`),
   checkConnection: (id: string) => req<{ status: ConnectionStatus }>("POST", `/api/connections/${id}/check`),
   connectionModels: (id: string) => req<{ models: Model[] }>("GET", `/api/connections/${id}/models`),
   startAuth: (id: string, method?: string) => req<{ flow: AuthFlow }>("POST", `/api/connections/${id}/auth`, method ? { method } : {}),
@@ -468,6 +472,10 @@ export interface ConnectionView {
   color: string | null;
   /** "server" | "computer" | "runner:<id>" | "runner:*" | "any". */
   host: string;
+  /** Where its driver can run ("server", "runner", "computer"), for the host picker. */
+  hosts: string[];
+  /** The CLI's own sign-out, for agents that have one. */
+  logout: string | null;
   disabled: boolean;
   public: { last4?: string; host?: string; source?: "paste" | "oauth" | "backfill" | "runner"; legacyKind?: string; keyLabel?: string | null };
   status: ConnectionStatus | null;

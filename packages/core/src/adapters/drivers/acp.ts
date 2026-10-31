@@ -40,8 +40,8 @@ export interface AcpAgentSpec {
     version: string;
     status?: { command: string; signedIn(out: { stdout: string; stderr: string; exitCode: number }): boolean | null; account?(out: { stdout: string }): string | null };
   };
-  /** The vendor's own sign-in, run in a terminal on the user's machine. */
-  login: { command: string; remote?: string };
+  /** The vendor's own sign-in, run in a terminal on the user's machine (logout: its sign-out, where the CLI has one). */
+  login: { command: string; remote?: string; logout?: string };
   /** How the user makes the agent ask before it runs tools, if it can be set to approve everything. */
   askSetting?: string;
   capabilities: DriverCapabilities;
@@ -400,7 +400,7 @@ export const ACP_FLAVORS: Record<AcpFlavorId, AcpAgentSpec> = {
     command: "grok",
     args: ({ model }) => ["agent", ...modelFlag(model), "stdio"],
     probe: { version: "grok --version" },
-    login: { command: "grok login", remote: "grok login --device-auth" },
+    login: { command: "grok login", remote: "grok login --device-auth", logout: "grok logout" },
     askSetting: 'set `permission_mode = "ask"` under `[ui]` in ~/.grok/config.toml',
     capabilities: base({ resume: true, modes: ["ask"] }),
   },

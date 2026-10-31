@@ -214,8 +214,8 @@ const server = http.createServer(async (req, res) => {
   let raw = "";
   for await (const chunk of req) raw += chunk;
   const url = new URL(req.url, "http://x");
-  const json = (code, obj) => {
-    res.writeHead(code, { "content-type": "application/json" });
+  const json = (code, obj, headers = {}) => {
+    res.writeHead(code, { "content-type": "application/json", ...headers });
     res.end(JSON.stringify(obj));
   };
   /** A chat completion, as SSE chunks when the request asked to stream (`stream: true`, usage in the last chunk). */
@@ -382,6 +382,11 @@ const server = http.createServer(async (req, res) => {
       return json(200, { data: ids.map((id) => ({ id, type: "model" })) });
     }
     const body = JSON.parse(raw || "{}");
+    // A model that's over its usage limit, for failover checks.
+    if (body.model === "team-over-limit") {
+      providerCalls.push({ provider, model: body.model, limited: true });
+      return json(429, { error: { message: "Rate limit reached: usage limit exceeded for this key" } }, { "retry-after": "600" });
+    }
     if (provider === "anthropic" && path === "/v1/messages") {
       // Into the OpenAI format the scripted model reads, and its answer back out.
       const msgs = [...(body.system?.length ? [{ role: "system", content: body.system.map((b) => b.text).join("\n") }] : [])];
