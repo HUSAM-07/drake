@@ -1,7 +1,7 @@
 // HTTP routes for coding agents (spec → PR → deploy): GitHub App install + repos, a project's
 // coding setup, its spec tasks and their human gates, runners, deploy-target connectors, the cloud
 // Claude Code sign-in, and the public side (GitHub webhooks, the runner socket).
-import { appLabel, appSlug, parseAutonomy, scriptName, USER_COMMANDS, type AgentHost, type CommandBody, type DeployKind, type DriverId, type ProjectCoding, type ProjectRepo, type TaskState } from "@shipwith/core";
+import { appLabel, appSlug, defaultDrivers, parseAutonomy, scriptName, USER_COMMANDS, type AgentHost, type CommandBody, type DeployKind, type DriverId, type ProjectCoding, type ProjectRepo, type TaskState } from "@shipwith/core";
 import { Hono, type Context } from "hono";
 import type { AppEnv } from "./auth";
 import { issueSocketTicket, redeemSocketTicket, registerRunner, revokeRunner, runnerForSecret } from "./sockets";
@@ -42,7 +42,8 @@ async function call(fn: () => Promise<unknown>): Promise<Response> {
   }
 }
 
-const DRIVERS: DriverId[] = ["claude-code", "codex", "shipwith"];
+/** Every registered coding agent: Claude Code, Codex, the shipwith agent, and the CLIs added since (ACP, OpenCode, Cursor). */
+const AGENTS = defaultDrivers();
 const DEPLOYS: (DeployKind | "none")[] = ["shipwith-cloudflare", "cloudflare", "vercel", "none"];
 const ARTIFACT_LIMIT = 40 * 1024 * 1024;
 
@@ -154,9 +155,11 @@ codingApi.put("/projects/:id/coding", async (c) => {
   if (b.agent !== undefined) {
     if (b.agent === null) agent = null;
     else {
-      if (!DRIVERS.includes(b.agent.driver)) return send({ error: "unknown_driver" }, 400);
+      if (!AGENTS.has(b.agent.driver)) return send({ error: "unknown_driver" }, 400);
       if (b.agent.host !== "cloud" && b.agent.host !== "local") return send({ error: "unknown_host" }, 400);
       if (b.agent.driver === "codex" && b.agent.host === "cloud") return send({ error: "codex_local_only", detail: "OpenAI doesn't allow Codex sign-in in hosted services yet, so Codex runs on your machine (npx shipwith@latest runner)" }, 400);
+      const driver = AGENTS.get(b.agent.driver);
+      if (b.agent.host === "cloud" && !driver.capabilities.hosts.includes("container")) return send({ error: "local_only", detail: `${driver.label} runs on your machine, with its own sign-in (npx shipwith@latest runner)` }, 400);
       // The shipwith agent's api connection (unset: OpenRouter, else the account's first api connection).
       const connectionId = b.agent.connectionId ?? null;
       if (connectionId && !(await getConnection(c.env, a.id, connectionId))) return send({ error: "unknown_connection" }, 400);

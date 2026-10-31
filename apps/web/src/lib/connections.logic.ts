@@ -192,6 +192,8 @@ export function statusView(c: ConnectionView, ctx: StatusContext): StatusView {
     return { kind: "not_installed", tone: "error", headline: "Not installed", detail: `\`${cli}\` isn't on ${where}'s PATH.`, action: cmd ? { kind: "install", label: "Install", command: cmd } : null };
   }
   if (agent && s.auth === "unauthenticated") return { kind: "signed_out", tone: "error", headline: "Signed out", detail: `Sign in to your ${vendor} account.`, action: { kind: "sign_in", label: "Sign in" } };
+  // Signed out on purpose: the key is gone, not refused.
+  if (!agent && s.auth === "unauthenticated" && !c.public.last4) return { kind: "signed_out", tone: "error", headline: "Signed out", detail: `Add your ${vendor} key to use it again.`, action: { kind: "replace_key", label: "Add key" } };
   if (!agent && (s.auth === "unauthenticated" || s.error?.reason === "unauthenticated")) {
     return { kind: "key_rejected", tone: "error", headline: "Key rejected", detail: `${vendor} said: ${s.error?.message ?? "the key isn't valid."}`, action: { kind: "replace_key", label: "Replace key" } };
   }

@@ -11,6 +11,8 @@ import { Modal } from "../controls";
 import { Markdown } from "../Markdown";
 import { Field, Segmented, timeAgo } from "../ui";
 import { GithubIcon } from "@/components/Brand";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { RolesEditor } from "../settings/models/RolesEditor";
 
 // The editor (TipTap) loads when a spec is first opened.
 const SpecWorkspace = lazy(() => import("./spec/SpecWorkspace").then((m) => ({ default: m.SpecWorkspace })));
@@ -75,6 +77,7 @@ export function ShipTab({ project }: { project: Project }) {
     <div className="space-y-5">
       {ready ? <SetupSummary coding={coding} setup={setup} onEdit={() => setEditing(true)} /> : <SetupIntro setup={setup} onSetUp={() => setEditing(true)} />}
       {ready && <PipelineToggle projectId={project.id} value={pipeline} onChange={setPipeline} />}
+      {ready && pipeline === "v2" && <ProjectRoles projectId={project.id} />}
       {ready && <NewSpec project={project} setup={setup} onCreated={(t) => (t.pipeline === "v2" ? navigate(`/app/project/${project.id}/task/${t.id}`) : (setTasks((x) => [t, ...x]), setOpen(t.id)))} />}
       {ready && tasks.length > 0 && (
         <div className="@container">
@@ -139,6 +142,24 @@ function PipelineToggle({ projectId, value, onChange }: { projectId: string; val
   );
 }
 
+/** v2 tasks pick their spec writer, reviewers and builder from roles: this project's own, else the account's. */
+function ProjectRoles({ projectId }: { projectId: string }) {
+  return (
+    <Collapsible className={`${CARD} px-4 py-3`}>
+      <CollapsibleTrigger className="flex w-full items-center gap-2 text-left text-[13px]">
+        <span className="min-w-0 flex-1">
+          <span className="font-medium">Models for this project</span>
+          <span className="block text-muted-foreground">Who writes and reviews specs, builds and reviews code. Unset roles use your account's, in Settings → Models.</span>
+        </span>
+        <Settings2 size={15} className="shrink-0 text-muted-foreground" />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="pt-3">
+        <RolesEditor projectId={projectId} />
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
 function SetupIntro({ setup, onSetUp }: { setup: CodingSetup; onSetUp: () => void }) {
   return (
     <section className={`${CARD} space-y-3 p-5`}>
@@ -198,8 +219,11 @@ function RunnerHint() {
   );
 }
 
-/** The agents this picker offers; the newer CLI agents (ACP, OpenCode, Cursor) are picked by connection (P2). */
+/** The agents the switch names; the newer CLI agents (ACP, OpenCode, Cursor) are under "Other". */
 const AGENT_CHOICE: Partial<Record<DriverId, "Claude Code" | "Codex" | "API key">> = { "claude-code": "Claude Code", codex: "Codex", shipwith: "API key" };
+const OTHER_AGENTS = (Object.keys(DRIVER_LABELS) as DriverId[]).filter((d) => !AGENT_CHOICE[d]);
+/** Agents that only run on the user's machine (Codex by OpenAI's rules, the others by their own sign-in). */
+const localOnly = (d: DriverId) => d === "codex" || OTHER_AGENTS.includes(d);
 
 const DEPLOY_OPTIONS: { kind: DeployKind | "none"; title: string; sub: string }[] = [
   { kind: "shipwith-cloudflare", title: "shipwith hosts it", sub: "On Cloudflare, with a preview link for every PR. Pro and Max." },
@@ -225,7 +249,7 @@ function SetupDialog({ open, project, coding, setup, onClose, onSaved }: { open:
     k === "shipwith-cloudflare" ? (!setup.entitlements.managedDeploys ? "Pro plan" : !setup.managedDeploys.available ? "Not set up here" : null) : k === "cloudflare" && !setup.cloudflare.connected ? "Connect it first" : k === "vercel" && !setup.vercel.connected ? "Connect it first" : null;
   const save = () =>
     run("save", async () => {
-      onSaved(await api.setProjectCoding(project.id, { repo: repo || null, agent: { driver, host: driver === "codex" ? "local" : host, runnerId: runnerId || null, model: driver === "shipwith" ? model.trim() || null : null }, deploy: { kind: deploy } }));
+      onSaved(await api.setProjectCoding(project.id, { repo: repo || null, agent: { driver, host: localOnly(driver) ? "local" : host, runnerId: runnerId || null, model: driver === "shipwith" ? model.trim() || null : null }, deploy: { kind: deploy } }));
       toast("Saved", "ok");
     });
   return (
@@ -248,9 +272,33 @@ function SetupDialog({ open, project, coding, setup, onClose, onSaved }: { open:
             </select>
           )}
         </Field>
-        <Field label="Coding agent" hint={driver === "shipwith" ? "shipwith's own agent, on your OpenRouter key: any model, billed to your key." : "Runs with your own Claude plan or ChatGPT plan (or their API keys)."}>
-          <Segmented value={AGENT_CHOICE[driver] ?? "Claude Code"} options={["Claude Code", "Codex", "API key"] as const} onChange={(v) => setDriver(v === "Codex" ? "codex" : v === "API key" ? "shipwith" : "claude-code")} />
+        <Field
+          label="Coding agent"
+          hint={
+            driver === "shipwith"
+              ? "shipwith's own agent, on your OpenRouter key: any model, billed to your key."
+              : OTHER_AGENTS.includes(driver)
+                ? `Your own ${DRIVER_LABELS[driver]} CLI, signed in with its own account on your machine.`
+                : "Runs with your own Claude plan or ChatGPT plan (or their API keys)."
+          }
+        >
+          <Segmented
+            value={AGENT_CHOICE[driver] ?? "Other"}
+            options={["Claude Code", "Codex", "Other", "API key"] as const}
+            onChange={(v) => setDriver(v === "Codex" ? "codex" : v === "API key" ? "shipwith" : v === "Other" ? (OTHER_AGENTS.includes(driver) ? driver : OTHER_AGENTS[0]) : "claude-code")}
+          />
         </Field>
+        {OTHER_AGENTS.includes(driver) && (
+          <Field label="Agent">
+            <select className="input" value={driver} onChange={(e) => setDriver(e.target.value as DriverId)}>
+              {OTHER_AGENTS.map((d) => (
+                <option key={d} value={d}>
+                  {DRIVER_LABELS[d]}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         {driver === "shipwith" && (
           <Field label="Model" hint="An OpenRouter model id. Empty: the default model.">
             <input className="input font-mono text-[13px]" placeholder="anthropic/claude-sonnet-4.5" value={model} onChange={(e) => setModel(e.target.value)} />
@@ -261,14 +309,16 @@ function SetupDialog({ open, project, coding, setup, onClose, onSaved }: { open:
           hint={
             driver === "codex"
               ? "Codex runs on your machine: OpenAI doesn't allow its sign-in in hosted services yet."
+              : localOnly(driver)
+                ? `${DRIVER_LABELS[driver]} runs on your machine, through \`npx shipwith@latest runner\`.`
               : host === "cloud"
                 ? "Your cloud Computer, always on. Sign Claude Code in once under Connect apps."
                 : "Your machine, through `npx shipwith@latest runner`. Nothing runs while it's off."
           }
         >
-          <Segmented value={driver === "codex" || host === "local" ? "Your machine" : "Cloud"} options={driver === "codex" ? (["Your machine"] as const) : (["Your machine", "Cloud"] as const)} onChange={(v) => setHost(v === "Cloud" ? "cloud" : "local")} />
+          <Segmented value={localOnly(driver) || host === "local" ? "Your machine" : "Cloud"} options={localOnly(driver) ? (["Your machine"] as const) : (["Your machine", "Cloud"] as const)} onChange={(v) => setHost(v === "Cloud" ? "cloud" : "local")} />
         </Field>
-        {(driver === "codex" || host === "local") && setup.runners.length > 0 && (
+        {(localOnly(driver) || host === "local") && setup.runners.length > 0 && (
           <Field label="Runner">
             <select className="input" value={runnerId} onChange={(e) => setRunnerId(e.target.value)}>
               <option value="">Any connected runner</option>

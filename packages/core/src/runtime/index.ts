@@ -13,3 +13,4 @@ export * from "./roles";
 export * from "./handoff";
 export * from "./probes";
 export * from "./auth";
+export * from "./failover";

@@ -28,6 +28,10 @@ import {
   type Attachment,
   type ChatJob,
   type ChatRequest,
+  failoverLLM,
+  isApiDriver,
+  LLMError,
+  RoleRun,
   type DelegateRequest,
   type DelegateResult,
   type JobResult,
@@ -65,7 +69,8 @@ import {
 import { deliverProactive, deliverReply, notifyApproval } from "../connectors/delivery";
 import { googleAvailable, googleTool } from "../connectors/google";
 import { backgroundProvider, noBackgroundKeyMessage, noProviderKeyMessage, providerModels, resolveLLM } from "../connectors/llm";
-import { defaultModel, resolveLLM as resolveSelection } from "../connections/resolve";
+import { activeCooldowns, defaultModel, linkState, recordCooldowns, resolveLLM as resolveSelection, resolveRole } from "../connections/resolve";
+import { listConnections } from "../connections/store";
 import { issueRunToken, type RunClaims } from "../mcp";
 import { makeEngine } from "../engine";
 import { randomCode } from "../crypto";
@@ -1026,9 +1031,11 @@ export class BotAgent extends DurableObject<Env> {
   private async harnessFor(run: RunRecord): Promise<Harness> {
     const sel = this.apiSelection();
     const provider = sel ? null : await this.apiProvider();
-    const llm = sel || provider ? await this.llm() : null;
+    const own = sel || provider ? await this.llm() : null;
     const delegate = this.delegate();
     const models = this.models(provider ?? undefined);
+    // A bot on a connection fails over along the account's chat role; its own link unusable counts as signed out.
+    const llm = sel ? this.withFailover(sel, own ?? { chat: async () => Promise.reject(new LLMError(this.noKeyMessage(null), 401, false)) }, models, run) : own;
     // A plan bot's background runs use its background model, never its Claude Code one.
     const override = this.onPlan() && !delegate?.handles(run) ? models.main : undefined;
     // No key: fail loudly and honestly instead of faking a response. The harness posts this to the chat and the reply surface.
@@ -1041,6 +1048,40 @@ export class BotAgent extends DurableObject<Env> {
       runtime: this.runtime(run),
       limits: { maxIterations: Number(this.env.MAX_ITERATIONS) || 24 },
       delegate,
+    });
+  }
+
+  /**
+   * A selection bot's calls for one run: at a usage limit or a sign-out they move to the next usable
+   * api link of the account's chat role (01-runtimes.md §5), and the run status says so.
+   */
+  private withFailover(sel: ModelSelection, first: LLM, models: BotModels, run: RunRecord): LLM {
+    const env = this.env;
+    const accountId = this.config().accountId;
+    let roleRun: RoleRun | null = null;
+    return failoverLLM({
+      first: { link: sel, llm: first, fast: models.fast },
+      roleRun: async () => {
+        const [role, rows, online] = await Promise.all([resolveRole(env, accountId, null, "chat"), listConnections(env, accountId), this.hub().runners(accountId).then((rs) => rs.some((r) => r.connected))]);
+        const byId = new Map(rows.map((r) => [r.id, r]));
+        const rest = role.chain.filter((l) => l.connectionId !== sel.connectionId && isApiDriver(byId.get(l.connectionId)?.driver ?? ""));
+        // The bot's own link starts the chain and counts as usable: it's the one that just failed.
+        const cooldowns = (await activeCooldowns(env, rest.map((l) => l.connectionId))).filter((c) => c.connectionId !== sel.connectionId);
+        const state = (id: string) => (id === sel.connectionId ? { disabled: false, auth: "authenticated" as const, online: true } : byId.has(id) ? linkState(byId.get(id)!, online) : null);
+        // A chat turn has someone waiting on it: "wait" policies fail over here instead.
+        roleRun = new RoleRun([sel, ...rest], role.policy.onUsageLimit === "wait" ? { ...role.policy, onUsageLimit: "failover" } : role.policy, { state, cooldowns, now: () => Date.now() });
+        return roleRun;
+      },
+      open: async (link) => {
+        const r = await resolveSelection(env, accountId, link);
+        if (!r) return null;
+        const fast = (await defaultModel(env, r.connection, "fast")) ?? r.model;
+        return { link, llm: withEffort(r.llm, r.model, link.options?.find((o) => o.id === "effort")?.value), fast };
+      },
+      onFailover: (move) => {
+        this.emitNow({ type: "run.step", botId: run.botId, runId: run.id, step: "failover", detail: move.failure.message, failover: move });
+        if (roleRun) this.track(recordCooldowns(env, roleRun.newCooldowns()));
+      },
     });
   }
 

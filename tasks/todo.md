@@ -59,7 +59,8 @@ the redacted reason in `error` and `failure`, not in `result`. OpenAI reasoning 
       required fixture not recorded yet and why; `acp.test.ts`, `cursor.test.ts`; recorder
       `test/replay/record.ts` (`RECORD=acp:grok,… vitest run test/replay/record.test.ts`).
 - [ ] Record the pending scenarios (see `PENDING` in `drivers.contract.test.ts`), then delete each entry.
-- [ ] Pick these agents in the coding UI (`apps/server/src/coding-api.ts` `DRIVERS`, the web picker): P2/P3.
+- [x] (wave-2 gaps) Pick these agents in the coding UI: Ship settings → Coding agent → Other (local only);
+      v2's builder picker already lists their connections. Chat on them is still Claude Code / api only.
 
 ### Review
 
@@ -285,16 +286,20 @@ never resume an agent session (each prompt carries the spec), so any connection 
 - [x] First-run "Connect your intelligence" step, in-chat recovery banner, failover notice in `RunStatus`.
 - [x] Tests: logic in `*.logic.ts` (connections status table, auth flow, wizard, roles, picker, failover
       notice: 66 unit tests); browser tests for the wizard, the picker's keyboard paths and the flow.
-- [ ] Bots still store `provider` + `model`: the picker maps a connection to its old provider name, so
+- [x] (wave-2 gaps) Bots store a `ModelSelection` (`bots.model_selection`); provider + model mirror it for old
+      clients. Done: any api connection (Groq, a second account) for chat, traits in the composer.
+      Was: bots still stored `provider` + `model`: the picker mapped a connection to its old provider name, so
       a bot can't name a second account of one vendor, connections without a legacy name (Groq, Codex…)
       are listed but disabled for chat, and traits aren't offered in the composer. Needs the server to
       read `bots.model_selection` (column exists since 0012).
-- [ ] Server gaps the UI works around: PATCH can't change a connection's host (shown read-only), no
-      sign-out endpoint (Remove only), the 409 `in_use` roles aren't on `ApiError` (re-read via `/api/roles`),
-      no per-connection spend (Usage shows vendor-reported windows).
-- [ ] The failover notice reads `run.step.failover` (added to the protocol, optional); nothing emits it
-      yet for chat runs. P3's SpecTask should send it with each `RoleRun` failover.
-- [ ] Per-project role overrides: `RolesEditor` takes `projectId`, but no project settings page mounts it yet.
+- [x] (wave-2 gaps) PATCH takes `host` (where the driver can run), `POST …/sign-out` keeps the connection
+      (forgets a key; the CLI's own logout on the cloud computer; the command to run on your machine),
+      `ApiError.data` carries the 409 `in_use` roles.
+- [ ] Per-connection spend (Usage shows vendor-reported windows).
+- [x] (wave-2 gaps) Chat runs of a bot on an api connection fail over along the account's `chat` role
+      (`failoverLLM`) and emit `run.step.failover`. SpecTask failovers already show on the task timeline.
+- [ ] Failover for plan bots' Claude Code chat turns (they run on the runner, not through `failoverLLM`).
+- [x] (wave-2 gaps) Per-project roles: "Models for this project" on the Ship tab when pipeline v2 is on.
 
 ### Review
 

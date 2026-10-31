@@ -115,7 +115,9 @@ export function ConnectionDetail({ connection: c, go }: { connection: Connection
               <p className="font-medium">{hostLabel(c, runners, thisRunnerId)}</p>
             )}
             {c.host === "runner:*" && <p className="text-muted-foreground">Whichever of your machines is online and signed in takes the work.</p>}
-            {runners.length > 0 ? (
+            {c.host === "computer" ? (
+              <p className="text-muted-foreground">Your cloud computer, always on. Sign in once above.</p>
+            ) : runners.length > 0 ? (
               <ul className="space-y-1">
                 {runners.map((r) => (
                   <li key={r.id} className="flex items-center gap-2 text-[13px]">

@@ -166,3 +166,11 @@ describe("a bot's selection", () => {
     expect(chatCapable(connectionView({ driver: "codex", family: "agent" }))).toBe(false);
   });
 });
+
+describe("a key connection signed out on purpose", () => {
+  it("says signed out, not rejected", () => {
+    const out = connectionView({ driver: "anthropic", driverId: "anthropic", public: {}, status: { checkedAt: NOW, installed: null, version: null, auth: "unauthenticated", error: { reason: "unauthenticated", message: "Signed out. Add a key to use it again." } } });
+    expect(statusView(out, ctx())).toMatchObject({ kind: "signed_out", headline: "Signed out", action: { kind: "replace_key", label: "Add key" } });
+    expect(statusView({ ...out, public: { last4: "abcd" } }, ctx())).toMatchObject({ kind: "key_rejected" });
+  });
+});
