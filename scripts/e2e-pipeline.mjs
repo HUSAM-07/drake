@@ -124,7 +124,9 @@ export async function pipelineV2Checks({ api, ok, until, sleep, BASE, FAKE, emai
       const x = await snap(id);
       return x.task.turns.some((t) => t.purpose === "fix" && t.reason === "ci") ? x : null;
     }, "CI fix turn", 30000);
-    ok(s.task.fixDetail && /FAIL dark\.test\.ts/.test(s.task.fixDetail), "a failed check run starts a CI fix with its log tail");
+    // From the event, not task.fixDetail: a fast fix turn's fix.done clears that before this poll can land.
+    const ciFix = s.events.filter((e) => e.type === "fix.started" && e.data.reason === "ci").at(-1);
+    ok(/FAIL dark\.test\.ts/.test(ciFix?.data.detail ?? ""), "a failed check run starts a CI fix with its log tail");
     s = await until(async () => {
       const x = await snap(id);
       return x.task.stage === "human_review" && x.task.pr.headSha !== head1 && !x.task.activeTurn ? x : null;

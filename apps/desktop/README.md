@@ -92,9 +92,16 @@ Squirrel.Mac can't update an unsigned app.
 
 ### R2 feed (dl.shipwith.si)
 
-1. Create an R2 bucket for downloads and connect the custom domain `dl.shipwith.si` to it.
-2. Create an R2 API token with Object Read & Write on that bucket.
-3. Create a GitHub environment `desktop-release` with secrets `R2_ACCOUNT_ID`,
-   `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`.
+The bucket `shipwith-downloads` serves `https://dl.shipwith.si` (custom domain, TLS 1.2+, no
+listing). Releases go under `desktop/`; `latest-mac.yml` is uploaded with `Cache-Control: no-cache`
+so clients see a release the moment it exists, and builds have versioned names, so they cache.
 
-Until the domain exists, the app's background update check fails quietly (it's logged, not shown).
+To publish, add GitHub repository secrets (Settings → Secrets and variables → Actions):
+
+- `R2_ACCOUNT_ID`: the Cloudflare account ID (the same value as `CLOUDFLARE_ACCOUNT_ID`).
+- `R2_BUCKET`: `shipwith-downloads`.
+- `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`: from an R2 API token (R2 → Manage API tokens →
+  Create Account API token) with **Object Read & Write**, applied to **shipwith-downloads only**.
+  Cloudflare shows the secret once.
+
+Nothing uploads until the app is signed (see above): an unsigned app can't install updates.
