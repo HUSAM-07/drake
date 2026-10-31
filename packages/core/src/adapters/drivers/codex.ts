@@ -177,7 +177,7 @@ export const codexDriver: AgentDriver = {
   id: "codex",
   label: "Codex",
   vendor: "openai",
-  login: { command: "codex login", remote: "codex login --device-auth" },
+  login: { command: "codex login", remote: "codex login --device-auth", logout: "codex logout" },
   // Not "container": hosted app-server auth isn't permitted (see the header).
   capabilities: {
     hosts: ["node"],

@@ -81,6 +81,42 @@ describe("connections", () => {
     expect((await u.api("DELETE", `/api/connections/${con.id}`)).status).toBe(200);
   });
 
+  it("moves between hosts its driver can run on, and nowhere else", async () => {
+    const u = await signUp();
+    const claude = (await create(u, { driver: "claude-code" })).json.connection;
+    expect(claude).toMatchObject({ host: "runner:*", hosts: ["runner", "computer"], logout: "claude auth logout" });
+    const pinned = await u.api("PATCH", `/api/connections/${claude.id}`, { host: "runner:mac-1" });
+    expect(pinned.json.connection).toMatchObject({ host: "runner:mac-1", status: null });
+    expect((await u.api("PATCH", `/api/connections/${claude.id}`, { host: "computer" })).json.connection.host).toBe("computer");
+    expect(await u.api("PATCH", `/api/connections/${claude.id}`, { host: "server" })).toMatchObject({ status: 400, json: { error: "bad_host" } });
+    // Codex runs only on the user's machines.
+    const codex = (await create(u, { driver: "codex" })).json.connection;
+    expect(await u.api("PATCH", `/api/connections/${codex.id}`, { host: "computer" })).toMatchObject({ status: 400, json: { error: "bad_host" } });
+    expect(await create(u, { driver: "codex", host: "computer" })).toMatchObject({ status: 400, json: { error: "bad_host" } });
+  });
+
+  it("signing out forgets a key but keeps the connection in its roles", async () => {
+    vendor("https://anthropic.test/v1", "sk-ant-out1", ["claude-sonnet-5-5"]);
+    const u = await signUp();
+    const con = (await create(u, { driver: "anthropic", config: { apiKey: "sk-ant-out1" } })).json.connection;
+    await u.api("PUT", "/api/roles/chat", { chain: [{ connectionId: con.id, model: "claude-sonnet-5-5" }] });
+    const out = await u.api("POST", `/api/connections/${con.id}/sign-out`);
+    expect(out.json.connection).toMatchObject({ id: con.id, public: {}, status: { auth: "unauthenticated", error: { reason: "unauthenticated" } } });
+    expect(out.json.connection.public.last4).toBeUndefined();
+    const row = await env.DB.prepare(`SELECT * FROM connections WHERE id = ?`).bind(con.id).first<any>();
+    expect(await readConfig(env, row)).toEqual({});
+    const chat = ((await u.api("GET", "/api/roles")).json.roles as any[]).find((r) => r.role === "chat");
+    expect(chat).toMatchObject({ source: "account", chain: [{ connectionId: con.id }] });
+  });
+
+  it("an agent on the user's machine signs out with its own command, shipwith never runs it there", async () => {
+    const u = await signUp();
+    const claude = (await create(u, { driver: "claude-code" })).json.connection;
+    expect((await u.api("POST", `/api/connections/${claude.id}/sign-out`)).json).toMatchObject({ connection: { id: claude.id }, command: "claude auth logout" });
+    const cursor = (await create(u, { driver: "cursor" })).json.connection;
+    expect(await u.api("POST", `/api/connections/${cursor.id}/sign-out`)).toMatchObject({ status: 400, json: { error: "no_sign_out" } });
+  });
+
   it("roles without a chain default to the account's connections", async () => {
     vendor("https://anthropic.test/v1", "sk-ant-def", ["claude-sonnet-5-5"]);
     const u = await signUp();

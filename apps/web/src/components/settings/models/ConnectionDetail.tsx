@@ -2,18 +2,19 @@
 // shared flow), where it runs, advanced settings, its models (hide ones you never want offered),
 // and the danger zone, which says what removing it stops.
 import { useMemo, useState } from "react";
-import { FLAVORS, isFlavor } from "@shipwith/core";
+import { FLAVORS, isFlavor, type RoleId } from "@shipwith/core";
 import { RefreshCw } from "@/components/icons";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { api, ApiError, type ConnectionView, type EffectiveRole } from "../../../lib/api";
+import { api, ApiError, type ConnectionView } from "../../../lib/api";
 import { connectionsStore, refreshRoles, useConnectionModels, useConnections, useThisRunnerId } from "../../../lib/connections";
-import { COLOR_CLASS, CONNECTION_COLORS, hostLabel, runsOnRunner, statusView, usageBars, type StatusView } from "../../../lib/connections.logic";
+import { COLOR_CLASS, CONNECTION_COLORS, hostChoices, hostLabel, inUseRoles, runsOnRunner, statusView, usageBars, type StatusView } from "../../../lib/connections.logic";
 import { actions, toast, useStore } from "../../../lib/store";
 import { favoriteKey, toggleFavorite } from "../../chat/ModelPicker/ModelPicker.logic";
 import { ConnectionAuth } from "../../connect/ConnectionAuth";
@@ -28,6 +29,7 @@ export function ConnectionDetail({ connection: c, go }: { connection: Connection
   const v = statusView(c, { runners, now, thisRunnerId });
   const [checking, setChecking] = useState(false);
   const [signIn, setSignIn] = useState(0);
+  const hosts = hostChoices(c, runners, thisRunnerId);
   const save = async (patch: Parameters<typeof api.updateConnection>[1], ok?: string) => {
     try {
       connectionsStore.upsert((await api.updateConnection(c.id, patch)).connection);
@@ -96,10 +98,23 @@ export function ConnectionDetail({ connection: c, go }: { connection: Connection
       {runsOnRunner(c) && (
         <Section title="Where it runs">
           <div className="space-y-2 rounded-2xl bg-card p-4 text-[13.5px]">
-            <p>
-              <span className="font-medium">{hostLabel(c, runners, thisRunnerId)}</span>
-              <span className="text-muted-foreground">{c.host === "runner:*" ? ": whichever of your machines is online and signed in takes the work." : "."}</span>
-            </p>
+            {hosts.length > 1 ? (
+              <Select value={c.host} onValueChange={(host) => void save({ host }, "Moved")}>
+                <SelectTrigger aria-label="Where it runs" className="h-9 w-full sm:w-64">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {hosts.map((h) => (
+                    <SelectItem key={h.value} value={h.value}>
+                      {h.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <p className="font-medium">{hostLabel(c, runners, thisRunnerId)}</p>
+            )}
+            {c.host === "runner:*" && <p className="text-muted-foreground">Whichever of your machines is online and signed in takes the work.</p>}
             {runners.length > 0 ? (
               <ul className="space-y-1">
                 {runners.map((r) => (
@@ -287,7 +302,25 @@ function DangerZone({ c, go }: { c: ConnectionView; go: (path: string) => void }
   const thisRunnerId = useThisRunnerId();
   const [confirm, setConfirm] = useState(false);
   const [inUse, setInUse] = useState<string[] | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const [logoutCommand, setLogoutCommand] = useState<string | null>(null);
   const where = runsOnRunner(c) ? ` on ${hostLabel(c, runners, thisRunnerId)}` : "";
+  const local = isFlavor(c.flavor) && !!FLAVORS[c.flavor].local;
+  // A key can be forgotten; an agent signs out with its CLI's own command.
+  const canSignOut = c.status?.auth === "authenticated" && (c.family === "agent" ? !!c.logout : !local && !!c.public.last4);
+  const signOut = async () => {
+    setSigningOut(true);
+    try {
+      const r = await api.signOutConnection(c.id);
+      connectionsStore.upsert(r.connection);
+      if (r.command) setLogoutCommand(r.command);
+      else toast(`Signed out of ${c.label}`);
+    } catch (e) {
+      toast((e as Error).message, "err");
+    } finally {
+      setSigningOut(false);
+    }
+  };
   const remove = async () => {
     try {
       await api.deleteConnection(c.id);
@@ -296,15 +329,28 @@ function DangerZone({ c, go }: { c: ConnectionView; go: (path: string) => void }
       toast(`${c.label} removed`);
       go("/app/settings/models");
     } catch (e) {
-      if (e instanceof ApiError && e.code === "in_use") {
-        // Name the account's roles that use it (a project's own roles fall under "its roles").
-        const { roles } = await api.roles().catch(() => ({ roles: [] as EffectiveRole[] }));
-        setInUse(roles.filter((r) => r.source !== "default" && r.chain.some((l) => l.connectionId === c.id)).map((r) => roleLabel(r.role)));
-      } else toast((e as Error).message, "err");
+      if (e instanceof ApiError && e.code === "in_use") setInUse(inUseRoles(e.data, (r) => roleLabel(r as RoleId)));
+      else toast((e as Error).message, "err");
     }
   };
   return (
     <Section title="Danger zone">
+      {canSignOut && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-card p-4">
+          <p className="min-w-0 flex-1 text-[13px] text-muted-foreground">
+            Sign out{where} but keep it in your roles, which move on to their next link until you sign in again.
+          </p>
+          <Button variant="outline" size="sm" onClick={signOut} disabled={signingOut}>
+            {signingOut ? "Signing out…" : "Sign out"}
+          </Button>
+        </div>
+      )}
+      {logoutCommand && (
+        <div className="space-y-2 rounded-2xl bg-card p-4 text-[13px]">
+          <p className="text-foreground-2">shipwith doesn't touch your {c.label} login on your own machine. Run this there to sign out:</p>
+          <CommandChip command={logoutCommand} />
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-card p-4">
         <p className="min-w-0 flex-1 text-[13px] text-muted-foreground">Remove it from shipwith. Your {c.family === "agent" ? "sign-in stays with the vendor's CLI" : "key is deleted here; revoke it at the provider too"}.</p>
         <Button variant="destructive" size="sm" onClick={() => setConfirm(true)}>

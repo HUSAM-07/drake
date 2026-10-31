@@ -36,8 +36,8 @@ export interface AgentDriverInfo extends DriverInfoBase {
   capabilities: DriverCapabilities;
   /** True when the agent signs in with the user's own plan (never through credentials we hold). */
   subscriptionLogin: boolean;
-  /** The vendor's own sign-in command, run in a terminal on the user's machine (remote: device auth). */
-  login?: { command: string; remote?: string };
+  /** The vendor's own sign-in command, run in a terminal on the user's machine (remote: device auth; logout: its sign-out). */
+  login?: { command: string; remote?: string; logout?: string };
   driver: AgentDriver;
 }
 

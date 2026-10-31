@@ -74,6 +74,27 @@ export function vendorLabel(c: Pick<ConnectionView, "driver" | "flavor" | "drive
   return "the provider";
 }
 
+/** The places an agent (or local model server) connection can be moved to, for "Where it runs". */
+export function hostChoices(c: Pick<ConnectionView, "hosts" | "host">, runners: RunnerLite[], thisRunnerId?: string | null): { value: string; label: string }[] {
+  const out: { value: string; label: string }[] = [];
+  if (c.hosts.includes("runner")) {
+    out.push({ value: "runner:*", label: "Any of my machines" });
+    for (const r of runners) out.push({ value: `runner:${r.id}`, label: r.id === thisRunnerId ? "This Mac" : r.name });
+    // A pinned runner that's been removed still shows, so the picker reads true.
+    if (c.host.startsWith("runner:") && c.host !== "runner:*" && !runners.some((r) => `runner:${r.id}` === c.host)) out.push({ value: c.host, label: "A removed runner" });
+  }
+  if (c.hosts.includes("computer")) out.push({ value: "computer", label: "Cloud computer" });
+  return out;
+}
+
+/** The roles a 409 `in_use` names, as "Spec writer" or "Builder (a project)". */
+export function inUseRoles(data: Record<string, unknown>, label: (role: string) => string): string[] {
+  const roles = Array.isArray(data.roles) ? (data.roles as { role?: unknown; projectId?: unknown }[]) : [];
+  const seen = new Set<string>();
+  for (const r of roles) if (typeof r?.role === "string") seen.add(r.projectId ? `${label(r.role)} (a project)` : label(r.role));
+  return [...seen];
+}
+
 /** Whether a runner can take this connection's work now. Hosts that aren't runners are always up. */
 export function hostOnline(host: string, runners: RunnerLite[]): boolean {
   if (host === "runner:*") return runners.some((r) => r.connected);

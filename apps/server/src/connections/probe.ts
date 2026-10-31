@@ -2,12 +2,14 @@
 // before) and read usage where the vendor exposes it (OpenRouter's GET /key). Agent connections:
 // what the user's runners last reported (runner protocol v4), and a fresh probe request to them.
 // Nothing here signs in or starts a turn.
-import { classifyFailure, compatAdvisory, joinDriverId, modelsRequest, parseModelList, type ApiLlmSpec, type ConnectionStatus, type Model, type RunnerAgent, type RunnerInfo, type UsageLimits } from "@shipwith/core";
+import { classifyFailure, compatAdvisory, defaultRuntime, FLAVORS, isFlavor, joinDriverId, modelsRequest, parseModelList, type ApiLlmSpec, type ConnectionStatus, type Model, type RunnerAgent, type RunnerInfo, type UsageLimits } from "@shipwith/core";
 import type { Env } from "../env";
 import { checkOpenRouterKey } from "../connectors/openrouter";
 import { catalogModels, getCatalog } from "./catalog";
 import { hubStub, specFor } from "./resolve";
 import { ensureAgentConnections, writeStatus, type ConnectionRow } from "./store";
+
+const runtime = defaultRuntime();
 
 export class ProviderUnavailable extends Error {}
 
@@ -81,7 +83,7 @@ export async function checkConnection(env: Env, row: ConnectionRow): Promise<Con
       const f = classifyFailure({ message: (err as Error).message });
       status = { checkedAt: now, installed: null, version: null, auth: "unknown", error: { reason: f.reason, message: f.message } };
     }
-  } else if (row.driver === "claude-code" || row.driver === "codex" || row.flavor === "ollama" || row.flavor === "lmstudio") {
+  } else if (runtime.family(driverId) === "agent" || (isFlavor(row.flavor) && FLAVORS[row.flavor].local)) {
     const hub = hubStub(env, row.account_id);
     // Ask the runners to probe again; this answer is their last report, the next arrives as `status`.
     await hub.probeRunners(row.account_id, [driverId]).catch(() => {});

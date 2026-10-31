@@ -102,8 +102,8 @@ export interface AgentDriver {
   label: string;
   /** Who makes the agent (anthropic, openai, google…). */
   vendor: string;
-  /** The vendor's own sign-in, run in a terminal on the user's machine (remote: device auth). */
-  login?: { command: string; remote?: string };
+  /** The vendor's own sign-in, run in a terminal on the user's machine (remote: device auth; logout: its sign-out). */
+  login?: { command: string; remote?: string; logout?: string };
   capabilities: DriverCapabilities;
   probe(host: ProcessHost): Promise<DriverStatus>;
   openSession(opts: SessionOptions): AgentSession;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { connectionView } from "../../test/fixtures";
 import type { ConnectionView } from "./api";
-import { botProviderOf, botSelection, SHARED_OPENROUTER, continuationKey, hostLabel, hostOnline, needsRecovery, recoveryText, redactEmail, statusKey, statusView, usageBars, type RunnerLite } from "./connections.logic";
+import { botProviderOf, botSelection, SHARED_OPENROUTER, continuationKey, hostChoices, hostLabel, hostOnline, inUseRoles, needsRecovery, recoveryText, redactEmail, statusKey, statusView, usageBars, type RunnerLite } from "./connections.logic";
 
 const NOW = Date.UTC(2026, 9, 31, 12, 0);
 const mac: RunnerLite = { id: "run_mac", name: "MacBook Pro", connected: true };
@@ -118,5 +118,31 @@ describe("a bot's selection", () => {
     expect(botSelection({ provider: undefined, model: "x" }, [{ ...later, id: SHARED_OPENROUTER, driver: "openrouter" }])).toEqual([{ connectionId: SHARED_OPENROUTER, model: "x" }]);
     expect(botSelection({ provider: "xai", model: "grok" }, [later])).toEqual([]);
     expect(botSelection({ provider: "anthropic" }, [later])).toEqual([]);
+  });
+});
+
+describe("hostChoices", () => {
+  it("offers any machine, each runner and the cloud computer where the driver runs", () => {
+    const c = claude(ok, { hosts: ["runner", "computer"] });
+    expect(hostChoices(c, [mac, { id: "run_mini", name: "Mac mini", connected: false }], "run_mac")).toEqual([
+      { value: "runner:*", label: "Any of my machines" },
+      { value: "runner:run_mac", label: "This Mac" },
+      { value: "runner:run_mini", label: "Mac mini" },
+      { value: "computer", label: "Cloud computer" },
+    ]);
+    expect(hostChoices(claude(ok, { hosts: ["runner"] }), [mac]).map((h) => h.value)).toEqual(["runner:*", "runner:run_mac"]);
+  });
+
+  it("keeps a removed runner it's pinned to, so the picker reads true", () => {
+    expect(hostChoices(claude(ok, { hosts: ["runner"], host: "runner:run_gone" }), [mac]).at(-1)).toEqual({ value: "runner:run_gone", label: "A removed runner" });
+  });
+});
+
+describe("inUseRoles", () => {
+  it("names the roles from the 409, a project's once", () => {
+    const label = (r: string) => ({ chat: "Chat", "code.builder": "Builder" })[r] ?? r;
+    const data = { error: "in_use", roles: [{ role: "chat", projectId: null }, { role: "code.builder", projectId: "p1" }, { role: "code.builder", projectId: "p2" }] };
+    expect(inUseRoles(data, label)).toEqual(["Chat", "Builder (a project)"]);
+    expect(inUseRoles({}, label)).toEqual([]);
   });
 });
