@@ -64,15 +64,16 @@ the redacted reason in `error` and `failure`, not in `result`. OpenAI reasoning 
 ### Review
 
 **Recorded for real (Mac, 2026-10-31).** `unauthenticated/acp-gemini` (Gemini CLI 0.23.0),
-`unauthenticated/acp-grok` and `outdated/acp-grok` (grok 0.2.3), all through the real driver and a
-scrubber (home, hostname, user, install ids, the developer's skills and MCP servers, `redact()`).
-No frames were hand-written.
+`unauthenticated/acp-grok` and `outdated/acp-grok` (grok 0.2.3), then, after the user approved
+`grok update`, `simple/acp-grok` and `multi_turn/acp-grok` (grok 1.0.70), all through the real driver
+and a scrubber (home, hostname, user, install ids, the developer's skills, MCP servers and tool lists,
+`redact()`; ACP `_vendor/...` notifications are left out). No frames were hand-written.
 
-**Pending live checks, and why.** Nothing installed here could finish a turn: Gemini signs in with a
-Workspace Google account that needs `GOOGLE_CLOUD_PROJECT` (over ACP that reads "Authentication
-required"); xAI refuses grok 0.2.3 with `426 Upgrade Required` (needs `grok update` to 1.0.13+);
-OpenCode's free tier is used up. Goose, Qwen Code and `cursor-agent` aren't installed. Usage limits
-can't be provoked on purpose for any of them.
+**Pending live checks, and why.** Gemini signs in with a Workspace Google account that needs
+`GOOGLE_CLOUD_PROJECT` (over ACP that reads "Authentication required"). Grok's `approval` and
+`plan_mode`: this Mac's `~/.grok/config.toml` sets `permission_mode = "always-approve"`, so grok never
+asks and wrote `plan.txt` in a plan turn; those recordings were discarded. OpenCode's free tier is used
+up. Goose, Qwen Code and `cursor-agent` aren't installed. Usage limits can't be provoked on purpose.
 
 **Findings.**
 - OpenCode 1.2.1's ACP server never answers `session/prompt` when the provider fails (its log says
@@ -82,6 +83,10 @@ can't be provoked on purpose for any of them.
 - With an expired login, Grok's ACP `authenticate` starts its browser OIDC flow, so drivers never call
   it: a signed-out agent fails with `unauthenticated` and the vendor's own sign-in command.
 - Cursor's docs now call the binary `agent`; Grok installs an `agent` too, so we call `cursor-agent`.
+- Grok's ACP approvals follow the user's own grok permission setting, and a client can't turn them
+  back on: `grok agent stdio` has no `--permission-mode`, ignores `_meta.yoloMode: false`, and
+  `GROK_CONFIG` can't set `ui.permission_mode`. Under always-approve, shipwith's plan turns on Grok are
+  not read-only. Open: warn or refuse plan turns there, or cancel a turn on its first write.
 
 **Decisions.** OpenCode runs over `opencode acp` rather than `opencode serve` (HTTP + SSE): a
 ProcessHost carries stdio only and the replay envelope records stdio, and its ACP server has resume and

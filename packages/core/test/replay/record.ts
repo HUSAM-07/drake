@@ -87,8 +87,8 @@ function scrub(v: unknown): unknown {
         k,
         /^(agentId|agentInstanceId|installationId|userId|email)$/.test(k)
           ? `<${k}>`
-          : // The developer's own skills, slash commands and MCP servers: their setup, not the protocol.
-            /^(availableCommands|mcpServers|skills)$/.test(k) && Array.isArray(x) && x.length
+          : // The developer's own skills, slash commands, MCP servers and their tools: their setup, not the protocol.
+            /^(availableCommands|mcpServers|skills|tools)$/.test(k) && Array.isArray(x) && x.length
             ? []
             : scrub(x),
       ]),
@@ -134,8 +134,17 @@ export async function record(r: Recording, version: string): Promise<{ frames: R
   const statuses: string[] = [];
   for (const input of r.inputs) statuses.push((await collectTurn(session.runTurn(input))).status);
   await session.close();
-  const frames = (await host.transcript()).map((f) => scrub(f) as ReplayFrame);
+  const frames = (await host.transcript()).filter((f) => !vendorNotification(f)).map((f) => scrub(f) as ReplayFrame);
   return { frames, statuses };
+}
+
+/**
+ * An ACP extension notification (`_vendor/...`, no id). Drivers ignore them, and they carry the
+ * developer's setup (MCP servers, plugin hooks, settings), so recordings leave them out.
+ */
+function vendorNotification(f: ReplayFrame): boolean {
+  const m = f.kind === "emit_inbound" ? (f.frame as { id?: unknown; method?: unknown }) : null;
+  return !!m && m.id === undefined && typeof m.method === "string" && m.method.startsWith("_");
 }
 
 export async function writeFixture(root: URL, scenario: string, driver: string, frames: ReplayFrame[]): Promise<string> {

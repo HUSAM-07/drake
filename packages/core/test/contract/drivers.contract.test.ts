@@ -48,14 +48,15 @@ type Scenario = "simple" | "multi_turn" | "usage_limit" | "unauthenticated" | "p
  * entry. We never hand-write the frames instead.
  */
 const GEMINI_WORKSPACE = "Gemini CLI 0.23.0 on the recording Mac signs in with a Workspace Google account that needs GOOGLE_CLOUD_PROJECT, so every session/new answers 'Authentication required'";
-const GROK_OUTDATED = "grok 0.2.3 on the recording Mac is refused by xAI (426 Upgrade Required, needs 1.0.13+: `grok update`); see outdated/acp-grok.ndjson";
+const GROK_ALWAYS_APPROVE =
+  "grok 1.0.70 on the recording Mac has `[ui] permission_mode = \"always-approve\"`, so it never sends session/request_permission and writes even in a plan turn; `grok agent stdio` ignores `_meta.yoloMode: false` and GROK_CONFIG for this, so record on a Mac in ask mode";
 const OPENCODE_QUOTA = "OpenCode 1.2.1's free tier is used up on the recording Mac, and its ACP server never answers session/prompt when the provider fails (it logs 'Free usage limit reached' and hangs)";
 const NOT_INSTALLED = "not installed on the recording Mac";
 const NO_USAGE_LIMIT = "a usage limit can't be provoked on purpose; record one when it happens";
 const pendingAll = (why: string): Partial<Record<Scenario, string>> => ({ simple: why, multi_turn: why, usage_limit: why, unauthenticated: why, plan_mode: why, approval: why });
 export const PENDING: Record<string, Partial<Record<Scenario, string>>> = {
   "acp:gemini": { simple: GEMINI_WORKSPACE, plan_mode: GEMINI_WORKSPACE, approval: GEMINI_WORKSPACE, usage_limit: NO_USAGE_LIMIT },
-  "acp:grok": { simple: GROK_OUTDATED, multi_turn: GROK_OUTDATED, plan_mode: GROK_OUTDATED, approval: GROK_OUTDATED, usage_limit: NO_USAGE_LIMIT },
+  "acp:grok": { plan_mode: GROK_ALWAYS_APPROVE, approval: GROK_ALWAYS_APPROVE, usage_limit: NO_USAGE_LIMIT },
   "acp:goose": pendingAll(NOT_INSTALLED),
   "acp:qwen": pendingAll(NOT_INSTALLED),
   opencode: pendingAll(OPENCODE_QUOTA),

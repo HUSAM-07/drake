@@ -43,7 +43,8 @@
       "models": [
         { "id": "grok-4.7", "label": "Grok 4.7", "vendor": "xai", "tier": "frontier", "contextWindow": 256000 },
         { "id": "grok-4.7-build-fast", "label": "Grok 4.7 Fast", "vendor": "xai", "tier": "fast", "contextWindow": 256000 },
-        { "id": "grok-4.6", "label": "Grok 4.6", "vendor": "xai", "tier": "strong", "contextWindow": 256000, "status": "legacy" }
+        { "id": "grok-4.6", "label": "Grok 4.6", "vendor": "xai", "tier": "strong", "contextWindow": 256000, "status": "legacy" },
+        { "id": "grok-4.5", "label": "Grok 4.5", "vendor": "xai", "tier": "strong", "contextWindow": 256000, "status": "legacy" }
       ]
     },
     "acp:goose": { "models": [] },
