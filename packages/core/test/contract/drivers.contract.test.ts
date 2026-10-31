@@ -11,6 +11,8 @@ import {
   FLAVOR_IDS,
   LLMError,
   makeShipwithDriver,
+  parseResetAt,
+  validateCatalog,
   collectStream,
   type AgentDriverInfo,
   type AgentEvent,
@@ -18,15 +20,17 @@ import {
   type ApiLlmSpec,
   type ChatRequest,
   type ChatResult,
+  type DriverId,
   type LLM,
   type ProcessHost,
   type TurnInput,
 } from "../../src";
 import { replayHost } from "../replay/host";
+import { fixtureName, RECORDINGS } from "../replay/record";
 import { writeScenarioFixtures } from "../replay/scenarios";
 
 const ROOT = new URL("../fixtures/drivers/", import.meta.url);
-const fixturePath = (scenario: string, driver: string) => new URL(`${scenario}/${driver}.ndjson`, ROOT);
+const fixturePath = (scenario: string, driver: string) => new URL(`${scenario}/${fixtureName(driver)}.ndjson`, ROOT);
 const fixture = (scenario: string, driver: string) => readFileSync(fixturePath(scenario, driver), "utf8");
 const has = (scenario: string, driver: string) => existsSync(fixturePath(scenario, driver));
 
@@ -34,6 +38,30 @@ const registry = defaultRuntime();
 const agents = registry.list().filter((d): d is AgentDriverInfo => d.family === "agent");
 const apis = registry.list().filter((d): d is ApiDriverInfo => d.family === "api");
 const BUILD: TurnInput = { prompt: "build it", mode: "build" };
+
+type Scenario = "simple" | "multi_turn" | "usage_limit" | "unauthenticated" | "plan_mode" | "approval";
+
+/**
+ * Required fixtures (06-testing.md §2.1) we couldn't record yet, and why. A missing fixture must be
+ * listed here, and a listed one must still be missing, so nothing is dropped silently. Each is a
+ * pending live check: run test/replay/record.test.ts once the CLI can finish a turn, then delete the
+ * entry. We never hand-write the frames instead.
+ */
+const GEMINI_WORKSPACE = "Gemini CLI 0.23.0 on the recording Mac signs in with a Workspace Google account that needs GOOGLE_CLOUD_PROJECT, so every session/new answers 'Authentication required'";
+const GROK_ALWAYS_APPROVE =
+  "grok 1.0.70 on the recording Mac has `[ui] permission_mode = \"always-approve\"`, so it never sends session/request_permission and writes even in a plan turn; `grok agent stdio` ignores `_meta.yoloMode: false` and GROK_CONFIG for this, so record on a Mac in ask mode";
+const OPENCODE_QUOTA = "OpenCode 1.2.1's free tier is used up on the recording Mac, and its ACP server never answers session/prompt when the provider fails (it logs 'Free usage limit reached' and hangs)";
+const NOT_INSTALLED = "not installed on the recording Mac";
+const NO_USAGE_LIMIT = "a usage limit can't be provoked on purpose; record one when it happens";
+const pendingAll = (why: string): Partial<Record<Scenario, string>> => ({ simple: why, multi_turn: why, usage_limit: why, unauthenticated: why, plan_mode: why, approval: why });
+export const PENDING: Record<string, Partial<Record<Scenario, string>>> = {
+  "acp:gemini": { simple: GEMINI_WORKSPACE, plan_mode: GEMINI_WORKSPACE, approval: GEMINI_WORKSPACE, usage_limit: NO_USAGE_LIMIT },
+  "acp:grok": { plan_mode: GROK_ALWAYS_APPROVE, approval: GROK_ALWAYS_APPROVE, usage_limit: NO_USAGE_LIMIT },
+  "acp:goose": pendingAll(NOT_INSTALLED),
+  "acp:qwen": pendingAll(NOT_INSTALLED),
+  opencode: pendingAll(OPENCODE_QUOTA),
+  cursor: pendingAll(NOT_INSTALLED),
+};
 const CWD = "/tmp/shipwith-convert/work";
 
 /** Runs one or more turns of a driver against a host and returns each turn's events and result. */
@@ -80,7 +108,7 @@ function toolHost(): ProcessHost & { execs: string[] } {
 const call = (id: string, name: string, args: unknown) => ({ id, type: "function" as const, function: { name, arguments: JSON.stringify(args) } });
 
 /** Each agent driver's scenarios as host + inputs (+ a model for the harness). */
-function scenario(info: AgentDriverInfo, name: "simple" | "multi_turn" | "usage_limit" | "unauthenticated" | "plan_mode"): { host: ProcessHost & { execs: string[] }; inputs: TurnInput[]; llm?: () => LLM } {
+function scenario(info: AgentDriverInfo, name: Exclude<Scenario, "approval">): { host: ProcessHost & { execs: string[] }; inputs: TurnInput[]; llm?: () => LLM } {
   if (info.id === "shipwith") {
     const inputs = name === "multi_turn" ? [{ prompt: "spec it", mode: "plan" as const }, BUILD] : name === "plan_mode" ? [{ prompt: "spec it", mode: "plan" as const }] : [BUILD];
     const replies: Record<typeof name, (Partial<ChatResult> | Error)[]> = {
@@ -92,6 +120,9 @@ function scenario(info: AgentDriverInfo, name: "simple" | "multi_turn" | "usage_
     };
     return { host: toolHost(), inputs, llm: model(replies[name]) };
   }
+  // Recorded drivers replay with the prompts they were recorded with (test/replay/record.ts).
+  const recorded = info.id === "claude-code" || info.id === "codex" ? null : RECORDINGS(info.id as DriverId).find((r) => r.scenario === name);
+  if (recorded) return { host: replayHost(fixture(name, info.id), { cwd: CWD }), inputs: recorded.inputs };
   const inputs = name === "multi_turn" ? [{ prompt: "spec it", mode: "plan" as const }, BUILD] : name === "plan_mode" ? [{ prompt: "spec it", mode: "plan" as const }] : name === "simple" && info.id === "claude-code" ? [{ prompt: "Fix the checkout bug", mode: "build" as const }] : name === "simple" ? [{ prompt: "do it", mode: "build" as const }] : [BUILD];
   if (name === "multi_turn" && info.id === "claude-code") inputs.splice(1, 1, { prompt: "build it", mode: "build" });
   return { host: replayHost(fixture(name, info.id), { cwd: CWD }), inputs };
@@ -106,27 +137,51 @@ describe("fixtures", () => {
 describe.each(agents)("$id contract", (info) => {
   const caps = info.capabilities;
   const replayed = info.id !== "shipwith";
+  const pending = PENDING[info.id] ?? {};
+  /** Replayed drivers skip a scenario whose recording is pending. */
+  const missing = (s: Scenario) => replayed && !has(s, info.id);
 
   it("declares capabilities that its fixtures exercise", () => {
     if (!replayed) return;
-    for (const s of ["simple", "usage_limit", "unauthenticated"]) expect(has(s, info.id), `${s}/${info.id}.ndjson`).toBe(true);
-    if (caps.sessions.resume) expect(has("multi_turn", info.id)).toBe(true);
-    if (caps.planning.planMode) expect(has("plan_mode", info.id)).toBe(true);
-    if (caps.approvals.structured) expect(has("approval", info.id)).toBe(true);
+    const required: Scenario[] = ["simple", "usage_limit", "unauthenticated", "plan_mode"];
+    if (caps.sessions.resume) required.push("multi_turn");
+    if (caps.approvals.structured) required.push("approval");
+    for (const s of required) expect(has(s, info.id) || !!pending[s], `${s}/${fixtureName(info.id)}.ndjson is missing and not listed in PENDING`).toBe(true);
+    for (const s of Object.keys(pending) as Scenario[]) expect(has(s, info.id), `${s}/${fixtureName(info.id)}.ndjson exists: drop it from PENDING`).toBe(false);
     // A host it can't run on would be a lie in the registry.
     expect(info.hosts.length).toBeGreaterThan(0);
   });
 
-  it("probe has no side effects", async () => {
-    const host = replayHost([{ kind: "meta", driver: info.id, protocol: "probe", version: "unknown", scenario: "probe", source: "converted" }], {
-      execs: { "claude --version": { stdout: "2.1.0 (Claude Code)" }, "claude auth status": { stdout: '{"loggedIn":true}' }, "codex --version": { stdout: "codex-cli 0.98.0" }, "codex login status": { stdout: "Logged in using ChatGPT" } },
-    });
-    await info.driver.probe(host);
-    // Only version and status reads: never a login, never a spawned session.
-    for (const cmd of host.execs) expect(cmd).toMatch(/^(claude|codex) (--version|auth status|login status)$/);
+  it("is listed in the bundled model catalog", () => {
+    // The shipwith harness runs on api connections, whose models it lists.
+    if (!replayed) return;
+    const catalog = validateCatalog(JSON.parse(readFileSync(new URL("../../../../apps/server/src/connections/catalog.json", import.meta.url), "utf8")));
+    expect(catalog?.drivers[info.id], `catalog.json has no "${info.id}"`).toBeDefined();
   });
 
-  it("simple turn: events are upserts with stable ids", async () => {
+  it("probe has no side effects", async () => {
+    const host = replayHost([{ kind: "meta", driver: info.id, protocol: "probe", version: "unknown", scenario: "probe", source: "converted" }], {
+      execs: {
+        "claude --version": { stdout: "2.1.0 (Claude Code)" },
+        "claude auth status": { stdout: '{"loggedIn":true}' },
+        "codex --version": { stdout: "codex-cli 0.98.0" },
+        "codex login status": { stdout: "Logged in using ChatGPT" },
+        "gemini --version": { stdout: "0.23.0" },
+        "grok --version": { stdout: "grok 0.2.3 (14d81fd875e) [stable]" },
+        "goose --version": { stdout: "1.9.0" },
+        "qwen --version": { stdout: "0.1.0" },
+        "opencode --version": { stdout: "1.2.1" },
+        "cursor-agent --version": { stdout: "2025.10.28" },
+        "cursor-agent status": { stdout: "Logged in" },
+      },
+    });
+    const status = await info.driver.probe(host);
+    // Only version and status reads: never a login, never a spawned session (spawns throw here).
+    for (const cmd of host.execs) expect(cmd).toMatch(/^[a-z-]+ (--version|auth status|login status|status)$/);
+    if (replayed) expect(status.installed).toBe(true);
+  });
+
+  it.skipIf(missing("simple"))("simple turn: events are upserts with stable ids", async () => {
     const s = scenario(info, "simple");
     const [{ events, turn }] = await run(info, s.host, s.inputs, s.llm);
     expect(turn.status).toBe("completed");
@@ -146,7 +201,7 @@ describe.each(agents)("$id contract", (info) => {
     if (replayed) expect((s.host as ReturnType<typeof replayHost>).done()).toBe(true);
   });
 
-  it.skipIf(!caps.sessions.resume)("multi turn resumes the same session", async () => {
+  it.skipIf(!caps.sessions.resume || missing("multi_turn"))("multi turn resumes the same session", async () => {
     const s = scenario(info, "multi_turn");
     const turns = await run(info, s.host, s.inputs, s.llm);
     expect(turns.map((t) => t.turn.status)).toEqual(["completed", "completed"]);
@@ -157,7 +212,7 @@ describe.each(agents)("$id contract", (info) => {
     expect((s.host as ReturnType<typeof replayHost>).done()).toBe(true);
   });
 
-  it.skipIf(!caps.turns.interrupt)("interrupt before the first event is a race, not a crash", async () => {
+  it.skipIf(!caps.turns.interrupt || missing("simple"))("interrupt before the first event is a race, not a crash", async () => {
     const s = scenario(info, "simple");
     const driver = s.llm ? makeShipwithDriver(s.llm) : info.driver;
     const session = driver.openSession({ host: s.host, cwd: CWD, llm: s.llm ? { apiKey: "k", baseUrl: "https://x", model: "m" } : null });
@@ -168,31 +223,34 @@ describe.each(agents)("$id contract", (info) => {
     await session.close();
   });
 
-  it("usage limit maps to {reason: 'usage_limit', resetAt}", async () => {
+  it.skipIf(missing("usage_limit"))("usage limit maps to {reason: 'usage_limit', resetAt}", async () => {
     const s = scenario(info, "usage_limit");
     const [{ turn }] = await run(info, s.host, s.inputs, s.llm);
     expect(turn.status).toBe("failed");
     expect(turn.failure?.reason).toBe("usage_limit");
     // When the vendor says it lifts: an epoch (Claude Code), "try again in…" (Codex), Retry-After (HTTP).
-    expect(turn.failure?.resetAt).toBeGreaterThan(0);
+    // A vendor that doesn't say (Gemini's "Rate limit exceeded. Try again later.") gets none, never a guess.
+    if (!replayed || parseResetAt(fixture("usage_limit", info.id)) !== null) expect(turn.failure?.resetAt).toBeGreaterThan(0);
+    else expect(turn.failure?.resetAt).toBeUndefined();
   });
 
-  it("unauthenticated maps to {reason: 'unauthenticated'}", async () => {
+  it.skipIf(missing("unauthenticated"))("unauthenticated maps to {reason: 'unauthenticated'}", async () => {
     const s = scenario(info, "unauthenticated");
     const [{ turn }] = await run(info, s.host, s.inputs, s.llm);
     expect(turn.status).toBe("failed");
     expect(turn.failure?.reason).toBe("unauthenticated");
   });
 
-  it("error text is redacted before it leaves the driver", async () => {
+  it.skipIf(missing("unauthenticated"))("error text is redacted before it leaves the driver", async () => {
     const s = scenario(info, "unauthenticated");
     const [{ events, turn }] = await run(info, s.host, s.inputs, s.llm);
     const out = JSON.stringify([events, turn]);
     expect(out).not.toMatch(/sk-(ant-api03|proj)-[A-Za-z0-9]{8}/);
-    expect(turn.error).toMatch(/\[redacted\]/);
+    // Real recordings carry a key only when the vendor echoed one; when it did, it's gone.
+    if (!replayed || /sk-|AIza|Bearer /.test(fixture("unauthenticated", info.id))) expect(turn.error).toMatch(/\[redacted\]/);
   });
 
-  it("plan mode makes no writes", async () => {
+  it.skipIf(missing("plan_mode"))("plan mode makes no writes", async () => {
     const s = scenario(info, "plan_mode");
     const [{ turn }] = await run(info, s.host, s.inputs, s.llm);
     expect(turn.status).toBe("completed");
