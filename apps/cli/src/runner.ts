@@ -13,11 +13,25 @@ import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from 
 import { readFile } from "node:fs/promises";
 import { hostname, homedir, platform } from "node:os";
 import { join } from "node:path";
-import { agentProbe, defaultDrivers, probeLocalModelServers, probesDiffer, RUNNER_PROTOCOL, runChatJob, runCodingJob, splitLines, type AgentProbe, type ChatJob, type CodingJob, type ProcessHandle, type ProcessHost, type RunnerMessage, type ServerToRunner } from "@shipwith/core";
+import { agentProbe, defaultDrivers, isEphemeral, probeLocalModelServers, probesDiffer, RUNNER_LIMITS, RUNNER_PROTOCOL, runChatJob, runCodingJob, splitLines, type AgentProbe, type ChatJob, type CodingJob, type ProcessHandle, type ProcessHost, type RunnerMessage, type ServerToRunner } from "@shipwith/core";
 import { configDir, forgetRunnerCredential, loadRunnerCredential, saveRunnerCredential, type Config, type RunnerCredential } from "./client";
 import { VERSION } from "./version";
 
 const STDERR_KEEP = 8000;
+
+/** The hub answers this itself (no Durable Object wakes up); no answer for LIVENESS_MS means the socket is dead. */
+const PING = '{"type":"ping"}';
+const PONG = '{"type":"pong"}';
+const PING_MS = 15_000;
+const LIVENESS_MS = 45_000;
+/** Reconnects wait up to this long (jittered, so a server restart isn't met by every runner at once). */
+const MAX_BACKOFF_MS = 10_000;
+/** What waits for the next connection while there's none: every result, and up to this many events. */
+const OUTBOX_EVENTS = 1000;
+/** A sent result is sent again after a reconnect for this long, in case it went down a dying socket. */
+const RESEND_RESULTS_MS = 3 * 60_000;
+/** How often the agents are probed again (a sign-in, an update); shipwith can also ask any time. */
+const WATCH_MS = 5 * 60_000;
 
 /**
  * What agents and builds may see of this machine's environment: system basics, the agents' own
@@ -175,19 +189,45 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
   let online = false;
   const status = (on = online) => opts.onStatus?.({ online: (online = on), active: activeIds().length });
   let backoff = 1000;
-  let sendNow: (m: RunnerMessage) => void = () => {};
+
+  /** The open socket, once its hello has gone (the server drops anything before it). */
+  let deliver: ((m: RunnerMessage) => void) | null = null;
+  /** Messages waiting for the next hello: results always, events up to a cap; drafts and deltas don't wait. */
+  const outbox: RunnerMessage[] = [];
+  /**
+   * Results sent lately, by job id, which may have gone down a dying socket: every hello lists
+   * their jobs as held (so the server keeps them for the result) and sends them again. The server
+   * ignores a result for a job that's already done.
+   */
+  const recentResults = new Map<string, { m: RunnerMessage; at: number }>();
+  const recent = () => {
+    for (const [id, r] of recentResults) if (Date.now() - r.at > RESEND_RESULTS_MS) recentResults.delete(id);
+    return recentResults;
+  };
+  const sendNow = (m: RunnerMessage) => {
+    if (m.type === "result") recent().set(m.jobId, { m, at: Date.now() });
+    if (deliver) return deliver(m);
+    if (m.type === "result") return; // the next hello sends it
+    if (m.type === "event" && isEphemeral(m.event)) return;
+    outbox.push(m);
+    if (outbox.length > OUTBOX_EVENTS) outbox.shift();
+  };
 
   // Probes have no side effects: version and status commands, GETs to local model servers.
   const probe = async (): Promise<AgentProbe[]> => [...(await Promise.all(drivers.forHost("node").map(async (d) => agentProbe(d.id, await d.probe(host))))), ...(await probeLocalModelServers())];
-  let reported: AgentProbe[] = [];
+  /** What shipwith was last told; null until the first probe. */
+  let reported: AgentProbe[] | null = null;
+  /** Started now, so the first probes run while the ticket and the socket are on their way. */
+  const firstProbe = probe();
+  /** The first hello waits for the probes (shipwith routes by them); a reconnect sends the last ones and checks after. */
   const hello = async (): Promise<Extract<RunnerMessage, { type: "hello" }>> => {
-    reported = await probe();
-    return { type: "hello", protocol: RUNNER_PROTOCOL, name, platform: platform(), version: VERSION, drivers: [], agents: reported.map((a) => ({ ...a, supported: true })), active: activeIds() };
+    reported ??= await firstProbe;
+    return { type: "hello", protocol: RUNNER_PROTOCOL, name, platform: platform(), version: VERSION, drivers: [], agents: reported.map((a) => ({ ...a, supported: true })), active: [...new Set([...activeIds(), ...[...recent().keys()].reverse()])].slice(0, RUNNER_LIMITS.active) };
   };
   /** Sends `status` when the agents changed (or always, when the server asked). */
   const sendStatus = async (send: (m: RunnerMessage) => void, force: boolean) => {
     const now = await probe();
-    if (!force && !probesDiffer(now, reported)) return;
+    if (!force && reported && !probesDiffer(now, reported)) return;
     reported = now;
     send({ type: "status", agents: now.map((a) => ({ ...a, supported: true })) });
   };
@@ -210,17 +250,39 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
         };
         let beat: ReturnType<typeof setInterval> | null = null;
         let watch: ReturnType<typeof setInterval> | null = null;
+        let live: ReturnType<typeof setInterval> | null = null;
+        let heard = Date.now();
+        let ended = false;
+        // Once per socket: a dead one's late close event must not touch the next connection.
         const finish = (r: { code: number; reason: string }) => {
-          if (beat) clearInterval(beat);
-          if (watch) clearInterval(watch);
+          if (ended) return;
+          ended = true;
+          deliver = null;
+          for (const t of [beat, watch, live]) if (t) clearInterval(t);
           resolve(r);
         };
         ws.addEventListener("open", async () => {
           backoff = 1000;
-          sendNow = send;
-          status(true);
+          heard = Date.now();
+          // After a sleep or a network change the socket can stay "open" with nothing behind it: ping, and give up on silence.
+          live = setInterval(() => {
+            if (Date.now() - heard < LIVENESS_MS) {
+              if (ws.readyState === WebSocket.OPEN) ws.send(PING);
+              return;
+            }
+            log(`No answer from shipwith for ${LIVENESS_MS / 1000}s.`);
+            ws.close();
+            finish({ code: 1006, reason: "no answer" });
+          }, PING_MS);
+          const cached = reported !== null;
           const h = await hello();
+          if (ended || ws.readyState !== WebSocket.OPEN) return;
           send(h);
+          // Only now: the server ignores a runner's events and results until its hello.
+          deliver = send;
+          for (const m of [...outbox.splice(0), ...[...recent().values()].map((r) => r.m)]) send(m);
+          status(true);
+          if (cached) void sendStatus(send, false).catch(() => {});
           log(`Connected to ${cfg.server} as runner "${name}" (${concurrency === 1 ? "one job at a time" : `${concurrency} jobs at a time`}).`);
           for (const a of h.agents) {
             if (!a.installed && a.id.includes(":")) continue; // local model servers that aren't running
@@ -230,11 +292,17 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
           }
           log("Waiting for work. Leave this running; Ctrl+C to stop.");
           // Heartbeats keep the leases on held jobs; without them shipwith hands the work to another runner.
-          beat = setInterval(() => send({ type: "heartbeat", active: activeIds() }), 20_000);
-          // A sign-in or update on this machine shows up within a minute, without a reconnect.
-          watch = setInterval(() => void sendStatus(send, false).catch(() => {}), 60_000);
+          // With none held there's nothing to keep, and a beat would only wake the server.
+          beat = setInterval(() => {
+            if (activeIds().length) send({ type: "heartbeat", active: activeIds() });
+          }, 20_000);
+          // A sign-in or update on this machine shows up without a reconnect.
+          watch = setInterval(() => void sendStatus(send, false).catch(() => {}), WATCH_MS);
         });
         ws.addEventListener("message", async (ev) => {
+          if (ended) return;
+          heard = Date.now();
+          if (ev.data === PONG) return;
           let m: ServerToRunner;
           try {
             m = JSON.parse(String(ev.data));
@@ -275,7 +343,7 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
           // close follows
         });
       });
-      sendNow = () => {};
+      deliver = null;
       status(false);
       if (closed.code === 4426) throw new RunnerError(closed.reason || "This shipwith CLI is out of date. Run: npx shipwith@latest runner", "outdated");
       if (closed.code === 4401) {
@@ -283,9 +351,10 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
         throw new RunnerError("This runner was removed from shipwith. Run `npx shipwith@latest runner` again to add it back.", "revoked");
       }
     }
-    log(`Disconnected. Reconnecting in ${Math.round(backoff / 1000)}s…`);
-    await new Promise((r) => setTimeout(r, backoff));
-    backoff = Math.min(backoff * 2, 30_000);
+    const wait = backoff / 2 + (Math.random() * backoff) / 2;
+    log(`Disconnected. Reconnecting in ${Math.max(1, Math.round(wait / 1000))}s…`);
+    await new Promise((r) => setTimeout(r, wait));
+    backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
   }
 
   /** Starts waiting jobs while there are free slots and their worktree isn't busy. */

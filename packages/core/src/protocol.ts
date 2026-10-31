@@ -23,6 +23,8 @@ export type ServerEvent =
   /** Messages waiting for a running agent's next step changed; clients refetch them. */
   | { type: "inbox.updated"; botId: string }
   | { type: "run.status"; botId: string; run: RunRecord }
+  /** The reply the bot's agent is writing, so far (the whole text each time). Not stored: the finished message follows. */
+  | { type: "message.draft"; botId: string; id: string; text: string }
   /**
    * `failover`: the run's role moved off a link that failed (a usage limit, a sign-out) onto the
    * next one (`to` null: none was left). The run status row says so.

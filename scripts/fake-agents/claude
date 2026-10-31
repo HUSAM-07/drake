@@ -59,6 +59,17 @@ if (flag("--mcp-config") && flag("--append-system-prompt") !== null) {
   const how = resume ? `resumed ${resume}` : /Earlier in this conversation/.test(prompt) ? "fresh, primed" : "fresh";
   said.push(`Claude Code here (${how}; ${tools.length} shipwith tools; persona ${persona.length > 0 ? "on" : "off"}; approvals via ${ask ?? "none"}).`);
   const text = said.join(" ");
+  // With --include-partial-messages the real binary streams the text first, as stream events.
+  if (args.includes("--include-partial-messages")) {
+    const se = (event) => out({ type: "stream_event", event });
+    se({ type: "message_start", message: { id: "c3" } });
+    se({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
+    const half = Math.ceil(text.length / 2);
+    for (const part of [text.slice(0, half), text.slice(half)]) {
+      se({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: part } });
+      await new Promise((r) => setTimeout(r, 250)); // longer than the runner's 100 ms, so each part streams
+    }
+  }
   out({ type: "assistant", message: { id: "c3", content: [{ type: "text", text }] } });
   out({ type: "result", subtype: "success", is_error: false, result: text, session_id: session, total_cost_usd: 0.02, usage: { input_tokens: 1200, output_tokens: 80, cache_read_input_tokens: 600, cache_creation_input_tokens: 0 } });
   process.exit(0);

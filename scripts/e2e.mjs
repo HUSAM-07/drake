@@ -652,6 +652,11 @@ async function subscriptionChecks() {
   const { spawn } = await import("node:child_process");
   const notes = async (botId) => (await api("GET", `/api/bots/${botId}/messages?limit=50`)).json;
   const reply = async (botId, since) => [...(await notes(botId))].reverse().find((e) => e.kind === "assistant" && e.visible && e.createdAt >= since)?.text ?? "";
+  // This suite's own realtime socket: the reply streams to the chat as drafts.
+  const live = [];
+  const rt = new WebSocket(`${BASE.replace(/^http/, "ws")}/api/realtime?ticket=${encodeURIComponent((await api("POST", "/api/socket-ticket", { client: "web" })).json.ticket)}`);
+  rt.onmessage = (m) => live.push(JSON.parse(m.data));
+  await until(() => live.some((e) => e.type === "hello"), "realtime hello");
 
   const bot = (await api("POST", "/api/bots", { name: "Plan Claude", provider: "claude-code", model: "sonnet" })).json;
   ok(bot.provider === "claude-code" && bot.model === "sonnet", "a bot can run on the Claude plan");
@@ -687,6 +692,9 @@ async function subscriptionChecks() {
     if (process.env.E2E_DEBUG) console.log(text, run.steps);
     // The "hello" sent while no runner was up is earlier conversation, so the fresh session is primed with it.
     ok(run.status === "completed" && /Claude Code here \(fresh, primed;/.test(text) && run.steps === 1, "a chat message is answered by the user's own Claude Code (a fresh session, primed with what came before)");
+    const drafts = live.filter((e) => e.type === "message.draft" && e.botId === bot.id).map((e) => e.text);
+    ok(drafts.length >= 2 && drafts.every((d) => text.startsWith(d.trim())) && drafts.at(-1).trim() === text, "the reply streamed to the chat as it was written (drafts, then the finished message)");
+    ok(!(await notes(bot.id)).some((e) => e.kind === "assistant" && e.createdAt >= since && e.text !== text), "drafts aren't stored: the transcript has only the finished reply");
     ok(/approvals via mcp__shipwith__approve/.test(text) && /persona on/.test(text) && /\d{2,} shipwith tools/.test(text), "it gets the bot's persona, shipwith's tools over MCP, and shipwith's approval tool");
     ok(run.usage.cost === 0 && run.usage.promptTokens === 1800 && run.usage.completionTokens === 80, "the turn's tokens are recorded, at no cost (it's on the plan)");
     ok(readdirSync(join(home, "work", "chat", bot.id)).every((f) => !f.includes("mcp")), "the run's MCP token file is gone after the turn");
@@ -751,6 +759,7 @@ async function subscriptionChecks() {
     runner.kill();
   }
   await until(async () => !(await api("GET", "/api/providers")).json["claude-code"]?.connected, "runner disconnects", 10000);
+  rt.close();
   await api("DELETE", `/api/bots/${bot.id}`);
   // Leave the account as it was: the coding checks start with no runners.
   for (const r of (await api("GET", "/api/runners")).json.filter((r) => r.name === "e2e-plan")) await api("DELETE", `/api/runners/${r.id}`);

@@ -98,6 +98,8 @@ class CodexSession implements AgentSession {
 
   private async drive(input: TurnInput, out: Channel<AgentEvent>): Promise<void> {
     let lastMessage = "";
+    /** Agent messages being written, by item id: Codex streams their text as deltas. */
+    const drafts = new Map<string, string>();
     try {
       if (!this.proc) await this.start();
       if (this.sessionId) out.push({ type: "session.updated", sessionId: this.sessionId, model: this.opts.model ?? undefined });
@@ -122,6 +124,13 @@ class CodexSession implements AgentSession {
               if (e) out.push(e);
               break;
             }
+            case "item/agentMessage/delta":
+              if (p.itemId && typeof p.delta === "string") {
+                const text = (drafts.get(p.itemId) ?? "") + p.delta;
+                drafts.set(p.itemId, text);
+                if (text.trim()) out.push({ type: "message.updated", id: p.itemId, text, done: false });
+              }
+              break;
             case "item/commandExecution/outputDelta":
               if (p.itemId && p.delta) out.push({ type: "output.delta", itemId: p.itemId, delta: p.delta });
               break;
@@ -190,7 +199,7 @@ export const codexDriver: AgentDriver = {
     approvals: { structured: true, modes: ["plan", "auto"] },
     planning: { planMode: true, emitsPlan: true, questions: false },
     context: { systemPrompt: "none", mcpTools: false, images: false },
-    streaming: { text: false, reasoning: false, toolOutput: true },
+    streaming: { text: true, reasoning: false, toolOutput: true },
   },
 
   async probe(host: ProcessHost): Promise<DriverStatus> {

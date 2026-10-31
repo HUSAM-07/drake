@@ -2,7 +2,7 @@
 // runs (the user's own machine through the shipwith CLI runner, or their cloud Computer), and the
 // one function both hosts run for a job. The server keeps the state machine (AccountHub) and does
 // what needs our credentials (opening the PR, managed deploys); hosts do what needs the code.
-import { AGENT_MCP_SERVER, collectTurn, type AgentEvent, type DriverId, type DriverRegistry, type DriverStatus, type JobLlm, type RunFailure } from "./adapters/agent";
+import { AGENT_MCP_SERVER, collectTurn, throttleDrafts, type AgentEvent, type DriverId, type DriverRegistry, type DriverStatus, type JobLlm, type RunFailure } from "./adapters/agent";
 import type { AgentProbe } from "./runtime/types";
 import { buildArtifact } from "./adapters/build";
 import type { BuildArtifact, DeployApp, DeployKind, DeployResult } from "./adapters/deploy";
@@ -512,6 +512,15 @@ async function hostStep(job: ArtifactJob | DeployJob, worktree: string, ctx: Hos
 
 /** Runs one job on a host. Used by the CLI runner (node host) and the Computer (container host). */
 export async function runCodingJob(job: CodingJob, ctx: HostCtx): Promise<JobResult> {
+  const drafts = throttleDrafts(ctx.emit);
+  try {
+    return await codingJob(job, { ...ctx, emit: drafts.emit });
+  } finally {
+    await drafts.drain();
+  }
+}
+
+async function codingJob(job: CodingJob, ctx: HostCtx): Promise<JobResult> {
   try {
     if (job.op === "cleanup") return await cleanup(job, ctx);
     const worktree = await prepareWorktree(ctx.host, ctx.root, job);
@@ -535,6 +544,15 @@ export const AGENT_MCP_TOOL_TIMEOUT_MS = 16 * 60_000;
  * cleared history) is retried once as a fresh one, primed with the conversation so far.
  */
 export async function runChatJob(job: ChatJob, ctx: HostCtx): Promise<JobResult> {
+  const drafts = throttleDrafts(ctx.emit);
+  try {
+    return await chatJob(job, { ...ctx, emit: drafts.emit });
+  } finally {
+    await drafts.drain();
+  }
+}
+
+async function chatJob(job: ChatJob, ctx: HostCtx): Promise<JobResult> {
   if (job.driver !== "claude-code") return { ok: false, error: "Only Claude Code answers chat on a plan so far" };
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(job.botId)) return { ok: false, error: "Refusing an unexpected bot id" };
   if (job.resume && !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(job.resume)) return { ok: false, error: "Refusing an unexpected session id" };
@@ -543,10 +561,9 @@ export async function runChatJob(job: ChatJob, ctx: HostCtx): Promise<JobResult>
   const cwd = chatPath(ctx.root, job.botId);
   const mcpConfigPath = `${cwd}/.shipwith-mcp-${job.jobId}.json`;
   try {
-    await sh(ctx.host, `mkdir -p ${shq(cwd)}`);
     // The run's token goes in a file only this user can read, never on a command line.
     const config = JSON.stringify({ mcpServers: { [AGENT_MCP_SERVER]: { type: "http", url: job.mcp.url, headers: { Authorization: `Bearer ${job.mcp.token}` } } } });
-    const w = await ctx.host.spawn("sh", ["-c", `umask 077 && cat > ${shq(mcpConfigPath)}`], { cwd });
+    const w = await ctx.host.spawn("sh", ["-c", `mkdir -p ${shq(cwd)} && umask 077 && cat > ${shq(mcpConfigPath)}`]);
     await w.write(config);
     await w.closeStdin();
     if ((await w.exited) !== 0) throw new Error("Couldn't write the agent's MCP config");

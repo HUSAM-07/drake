@@ -2,8 +2,9 @@
 // key through Anthropic's own flow (on their machine, or in their Computer). We never see or keep
 // their credentials; we only start the binary and read its stream-json output.
 //
-// One process per turn: `claude -p <prompt> --output-format stream-json --verbose`, continuing the
-// conversation with `--resume <session_id>`. plan turns use `--permission-mode plan` (read-only);
+// One process per turn: `claude -p <prompt> --output-format stream-json --verbose
+// --include-partial-messages`, continuing the conversation with `--resume <session_id>`. The
+// partial messages stream the reply's text as drafts while it's written. plan turns use `--permission-mode plan` (read-only);
 // build turns accept edits and may run the listed tools inside the worktree.
 import { AGENT_MCP_SERVER, AGENT_READ_TOOLS, type AgentDriver, type AgentEvent, type AgentSession, type DriverStatus, type ItemKind, type SessionOptions, type TurnInput } from "../agent";
 import { Channel, type ProcessHandle, type ProcessHost } from "../process";
@@ -33,8 +34,10 @@ function resultText(content: unknown): string {
 const MAX_SYSTEM = 100_000;
 
 export function claudeArgs(input: TurnInput, opts: Pick<SessionOptions, "model" | "denyPaths" | "chat" | "mcpConfigPath">, resume: string | null): string[] {
-  const args = ["-p", input.prompt, "--output-format", "stream-json", "--verbose"];
+  const args = ["-p", input.prompt, "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
   if (opts.chat) {
+    // Only shipwith's MCP server: the user's own (~/.claude, some started with npx) would start on every turn.
+    args.push("--strict-mcp-config");
     // shipwith's tools are reviewed by shipwith when they're called, so they never prompt here.
     // Anything else that would prompt (a shell command, an edit) asks shipwith's approval tool.
     args.push("--mcp-config", opts.chat.mcpConfigPath, "--append-system-prompt", opts.chat.system.slice(0, MAX_SYSTEM));
@@ -54,8 +57,30 @@ export function claudeArgs(input: TurnInput, opts: Pick<SessionOptions, "model" 
   return args;
 }
 
-/** Maps one stream-json line to events. `items` remembers tool calls so results can update them. */
-export function mapClaudeLine(line: string, items: Map<string, { kind: ItemKind; name: string; detail: string }>): { events: AgentEvent[]; sessionId?: string } {
+/**
+ * The text blocks of the message being written. Claude sends a message's blocks one per
+ * `assistant` line, after their partial `stream_event`s; counting the text blocks of each message
+ * gives a draft and its finished block the same id.
+ */
+export interface ClaudeStream {
+  message: string;
+  drafts: Map<number, { id: string; text: string }>;
+  started: number;
+  finished: number;
+}
+
+export const claudeStream = (): ClaudeStream => ({ message: "", drafts: new Map(), started: 0, finished: 0 });
+
+function startMessage(stream: ClaudeStream, id: string) {
+  Object.assign(stream, { message: id, started: 0, finished: 0 });
+  stream.drafts.clear();
+}
+
+/**
+ * Maps one stream-json line to events. `items` remembers tool calls so results can update them;
+ * `stream` follows the message being written.
+ */
+export function mapClaudeLine(line: string, items: Map<string, { kind: ItemKind; name: string; detail: string }>, stream: ClaudeStream = claudeStream()): { events: AgentEvent[]; sessionId?: string } {
   let msg: any;
   try {
     msg = JSON.parse(line);
@@ -66,9 +91,25 @@ export function mapClaudeLine(line: string, items: Map<string, { kind: ItemKind;
   if (msg.type === "system" && msg.subtype === "init") {
     return { events: [{ type: "session.updated", sessionId: msg.session_id, model: msg.model }], sessionId: msg.session_id };
   }
+  if (msg.type === "stream_event") {
+    const e = msg.event ?? {};
+    if (e.type === "message_start") startMessage(stream, String(e.message?.id ?? "m"));
+    if (e.type === "content_block_start" && e.content_block?.type === "text") stream.drafts.set(e.index, { id: `${stream.message}:${stream.started++}`, text: "" });
+    const draft = stream.drafts.get(e.index);
+    if (e.type === "content_block_delta" && e.delta?.type === "text_delta" && draft && typeof e.delta.text === "string") {
+      draft.text += e.delta.text;
+      if (draft.text.trim()) events.push({ type: "message.updated", id: draft.id, text: draft.text, done: false });
+    }
+    return { events };
+  }
   if (msg.type === "assistant" && Array.isArray(msg.message?.content)) {
-    msg.message.content.forEach((block: any, i: number) => {
-      if (block.type === "text" && block.text?.trim()) events.push({ type: "message.updated", id: `${msg.message.id ?? "m"}:${i}`, text: block.text, done: true });
+    const id = String(msg.message.id ?? "m");
+    if (id !== stream.message) startMessage(stream, id);
+    msg.message.content.forEach((block: any) => {
+      if (block.type === "text") {
+        const n = stream.finished++;
+        if (block.text?.trim()) events.push({ type: "message.updated", id: `${id}:${n}`, text: block.text, done: true });
+      }
       if (block.type === "tool_use") {
         const input = (block.input ?? {}) as Record<string, unknown>;
         if (block.name === "TodoWrite" && Array.isArray(input.todos)) {
@@ -117,11 +158,12 @@ class ClaudeSession implements AgentSession {
   private async drive(input: TurnInput, out: Channel<AgentEvent>): Promise<void> {
     this.interrupted = false;
     const items = new Map<string, { kind: ItemKind; name: string; detail: string }>();
+    const stream = claudeStream();
     let done = false;
     try {
       this.proc = await this.opts.host.spawn("claude", claudeArgs(input, this.opts, this.sessionId), { cwd: this.opts.cwd, env: this.opts.env });
       for await (const line of this.proc.lines) {
-        const { events, sessionId } = mapClaudeLine(line, items);
+        const { events, sessionId } = mapClaudeLine(line, items, stream);
         if (sessionId) this.sessionId = sessionId;
         for (const e of events) {
           if (e.type === "turn.terminal") done = true;
@@ -166,7 +208,7 @@ export const claudeCodeDriver: AgentDriver = {
     approvals: { structured: false, modes: ["plan", "auto-edits"] },
     planning: { planMode: true, emitsPlan: true, questions: false },
     context: { systemPrompt: "append", mcpTools: true, images: false },
-    streaming: { text: false, reasoning: false, toolOutput: true },
+    streaming: { text: true, reasoning: false, toolOutput: true },
   },
 
   async probe(host: ProcessHost): Promise<DriverStatus> {
