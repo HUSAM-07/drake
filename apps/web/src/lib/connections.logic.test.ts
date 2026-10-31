@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { connectionView } from "../../test/fixtures";
 import type { ConnectionView } from "./api";
-import { botProviderOf, botSelection, SHARED_OPENROUTER, continuationKey, hostChoices, hostLabel, hostOnline, inUseRoles, needsRecovery, recoveryText, redactEmail, statusKey, statusView, usageBars, type RunnerLite } from "./connections.logic";
+import { botProviderOf, botSelection, chatCapable, SHARED_OPENROUTER, continuationKey, hostChoices, hostLabel, hostOnline, inUseRoles, needsRecovery, recoveryText, redactEmail, statusKey, statusView, usageBars, type RunnerLite } from "./connections.logic";
 
 const NOW = Date.UTC(2026, 9, 31, 12, 0);
 const mac: RunnerLite = { id: "run_mac", name: "MacBook Pro", connected: true };
@@ -144,5 +144,25 @@ describe("inUseRoles", () => {
     const data = { error: "in_use", roles: [{ role: "chat", projectId: null }, { role: "code.builder", projectId: "p1" }, { role: "code.builder", projectId: "p2" }] };
     expect(inUseRoles(data, label)).toEqual(["Chat", "Builder (a project)"]);
     expect(inUseRoles({}, label)).toEqual([]);
+  });
+});
+
+describe("a bot's selection", () => {
+  const groq = connectionView({ id: "con_groq", driver: "openai-compatible", flavor: "groq", driverId: "openai-compatible:groq" });
+  const second = connectionView({ id: "con_second", driver: "anthropic", driverId: "anthropic" });
+  it("wins over the provider name, a second account of one vendor included", () => {
+    const sel = { connectionId: "con_second", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] };
+    expect(botSelection({ provider: "anthropic", model: "claude-opus-5-5", modelSelection: sel }, [connectionView({ id: "con_first", driver: "anthropic", driverId: "anthropic" }), second])).toEqual([sel]);
+    expect(botSelection({ model: "llama-4", modelSelection: { connectionId: "con_groq", model: "llama-4" } }, [groq])).toEqual([{ connectionId: "con_groq", model: "llama-4" }]);
+  });
+
+  it("shows nothing when its connection is gone, rather than guessing", () => {
+    expect(botSelection({ provider: "anthropic", model: "m", modelSelection: { connectionId: "con_gone", model: "m" } }, [second])).toEqual([]);
+  });
+
+  it("chat runs on api connections and Claude Code, not other agents yet", () => {
+    expect(chatCapable(groq)).toBe(true);
+    expect(chatCapable(connectionView({ driver: "claude-code", family: "agent" }))).toBe(true);
+    expect(chatCapable(connectionView({ driver: "codex", family: "agent" }))).toBe(false);
   });
 });

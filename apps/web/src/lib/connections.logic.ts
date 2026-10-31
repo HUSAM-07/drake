@@ -251,8 +251,16 @@ export function botProviderOf(c: Pick<ConnectionView, "driver" | "flavor" | "fam
   return legacyProviderFor(c.driver, c.flavor);
 }
 
-/** The connection a bot's provider name means: the one migrated from its old key first, else the first that fits. */
-export function botSelection(bot: Pick<BotSummary, "provider" | "model">, conns: Pick<ConnectionView, "id" | "driver" | "flavor" | "family" | "public">[]): ModelSelection[] {
+/** A connection chat can run on: an api one, or Claude Code on the user's plan. */
+export const chatCapable = (c: Pick<ConnectionView, "id" | "driver" | "family">) => c.id === SHARED_OPENROUTER || c.family === "api" || c.driver === "claude-code";
+
+/**
+ * What the bot's picker shows: its selection when it has one (a connection that's gone shows
+ * nothing), else the connection its provider name means: the one migrated from its old key first,
+ * else the first that fits.
+ */
+export function botSelection(bot: Pick<BotSummary, "provider" | "model" | "modelSelection">, conns: Pick<ConnectionView, "id" | "driver" | "flavor" | "family" | "public">[]): ModelSelection[] {
+  if (bot.modelSelection) return conns.some((c) => c.id === bot.modelSelection!.connectionId) ? [bot.modelSelection] : [];
   const provider = bot.provider ?? "openrouter";
   const legacy = provider === "openrouter" ? "openrouter" : `llm:${provider}`;
   const matching = conns.filter((c) => (c.id === SHARED_OPENROUTER ? provider === "openrouter" : botProviderOf(c) === provider));

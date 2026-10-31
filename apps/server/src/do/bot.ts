@@ -27,9 +27,11 @@ import {
   type Approval,
   type Attachment,
   type ChatJob,
+  type ChatRequest,
   type DelegateRequest,
   type DelegateResult,
   type JobResult,
+  type ModelSelection,
   type PlanEvent,
   type ToolDecision,
   type TurnDelegate,
@@ -63,6 +65,7 @@ import {
 import { deliverProactive, deliverReply, notifyApproval } from "../connectors/delivery";
 import { googleAvailable, googleTool } from "../connectors/google";
 import { backgroundProvider, noBackgroundKeyMessage, noProviderKeyMessage, providerModels, resolveLLM } from "../connectors/llm";
+import { defaultModel, resolveLLM as resolveSelection } from "../connections/resolve";
 import { issueRunToken, type RunClaims } from "../mcp";
 import { makeEngine } from "../engine";
 import { randomCode } from "../crypto";
@@ -163,6 +166,15 @@ interface ChatState {
 
 /** How long a chat turn in the user's agent may take, approvals included. */
 const CHAT_TURN_MS = 60 * 60_000;
+type BotModels = { main: string; fast: string; review: string };
+
+/** Applies a selection's effort trait to the conversation model's calls (cheap calls keep their own). */
+function withEffort(llm: LLM, model: string, effort: unknown): LLM {
+  if (effort !== "low" && effort !== "medium" && effort !== "high") return llm;
+  const tune = (req: ChatRequest): ChatRequest => (req.model === model && !req.effort ? { ...req, effort } : req);
+  return { chat: (req) => llm.chat(tune(req)), ...(llm.stream ? { stream: (req: ChatRequest, signal?: AbortSignal) => llm.stream!(tune(req), signal) } : {}) };
+}
+
 const NO_RUNNER = "This bot answers on your Claude plan, in your own Claude Code, and no runner is connected. On the machine where you're signed in to Claude Code, run: npx shipwith@latest runner (or pick an API provider for this bot in the model menu).";
 const RUNNER_TOO_OLD = "Your runner's shipwith CLI is too old to answer chat. Restart it with: npx shipwith@latest runner";
 
@@ -182,6 +194,8 @@ export class BotAgent extends DurableObject<Env> {
   /** A client for the bot's provider on the account's key, cached briefly. A missing key is never
    * cached, so connecting one takes effect on the next step. */
   private llmCache: { provider: ApiProviderId; llm: LLM; at: number } | null = null;
+  /** The same for a bot that names a connection: keyed by the selection, with its models. */
+  private selectionCache: { key: string; llm: LLM; models: BotModels; at: number } | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -958,6 +972,29 @@ export class BotAgent extends DurableObject<Env> {
     return isSubscriptionProvider(this.provider());
   }
 
+  /** The api connection a (non-plan) bot names, which its model calls go to. */
+  private apiSelection(): ModelSelection | null {
+    const s = this.config().modelSelection;
+    return s && !this.onPlan() ? s : null;
+  }
+
+  /** The selection's client and models: the bot's model for the conversation, the connection's fast one for the cheap calls. */
+  private async selected(sel: ModelSelection): Promise<{ llm: LLM; models: BotModels } | null> {
+    const key = JSON.stringify(sel);
+    const c = this.selectionCache;
+    if (c && c.key === key && Date.now() - c.at < 30_000) return c;
+    const r = await resolveSelection(this.env, this.config().accountId, sel);
+    if (!r) {
+      this.selectionCache = null;
+      return null;
+    }
+    const fast = (await defaultModel(this.env, r.connection, "fast")) ?? r.model;
+    const effort = sel.options?.find((o) => o.id === "effort")?.value;
+    const next = { key, llm: withEffort(r.llm, r.model, effort), models: { main: r.model, fast, review: fast }, at: Date.now() };
+    this.selectionCache = next;
+    return next;
+  }
+
   /** The API provider for model calls: the bot's own, or a plan bot's background one (null: none connected). */
   private async apiProvider(): Promise<ApiProviderId | null> {
     const p = this.provider();
@@ -969,6 +1006,8 @@ export class BotAgent extends DurableObject<Env> {
   }
 
   private async llm(): Promise<LLM | null> {
+    const sel = this.apiSelection();
+    if (sel) return (await this.selected(sel))?.llm ?? null;
     const provider = await this.apiProvider();
     if (!provider) return null;
     const c = this.llmCache;
@@ -979,13 +1018,15 @@ export class BotAgent extends DurableObject<Env> {
   }
 
   private noKeyMessage(provider: ApiProviderId | null): string {
+    if (this.apiSelection()) return "This agent's connection can't be used right now: it's signed out, turned off or removed. Pick another in the model menu, or fix it in Settings → Models.";
     return this.onPlan() ? noBackgroundKeyMessage(this.env) : noProviderKeyMessage(this.env, provider ?? "openrouter");
   }
 
   /** The harness for a step of this run, on the run's provider and models. */
   private async harnessFor(run: RunRecord): Promise<Harness> {
-    const provider = await this.apiProvider();
-    const llm = provider ? await this.llm() : null;
+    const sel = this.apiSelection();
+    const provider = sel ? null : await this.apiProvider();
+    const llm = sel || provider ? await this.llm() : null;
     const delegate = this.delegate();
     const models = this.models(provider ?? undefined);
     // A plan bot's background runs use its background model, never its Claude Code one.
@@ -1004,8 +1045,11 @@ export class BotAgent extends DurableObject<Env> {
   }
 
   /** The conversation's default model and the provider's cheap one for the gate, compaction and review. */
-  private models(provider?: ApiProviderId) {
+  private models(provider?: ApiProviderId): BotModels {
     const cfg = this.config();
+    const sel = this.apiSelection();
+    // The selection's models once resolved (llm() runs first on every turn); until then, its model for every call.
+    if (sel) return this.selectionCache?.key === JSON.stringify(sel) ? this.selectionCache.models : { main: sel.model, fast: sel.model, review: sel.model };
     if (!this.onPlan()) return providerModels(this.env, provider ?? (this.provider() as ApiProviderId), cfg.model);
     const bg = cfg.background;
     const p = provider ?? bg?.provider ?? "openrouter";
@@ -1173,6 +1217,7 @@ export class BotAgent extends DurableObject<Env> {
   async refreshAccountContext(): Promise<void> {
     this.accountCache = null;
     this.llmCache = null;
+    this.selectionCache = null;
   }
 
   private async loadAccountContext(): Promise<void> {

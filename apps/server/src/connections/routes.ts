@@ -9,7 +9,7 @@ import { proxyProblem } from "../connectors/llm";
 import { actOnFlow, FlowError, pollFlow, startFlow } from "./auth-flow";
 import { getCatalog } from "./catalog";
 import { checkConnection, connectionModels, fetchModelIds, ProviderUnavailable } from "./probe";
-import { parseRoleRow, resolveRole, specFromConfig } from "./resolve";
+import { cleanSelection, parseRoleRow, resolveRole, specFromConfig } from "./resolve";
 import { deleteConnection, getConnection, insertConnection, listConnections, readConfig, rolesUsing, toView, updateConnection, type ConnectionConfig, type ConnectionPublic, type ConnectionRow } from "./store";
 
 const runtime = defaultRuntime();
@@ -291,9 +291,9 @@ connectionsApi.put("/roles/:role", async (c) => {
   const mine = new Set((await listConnections(c.env, a.id)).map((r) => r.id));
   const chain: ModelSelection[] = [];
   for (const l of b.chain) {
-    if (!l || typeof l.connectionId !== "string" || !mine.has(l.connectionId) || typeof l.model !== "string" || !l.model.trim() || l.model.length > 200) return bad(c, "bad_chain", "Each link needs one of your connections and a model.");
-    const options = Array.isArray(l.options) ? l.options.filter((o) => o && typeof o.id === "string" && (typeof o.value === "string" || typeof o.value === "boolean")).slice(0, 8) : undefined;
-    chain.push({ connectionId: l.connectionId, model: l.model.trim(), ...(options?.length ? { options } : {}) });
+    const link = cleanSelection(l);
+    if (!link || !mine.has(link.connectionId)) return bad(c, "bad_chain", "Each link needs one of your connections and a model.");
+    chain.push(link);
   }
   const p = b.policy ?? {};
   if (p.onUsageLimit !== undefined && p.onUsageLimit !== "failover" && p.onUsageLimit !== "wait") return bad(c, "bad_policy");

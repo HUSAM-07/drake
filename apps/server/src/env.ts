@@ -109,6 +109,8 @@ export interface BotRow {
   provider?: string | null;
   /** 0010: a plan bot's background provider and model, JSON. */
   background?: string | null;
+  /** 0012: the bot's ModelSelection, JSON (supersedes provider + model). */
+  model_selection?: string | null;
   emoji: string;
   color: string;
   timezone: string;

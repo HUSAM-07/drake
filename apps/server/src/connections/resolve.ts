@@ -187,6 +187,28 @@ export function jobLlm(spec: ApiLlmSpec, model: string): JobLlm {
 /** The legacy provider's connection as a selection, for code still keyed by provider name. */
 export const isLegacyProvider = (p: string): p is ApiProviderId => p in PROVIDERS;
 
+/** A selection from a request body, trimmed and capped; null when it isn't one. Ownership is the caller's check. */
+export function cleanSelection(raw: unknown): ModelSelection | null {
+  const l = raw as Partial<ModelSelection> | null;
+  if (!l || typeof l.connectionId !== "string" || typeof l.model !== "string" || !l.model.trim() || l.model.length > 200) return null;
+  const options = Array.isArray(l.options) ? l.options.filter((o) => o && typeof o.id === "string" && (typeof o.value === "string" || typeof o.value === "boolean")).slice(0, 8) : undefined;
+  return { connectionId: l.connectionId, model: l.model.trim(), ...(options?.length ? { options } : {}) };
+}
+
+/**
+ * Checks a bot's selection: one of the account's connections that can answer chat (an api
+ * connection, or Claude Code on the user's plan), and the `provider` name to mirror it under.
+ */
+export async function botSelection(env: Env, accountId: string, raw: unknown): Promise<{ selection: ModelSelection; provider: string | null } | { error: string; detail: string }> {
+  const selection = cleanSelection(raw);
+  if (!selection) return { error: "bad_selection", detail: "Pick a connection and a model." };
+  const row = await getConnection(env, accountId, selection.connectionId);
+  if (!row) return { error: "bad_selection", detail: "That connection isn't one of yours." };
+  if (row.driver === "claude-code") return { selection, provider: "claude-code" };
+  if (!isApiDriver(row.driver)) return { error: "agent_chat_unsupported", detail: `Chat runs on an API connection or Claude Code for now, not ${row.label}.` };
+  return { selection, provider: legacyProviderFor(row.driver, row.flavor) };
+}
+
 // ---------------------------------------------------------------- roles
 
 export interface EffectiveRole {
