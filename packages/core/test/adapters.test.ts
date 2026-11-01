@@ -1,11 +1,13 @@
 import { generateKeyPairSync, createVerify } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   appJwt,
   appLabel,
   canMove,
   Channel,
+  claudeArgs,
   claudeCodeDriver,
+  claudeStream,
   codexDriver,
   collectTurn,
   github,
@@ -16,6 +18,7 @@ import {
   mapClaudeLine,
   scriptName,
   shipwithCloudflare,
+  throttleDrafts,
   vercel,
   type AgentEvent,
   type ProcessHandle,
@@ -82,6 +85,41 @@ describe("claude-code driver", () => {
     expect(events.at(-1)).toEqual({ type: "turn.terminal", status: "completed", result: "Fixed the checkout bug." });
   });
 
+  it("streams drafts under the id of the block they become (partial messages, one block per assistant line)", () => {
+    // The shape `claude --include-partial-messages` writes (Claude Code 2.1): stream events, then each block on its own line.
+    const se = (event: object) => ({ type: "stream_event", event });
+    const lines = [
+      se({ type: "message_start", message: { id: "msg_a" } }),
+      se({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }),
+      se({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "one " } }),
+      se({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "two" } }),
+      { type: "assistant", message: { id: "msg_a", content: [{ type: "text", text: "one two" }] } },
+      se({ type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "tu_1", name: "Bash" } }),
+      se({ type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: "{}" } }),
+      { type: "assistant", message: { id: "msg_a", content: [{ type: "tool_use", id: "tu_1", name: "Bash", input: { command: "ls" } }] } },
+      se({ type: "content_block_start", index: 2, content_block: { type: "text", text: "" } }),
+      se({ type: "content_block_delta", index: 2, delta: { type: "text_delta", text: "three" } }),
+      { type: "assistant", message: { id: "msg_a", content: [{ type: "text", text: "three" }] } },
+    ];
+    const items = new Map();
+    const stream = claudeStream();
+    const events = lines.flatMap((m) => mapClaudeLine(JSON.stringify(m), items, stream).events);
+    expect(events.filter((e) => e.type === "message.updated")).toEqual([
+      { type: "message.updated", id: "msg_a:0", text: "one ", done: false },
+      { type: "message.updated", id: "msg_a:0", text: "one two", done: false },
+      { type: "message.updated", id: "msg_a:0", text: "one two", done: true },
+      { type: "message.updated", id: "msg_a:1", text: "three", done: false },
+      { type: "message.updated", id: "msg_a:1", text: "three", done: true },
+    ]);
+    expect(events.map((e) => e.type)).toEqual(["message.updated", "message.updated", "message.updated", "item.updated", "message.updated", "message.updated"]);
+  });
+
+  it("asks for partial messages, and only shipwith's MCP server in chat", () => {
+    expect(claudeArgs({ prompt: "x", mode: "build" }, {}, null)).toContain("--include-partial-messages");
+    expect(claudeArgs({ prompt: "x", mode: "build" }, {}, null)).not.toContain("--strict-mcp-config");
+    expect(claudeArgs({ prompt: "x", mode: "build" }, { chat: { system: "", mcpConfigPath: "/m.json", permission: "auto" } }, null)).toContain("--strict-mcp-config");
+  });
+
   it("runs a plan turn read-only, then resumes the session for the build turn", async () => {
     const host = fakeHost((_c, _a, { out }) => {
       for (const m of CLAUDE_TRANSCRIPT) out.push(JSON.stringify(m));
@@ -128,6 +166,8 @@ describe("codex driver", () => {
         if (m.id === 99 && m.result) finish();
         function finish() {
           out.push(JSON.stringify({ method: "item/completed", params: { item: { type: "commandExecution", id: "c1", command: ["npm", "test"], status: "completed", aggregatedOutput: "ok" } } }));
+          out.push(JSON.stringify({ method: "item/agentMessage/delta", params: { threadId: "thr_1", turnId: "turn_1", itemId: "a1", delta: "All " } }));
+          out.push(JSON.stringify({ method: "item/agentMessage/delta", params: { threadId: "thr_1", turnId: "turn_1", itemId: "a1", delta: "green." } }));
           out.push(JSON.stringify({ method: "item/completed", params: { item: { type: "agentMessage", id: "a1", text: "All green." } } }));
           out.push(JSON.stringify({ method: "thread/tokenUsage/updated", params: { tokenUsage: { total: { inputTokens: 900, cachedInputTokens: 400, outputTokens: 80 } } } }));
           out.push(JSON.stringify({ method: "turn/completed", params: { turn: { id: "turn_1", status: "completed" } } }));
@@ -149,6 +189,12 @@ describe("codex driver", () => {
     expect(events).toContainEqual({ type: "item.updated", id: "c1", kind: "command", name: "shell", detail: "npm test", status: "done", output: "ok" });
     expect(events).toContainEqual({ type: "usage.updated", tokensIn: 900, tokensOut: 80, cachedTokens: 400, costUsd: null });
     expect(turn).toMatchObject({ status: "completed", result: "All green." });
+    // The reply streams as drafts under the item's id, then the finished message replaces them.
+    expect(events.filter((e) => e.type === "message.updated")).toEqual([
+      { type: "message.updated", id: "a1", text: "All ", done: false },
+      { type: "message.updated", id: "a1", text: "All green.", done: false },
+      { type: "message.updated", id: "a1", text: "All green.", done: true },
+    ]);
   });
 
   it("accepts approval requests in build turns", async () => {
@@ -371,5 +417,39 @@ describe("shipwith driver (API-key coding agent)", () => {
 
   it("needs a key", () => {
     expect(() => makeShipwithDriver().openSession({ host: fakeHost(() => {}), cwd: "/w" })).toThrow(/API key/);
+  });
+});
+
+describe("throttleDrafts", () => {
+  const draft = (text: string, id = "m1"): AgentEvent => ({ type: "message.updated", id, text, done: false });
+
+  it("sends a message's latest draft at most every 100 ms, and everything in order", async () => {
+    vi.useFakeTimers();
+    try {
+      const sent: AgentEvent[] = [];
+      const t = throttleDrafts((e) => void sent.push(e));
+      void t.emit(draft("a"));
+      void t.emit(draft("ab"));
+      void t.emit(draft("abc"));
+      await vi.advanceTimersByTimeAsync(100);
+      expect(sent).toEqual([draft("abc")]);
+      void t.emit(draft("abcd"));
+      // Any other event sends the waiting draft first.
+      void t.emit({ type: "item.updated", id: "i1", kind: "command", name: "Bash", detail: "ls", status: "running" });
+      await t.drain();
+      expect(sent.map((e) => (e.type === "message.updated" ? e.text : e.type))).toEqual(["abc", "abcd", "item.updated"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops a draft its finished message overtakes, and drafts too big for one runner event", async () => {
+    const sent: AgentEvent[] = [];
+    const t = throttleDrafts((e) => void sent.push(e));
+    void t.emit(draft("x".repeat(20_000), "big"));
+    void t.emit(draft("almost"));
+    void t.emit({ type: "message.updated", id: "m1", text: "almost done", done: true });
+    await t.drain();
+    expect(sent).toEqual([{ type: "message.updated", id: "m1", text: "almost done", done: true }]);
   });
 });

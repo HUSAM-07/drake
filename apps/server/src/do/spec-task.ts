@@ -8,7 +8,7 @@
 // acts); a process-bound one (a job sent to a runner) is retired and re-sent as a new attempt with
 // the same turn id, and the turn's commit trailer lets the runner answer with work it already did.
 import { DurableObject } from "cloudflare:workers";
-import { decide, evolve, isProcessBound, isTerminal, nextWatchTick, RUNNER_LIMITS, type AgentEvent, type Command, type CommandBody, type DomainEvent, type Effect, type JobResult, type TaskState } from "@shipwith/core";
+import { decide, evolve, isEphemeral, isProcessBound, isTerminal, nextWatchTick, RUNNER_LIMITS, type AgentEvent, type Command, type CommandBody, type DomainEvent, type Effect, type JobResult, type TaskState } from "@shipwith/core";
 import type { Env } from "../env";
 import { runEffect } from "../pipeline/effects";
 
@@ -193,9 +193,9 @@ export class SpecTask extends DurableObject<Env> {
   async jobEvent(ref: { jobId: string; turnId: string; attempt: number }, event: AgentEvent): Promise<void> {
     const live = this.liveTurn(ref.turnId, ref.attempt);
     if (!live) return;
-    const n = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM activity WHERE job_id = ?`, ref.jobId).toArray()[0]?.n ?? 0;
-    // Deltas stream to clients but aren't kept (the item's final state is); a job's events are capped.
-    if (event.type !== "output.delta" && n < RUNNER_LIMITS.eventsPerJob) {
+    // Deltas and drafts stream to clients but aren't kept (the final state is); a job's events are capped.
+    const keep = !isEphemeral(event) && (this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM activity WHERE job_id = ?`, ref.jobId).toArray()[0]?.n ?? 0) < RUNNER_LIMITS.eventsPerJob;
+    if (keep) {
       this.sql.exec(`INSERT INTO activity (turn_id, job_id, event, at) VALUES (?, ?, ?, ?)`, ref.turnId, ref.jobId, JSON.stringify(event), Date.now());
       this.sql.exec(`DELETE FROM activity WHERE seq <= (SELECT MAX(seq) FROM activity) - ?`, ACTIVITY_PER_TASK);
     }

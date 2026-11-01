@@ -18,6 +18,8 @@ export interface State {
   approvals: Approval[];
   runs: Record<string, RunRecord>;
   activity: Record<string, Activity | undefined>;
+  /** The reply a bot's agent is writing, so far, by bot id; replaced by the finished message. */
+  drafts: Record<string, { id: string; text: string } | undefined>;
   groups: Group[];
   groupMessages: Record<string, Entry[]>;
   projects: Project[];
@@ -79,6 +81,7 @@ let state: State = {
   approvals: [],
   runs: {},
   activity: {},
+  drafts: {},
   groups: [],
   groupMessages: {},
   projects: [],
@@ -486,12 +489,19 @@ let pingTimer: ReturnType<typeof setInterval> | undefined;
 
 function handle(e: ServerEvent) {
   switch (e.type) {
-    case "message":
-      if (e.entry.kind === "assistant" || e.entry.kind === "tool_call") freshIds.add(e.entry.id);
+    case "message": {
+      // A reply that streamed in as a draft is already on screen: no reveal animation.
+      const streamed = e.entry.kind === "assistant" && !!state.drafts[e.botId];
+      if ((e.entry.kind === "assistant" && !streamed) || e.entry.kind === "tool_call") freshIds.add(e.entry.id);
       set((s) => ({
         messages: s.messages[e.botId] ? { ...s.messages, [e.botId]: upsertEntry(s.messages[e.botId], e.entry)! } : s.messages,
         activity: e.entry.role === "assistant" && !e.entry.toolCalls ? { ...s.activity, [e.botId]: undefined } : s.activity,
+        drafts: e.entry.kind === "assistant" ? { ...s.drafts, [e.botId]: undefined } : s.drafts,
       }));
+      break;
+    }
+    case "message.draft":
+      set((s) => ({ drafts: { ...s.drafts, [e.botId]: { id: e.id, text: e.text } } }));
       break;
     case "run.status": {
       const st = e.run.status;
@@ -500,6 +510,7 @@ function handle(e: ServerEvent) {
         runs: { ...s.runs, [e.botId]: e.run },
         bots: s.bots[e.botId] ? { ...s.bots, [e.botId]: { ...s.bots[e.botId], status } } : s.bots,
         activity: status === "working" ? s.activity : { ...s.activity, [e.botId]: undefined },
+        drafts: status === "working" ? s.drafts : { ...s.drafts, [e.botId]: undefined },
       }));
       break;
     }

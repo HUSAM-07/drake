@@ -110,6 +110,18 @@ describe("checks, findings, activity, tabs", () => {
     expect(out[0].rows).toEqual([{ key: "i1", event: expect.objectContaining({ status: "done" }) }]);
   });
 
+  it("keeps one row per streaming message: each draft replaces the last, in place", () => {
+    const msg = (text: string, done: boolean) => ({ type: "message.updated" as const, id: "m1", text, done });
+    let a = appendActivity([], "t1", msg("Look", false));
+    a = appendActivity(a, "t1", { type: "item.updated", id: "i1", kind: "command", name: "Bash", detail: "ls", status: "running" });
+    a = appendActivity(a, "t1", msg("Looking", false));
+    a = appendActivity(a, "t1", msg("Looking good.", true));
+    expect(a.map((r) => r.event.type)).toEqual(["message.updated", "item.updated"]);
+    expect(a[0].event).toEqual(msg("Looking good.", true));
+    // A finished message isn't replaced: a later one with the same id (a retry) is its own row.
+    expect(appendActivity(a, "t1", msg("Again", false))).toHaveLength(3);
+  });
+
   it("badges count what needs attention; the first tab is where the person acts", () => {
     const s = taskState({ stage: "spec_approval", questions: [{ id: "Q1", question: "?", why: "", source: "GPT" }], findings: [finding({ id: "1" })] });
     expect(tabBadges(s)).toEqual({ spec: { count: 1, tone: "warn" }, review: { count: 1, tone: "info" } });

@@ -13,6 +13,8 @@ import {
   canMove,
   DRIVER_LABELS,
   id as newId,
+  isDraft,
+  isEphemeral,
   knownDrivers,
   MIN_RUNNER_PROTOCOL,
   RUNNER_LIMITS,
@@ -666,12 +668,13 @@ export class CodingPipeline {
     const row = this.sentJob(jobId, from);
     if (!row) return;
     // Signs of life extend the lease; past the cap the events are dropped (the job carries on).
-    this.sql.exec(`UPDATE coding_jobs SET lease_until = ?, event_count = event_count + 1 WHERE id = ?`, Date.now() + (from === "cloud" ? CLOUD_LEASE_MS : LEASE_MS), jobId);
+    // Drafts don't count: a long reply streams hundreds of them.
+    this.sql.exec(`UPDATE coding_jobs SET lease_until = ?, event_count = event_count + ? WHERE id = ?`, Date.now() + (from === "cloud" ? CLOUD_LEASE_MS : LEASE_MS), isDraft(event) ? 0 : 1, jobId);
     if (row.v2) return this.specTask(row.task_id).jobEvent(this.v2Ref(row), event);
     if (row.event_count >= RUNNER_LIMITS.eventsPerJob) return;
     const at = Date.now();
     let seq = 0;
-    if (event.type !== "output.delta") {
+    if (!isEphemeral(event)) {
       this.sql.exec(`INSERT INTO coding_events (task_id, job_id, purpose, event, at) VALUES (?, ?, ?, ?, ?)`, row.task_id, jobId, row.purpose, JSON.stringify(event), at);
       seq = this.sql.exec<{ s: number }>(`SELECT last_insert_rowid() AS s`).toArray()[0].s;
     }
@@ -1077,6 +1080,8 @@ export class CodingPipeline {
   private async chatEvent(j: ChatJobRow, event: AgentEvent): Promise<void> {
     this.sql.exec(`UPDATE chat_jobs SET lease_until = ? WHERE id = ?`, Date.now() + LEASE_MS, j.id);
     if (event.type === "output.delta") return; // the transcript keeps a tool's final output, not its stream
+    // The reply so far goes straight to the chat; the bot only records finished messages.
+    if (isDraft(event)) return void (await this.publish({ type: "message.draft", botId: j.bot_id, id: event.id, text: event.text }));
     await this.forwardChat(j, (bot) => bot.chatEvent(j.id, event));
   }
 

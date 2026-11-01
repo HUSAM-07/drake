@@ -270,6 +270,11 @@ export function activityByTurn(s: TaskState, activity: TaskActivityRow[]): TurnA
 /** Adds a live event (from the socket) to the activity list, as the server would have stored it. */
 export function appendActivity(list: TaskActivityRow[], turnId: string, event: AgentEvent): TaskActivityRow[] {
   if (event.type === "output.delta") return list;
+  // A message being written replaces its last draft (the server keeps only the finished one).
+  if (event.type === "message.updated") {
+    const i = list.findLastIndex((r) => r.turnId === turnId && r.event.type === "message.updated" && r.event.id === event.id && !r.event.done);
+    if (i >= 0) return list.with(i, { ...list[i], event, at: Date.now() });
+  }
   const seq = (list.at(-1)?.seq ?? 0) + 0.001;
   return [...list, { seq, turnId, event, at: Date.now() }];
 }

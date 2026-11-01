@@ -31,6 +31,8 @@ let win: BrowserWindow | null = null;
 let quitting = false;
 let pendingLink: string | null = null;
 let runnerEnv: NodeJS.ProcessEnv = process.env;
+/** Settles once runnerEnv has the login shell's PATH; only the runner waits for it, not the window. */
+let envReady: Promise<void> = Promise.resolve();
 
 // ------------------------------------------------------------------ logs
 
@@ -144,6 +146,7 @@ const runnerApi = {
   status: () => supervisor.status,
   async pair({ runnerId, secret }: { runnerId: string; secret: string }) {
     saveRunner({ apiUrl: API_URL, runnerId, secret });
+    await envReady;
     await supervisor.start({ apiUrl: API_URL, runnerId, secret, name: machineName });
   },
   async unpair() {
@@ -185,9 +188,11 @@ function shellExec(file: string, args: string[], timeoutMs: number): Promise<str
 }
 
 async function boot() {
-  const hydrated = await hydrateEnv({ env: process.env, exec: shellExec, shell: process.env.SHELL || userInfo().shell || undefined });
-  runnerEnv = hydrated.env;
-  log(`PATH from ${hydrated.source}`);
+  // The login shell can take seconds (a slow rc file): read it while the window loads.
+  envReady = hydrateEnv({ env: process.env, exec: shellExec, shell: process.env.SHELL || userInfo().shell || undefined }).then((hydrated) => {
+    runnerEnv = hydrated.env;
+    log(`PATH from ${hydrated.source}`);
+  });
 
   Menu.setApplicationMenu(appMenu());
   win = makeWindow();
@@ -219,11 +224,12 @@ async function boot() {
 
   if (SMOKE_TEST) return smokeTest();
 
+  if (pendingLink) openLink(pendingLink);
   const saved = loadRunner(API_URL);
   if (loadPrefs().paused) await supervisor.pause(true);
+  await envReady;
   if (saved) await supervisor.start({ apiUrl: API_URL, runnerId: saved.runnerId, secret: saved.secret, name: machineName });
   else broadcastRunner(supervisor.status);
-  if (pendingLink) openLink(pendingLink);
 }
 
 /** `--smoke-test` (CI, on the packaged app): exit 0 once the window has painted and a runner child is alive. */
@@ -234,6 +240,7 @@ async function smokeTest() {
   }, 60_000);
   const shown = new Promise<void>((r) => (win!.isVisible() ? r() : win!.once("show", () => r())));
   // A credential that can't connect: the runner starts, fails to reach the server and keeps retrying.
+  await envReady;
   await supervisor.start({ apiUrl: "http://127.0.0.1:9", runnerId: "smoke-test", secret: "smoke-test" });
   await shown;
   await new Promise((r) => setTimeout(r, 3000));

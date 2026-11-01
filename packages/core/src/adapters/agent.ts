@@ -150,6 +150,54 @@ export class DriverRegistry {
   }
 }
 
+/** A message still being written (its text so far): streamed to whoever is watching, never stored. */
+export const isDraft = (e: AgentEvent): e is Extract<AgentEvent, { type: "message.updated" }> => e.type === "message.updated" && !e.done;
+
+/** Events that stream to clients but aren't kept: tool output as it comes, and drafts. */
+export const isEphemeral = (e: AgentEvent) => e.type === "output.delta" || isDraft(e);
+
+/** A draft bigger than this isn't streamed (one runner event is at most 16 KB); the finished message still comes. */
+const MAX_DRAFT = 15 * 1024;
+
+/**
+ * Sends a message's drafts at most every `ms` (the latest text wins), so a model streaming tokens
+ * doesn't send a frame per token. Every other event first sends the drafts waiting, and all go out
+ * in order. `drain` sends what's left and waits for it.
+ */
+export function throttleDrafts(emit: (e: AgentEvent) => void | Promise<void>, ms = 100) {
+  const waiting = new Map<string, AgentEvent>();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let chain: Promise<void> = Promise.resolve();
+  const send = (e: AgentEvent) =>
+    (chain = chain
+      .then(async () => {
+        await emit(e);
+      })
+      .catch(() => {}));
+  const flush = () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    for (const e of waiting.values()) send(e);
+    waiting.clear();
+  };
+  return {
+    emit(e: AgentEvent): Promise<void> {
+      if (e.type === "message.updated" && !e.done) {
+        if (JSON.stringify(e).length <= MAX_DRAFT) waiting.set(e.id, e);
+        timer ??= setTimeout(flush, ms);
+        return chain;
+      }
+      if (e.type === "message.updated") waiting.delete(e.id); // finished: its last draft is moot
+      flush();
+      return send(e);
+    },
+    async drain(): Promise<void> {
+      flush();
+      await chain;
+    },
+  };
+}
+
 /** Collects a turn: the final result text, the session's usage and the terminal status. */
 export async function collectTurn(events: AsyncIterable<AgentEvent>, onEvent?: (e: AgentEvent) => void | Promise<void>) {
   let terminal: Extract<AgentEvent, { type: "turn.terminal" }> = { type: "turn.terminal", status: "failed", result: "", error: "The agent exited without finishing the turn" };

@@ -607,6 +607,7 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
   const entries = useStore((s) => s.messages[bot.id]);
   const approvals = useStore((s) => s.approvals);
   const activity = useStore((s) => s.activity[bot.id]);
+  const draft = useStore((s) => s.drafts[bot.id]);
   // The bot's own provider needs a key (OpenRouter unless it runs on another).
   const provider = bot.provider ?? "openrouter";
   const needsKey = useStore((s) => (s.me?.providers ? s.me.providers[provider]?.connected === false : provider === "openrouter" && !!s.me?.openrouter && !s.me.openrouter.connected));
@@ -674,7 +675,7 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && stick) el.scrollTop = el.scrollHeight;
-  }, [rows.length, activity, stick, entries]);
+  }, [rows.length, activity, draft, stick, entries]);
   // Content can grow without new entries (a live migration card, images loading): keep pinned.
   const content = useRef<HTMLDivElement>(null);
   const stickRef = useRef(stick);
@@ -762,6 +763,12 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
           {orphanApprovals.map((a) => (
             <ApprovalCard key={a.id} approval={a} />
           ))}
+          {/* The reply as the agent writes it; the finished message takes its place. */}
+          {draft && (
+            <div aria-busy="true" className="max-w-[min(100%,680px)] text-[16px] leading-[1.55]">
+              <Markdown text={draft.text} />
+            </div>
+          )}
           <RunStatus bot={bot} />
         </div>
       </div>
