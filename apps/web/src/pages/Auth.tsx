@@ -6,7 +6,7 @@ import { GlowCloud } from "../components/illustrations/glow-cloud";
 import { Avatar, LiquidButton, Logo } from "../components/ui";
 import { AppleLogo, GoogleLogo } from "@/components/Brand";
 import { api, ApiError, setToken } from "../lib/api";
-import { desktop } from "../lib/desktop";
+import { desktop, startAppSignIn, takeAppSignInVerifier } from "../lib/desktop";
 
 const MESSAGES: Record<string, string> = {
   invalid_credentials: "That email and password don't match.",
@@ -28,13 +28,14 @@ const MESSAGES: Record<string, string> = {
  * counts: a second would start a second sign-in, whose state cookie replaces the first's, and the
  * first then fails when the provider sends the browser back.
  */
-function ProviderLink({ href, leaving, onLeave, className, children }: { href: string; leaving: boolean; onLeave: (v: boolean) => void; className: string; children: React.ReactNode }) {
+function ProviderLink({ href, leaving, onLeave, onOpen, className, children }: { href: string; leaving: boolean; onLeave: (v: boolean) => void; onOpen?: (e: React.MouseEvent) => void; className: string; children: React.ReactNode }) {
   return (
     <a
       href={href}
       aria-disabled={leaving || undefined}
       onClick={(e) => {
-        if (leaving) e.preventDefault();
+        if (onOpen) onOpen(e);
+        else if (leaving) e.preventDefault();
         else onLeave(true);
       }}
       className={`btn ${className} h-[50px] w-full text-[17px] aria-disabled:pointer-events-none aria-disabled:opacity-60`}
@@ -78,7 +79,7 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
     if (err) return setError(MESSAGES[err] ?? MESSAGES.failed);
     setBusy(true);
     api
-      .exchange(code!)
+      .exchange(code!, takeAppSignInVerifier())
       .then((r) => {
         setToken(r.token);
         navigate(safeNext(h.get("next")) ?? (r.created ? "/app/connect" : "/app"), { replace: true });
@@ -89,12 +90,23 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
       });
   }, [navigate]);
 
-  const startUrl = (p: "google" | "apple") => {
+  const startParams = () => {
     const q = new URLSearchParams({ from: mode === "signup" ? "/signup" : "/login", tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
     const next = safeNext(params.get("next"));
     if (next) q.set("next", next);
-    return `/api/auth/${p}/start?${q}`;
+    return q;
   };
+  const startUrl = (p: "google" | "apple") => `/api/auth/${p}/start?${startParams()}`;
+  // The Mac app: sign in in the browser, which comes back to /app/auth.
+  const [handoff, setHandoff] = useState(false);
+  const onProvider = desktop
+    ? (p: "google" | "apple") => (e: React.MouseEvent) => {
+        e.preventDefault();
+        setError("");
+        setHandoff(true);
+        void startAppSignIn(p, startParams());
+      }
+    : undefined;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -144,16 +156,21 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
           {(providers.apple || providers.google) && (
             <div className="relative mt-8 flex flex-col gap-3">
               {providers.apple && (
-                <ProviderLink href={startUrl("apple")} leaving={leaving} onLeave={setLeaving} className="btn-ink">
+                <ProviderLink href={startUrl("apple")} leaving={leaving} onLeave={setLeaving} onOpen={onProvider?.("apple")} className="btn-ink">
                   <AppleLogo />
                   Continue with Apple
                 </ProviderLink>
               )}
               {providers.google && (
-                <ProviderLink href={startUrl("google")} leaving={leaving} onLeave={setLeaving} className="btn-glass">
+                <ProviderLink href={startUrl("google")} leaving={leaving} onLeave={setLeaving} onOpen={onProvider?.("google")} className="btn-glass">
                   <GoogleLogo />
                   Continue with Google
                 </ProviderLink>
+              )}
+              {handoff && (
+                <p role="status" className="text-center text-[14px] text-muted-foreground">
+                  Finish signing in in your browser. You'll come straight back here.
+                </p>
               )}
               <div className="mt-3 flex items-center gap-3 text-[13px] text-tertiary" aria-hidden>
                 <span className="h-px flex-1 bg-border" />

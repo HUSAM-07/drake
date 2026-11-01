@@ -14,6 +14,41 @@ export const desktop: ShipwithDesktop | undefined = typeof window === "undefined
 /** Where signing in starts: the Mac app's welcome screen, or the login page in a browser. */
 export const SIGN_IN = desktop ? "/welcome" : "/login";
 
+const SIGN_IN_VERIFIER = "shipwith:app-signin-verifier";
+const b64url = (bytes: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+/**
+ * Google and Apple sign-in from the Mac app. Google refuses sign-in inside an app's own window, so
+ * it runs in the user's browser, which hands a login code back through the app's URL scheme to
+ * /app/auth. The code only redeems with this window's verifier (PKCE), kept in localStorage since
+ * the link may reopen the window.
+ */
+export async function startAppSignIn(provider: "google" | "apple", params: URLSearchParams): Promise<void> {
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  try {
+    localStorage.setItem(SIGN_IN_VERIFIER, verifier);
+  } catch {
+    // no storage: the code can't be redeemed, and the sign-in page says so
+  }
+  const q = new URLSearchParams(params);
+  q.set("app", import.meta.env.DEV ? "shipwith-dev" : "shipwith");
+  q.set("challenge", challenge);
+  // The Mac app opens window.open URLs in the default browser.
+  window.open(`${location.origin}/api/auth/${provider}/start?${q}`, "_blank");
+}
+
+/** The verifier saved by startAppSignIn, removed as it's read (login codes are single-use). */
+export function takeAppSignInVerifier(): string | undefined {
+  try {
+    const v = localStorage.getItem(SIGN_IN_VERIFIER);
+    localStorage.removeItem(SIGN_IN_VERIFIER);
+    return v ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The Mac app's download (the server redirects to the newest DMG in the update feed). */
 export const MAC_DOWNLOAD = "/download/mac";
 

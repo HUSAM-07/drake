@@ -52,7 +52,7 @@ import {
 } from "./auth";
 import { randomToken, timingSafeEqual } from "./crypto";
 import { issueSocketTicket, listTokens, redeemSocketTicket, revokeTokenById } from "./sockets";
-import { completeAppleLogin, completeGoogleLogin, LOGIN_COOKIE, LoginError, loginProviders, onceCallback, readLoginState, startLogin, type LoginState, type Provider } from "./social";
+import { appHandoff, appReturn, completeAppleLogin, completeGoogleLogin, LOGIN_COOKIE, LoginError, loginProviders, onceCallback, readLoginState, startLogin, type LoginState, type Provider } from "./social";
 import { handleSlackEvent, handleSlackInteractive, setupSlack, verifySlack, type SlackConfig } from "./connectors/slack";
 import { completeGoogleAuth, disconnectGoogle, googleAvailable, startGoogleAuth, STATE_COOKIE, verifyGoogleState } from "./connectors/google";
 import { checkOpenRouterKey, exchangeOpenRouterCode, getOpenRouterKey, removeOpenRouterKey, saveOpenRouterKey, sharedKeyAllowed } from "./connectors/openrouter";
@@ -331,8 +331,11 @@ app.get("/api/auth/:provider/start", async (c) => {
   const provider = c.req.param("provider");
   if (!isProvider(provider)) return notFound(c);
   const from = c.req.query("from") === "/signup" ? "/signup" : "/login";
-  if (!loginProviders(c.env)[provider]) return c.redirect(`${from}#error=unavailable`, 302);
-  const { url, cookieNonce } = await startLogin(c.env, provider, { next: c.req.query("next"), from, tz: c.req.query("tz") });
+  // From the Mac app (opened in the user's browser): both or neither, and well-formed.
+  const app = appHandoff(c.req.query("app"), c.req.query("challenge"));
+  if (!app && (c.req.query("app") || c.req.query("challenge"))) return c.json({ error: "invalid_app_handoff" }, 400);
+  if (!loginProviders(c.env)[provider]) return app ? appReturnPage(c, appReturn(app, { error: "unavailable" })) : c.redirect(`${from}#error=unavailable`, 302);
+  const { url, cookieNonce } = await startLogin(c.env, provider, { next: c.req.query("next"), from, tz: c.req.query("tz"), app });
   setCookie(c, LOGIN_COOKIE, cookieNonce, { ...loginCookieOpts(c.env, provider), maxAge: 600 });
   return c.redirect(url, 302);
 });
@@ -341,14 +344,31 @@ async function finishLogin(c: Context<AppEnv>, provider: Provider, input: { code
   // The state cookie stays until the sign-in completes (/api/auth/exchange clears it; it expires
   // in 10 minutes anyway), so a repeated callback still carries it and passes the same check.
   const st = await readLoginState(c.env, provider, input.state, getCookie(c, LOGIN_COOKIE));
-  // 303 so Apple's POST becomes a GET of the page.
-  const go = (location: string) => c.redirect(location, 303);
-  const errorPage = st.ok ? (st.state.link ? "/app/settings" : st.state.from) : st.from;
-  if (input.error) return go(`${errorPage}#error=${/denied|cancel/.test(input.error) ? "denied" : "failed"}`);
-  if (!st.ok || !input.code) return go(`${errorPage}#error=expired`);
+  const app = st.ok ? st.state.app : st.app;
+  // 303 so Apple's POST becomes a GET of the page. A Mac app sign-in ends on a page that hands
+  // the result to the app instead.
+  const go = (location: string) => (app && location.startsWith(`${app.scheme}:`) ? appReturnPage(c, location) : c.redirect(location, 303));
+  const fail = (error: string) => (app ? appReturn(app, { error }) : `${st.ok ? (st.state.link ? "/app/settings" : st.state.from) : st.from}#error=${error}`);
+  if (input.error) return go(fail(/denied|cancel/.test(input.error) ? "denied" : "failed"));
+  if (!st.ok || !input.code) return go(fail("expired"));
   const state = st.state;
-  const failed = state.link ? `/app/settings#${new URLSearchParams({ provider, error: "failed" })}` : `${state.from}#error=failed`;
+  const failed = state.link ? `/app/settings#${new URLSearchParams({ provider, error: "failed" })}` : fail("failed");
   return go(await onceCallback(c.env, provider, input.code, () => settleLogin(c.env, provider, input.code!, state, input.user), failed));
+}
+
+/**
+ * The browser's last page in a Mac app sign-in: it opens the app's link (the browser asks first)
+ * and offers a button for when it doesn't. The link carries a login code that is useless without
+ * the app's verifier.
+ */
+function appReturnPage(c: Context<AppEnv>, link: string) {
+  const ok = !/[#&]error=/.test(link);
+  const attr = link.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Back to shipwith</title>
+<style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;background:Canvas;color:CanvasText}main{max-width:360px;padding:24px;text-align:center}h1{font-size:22px;margin:0 0 8px}p{margin:0 0 24px;opacity:.7}a{display:inline-block;padding:12px 22px;border-radius:999px;background:#3b8fd9;color:#fff;text-decoration:none;font-weight:500}</style></head>
+<body><main><h1>${ok ? "You're signed in" : "Sign-in didn't finish"}</h1><p>${ok ? "Return to the shipwith app to carry on. You can close this tab." : "Return to the shipwith app to try again."}</p><a id="open" href="${attr}" data-link="${attr}">Open shipwith</a></main>
+<script>location.href=document.getElementById("open").href</script></body></html>`;
+  return c.html(html, 200, { "cache-control": "no-store" });
 }
 
 /** The callback's work, once per provider code: where to send the browser. */
@@ -377,11 +397,13 @@ async function settleLogin(env: Env, provider: Provider, code: string, state: Lo
     } else if (!acct.name && p.name) {
       await env.DB.prepare(`UPDATE accounts SET name = ? WHERE id = ?`).bind(p.name, acct.id).run();
     }
-    const loginCode = await createLoginCode(env, acct.id, created);
-    return `/login#${new URLSearchParams({ code: loginCode, ...(state.next ? { next: state.next } : {}) })}`;
+    const loginCode = await createLoginCode(env, acct.id, created, state.app?.challenge ?? null);
+    const fragment = { code: loginCode, ...(state.next ? { next: state.next } : {}) };
+    return state.app ? appReturn(state.app, fragment) : `/login#${new URLSearchParams(fragment)}`;
   } catch (err) {
     console.error(`${provider} sign-in failed`, err);
-    return `${state.from}#error=${err instanceof LoginError ? err.code : "failed"}`;
+    const error = err instanceof LoginError ? err.code : "failed";
+    return state.app ? appReturn(state.app, { error }) : `${state.from}#error=${error}`;
   }
 }
 
@@ -394,8 +416,8 @@ app.post("/api/auth/apple/callback", async (c) => {
 });
 
 app.post("/api/auth/exchange", async (c) => {
-  const b = await body<{ code: string }>(c);
-  const r = b.code ? await redeemLoginCode(c.env, b.code) : null;
+  const b = await body<{ code: string; verifier?: string }>(c);
+  const r = typeof b.code === "string" ? await redeemLoginCode(c.env, b.code, typeof b.verifier === "string" ? b.verifier : undefined) : null;
   if (!r) return c.json({ error: "invalid_code", detail: "That sign-in link expired. Try again." }, 401);
   const acct = await c.env.DB.prepare(`SELECT id, email, name FROM accounts WHERE id = ?`).bind(r.accountId).first<{ id: string; email: string; name: string }>();
   if (!acct) return c.json({ error: "invalid_code" }, 401);

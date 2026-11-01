@@ -211,8 +211,8 @@ async function outbox() {
 // ---------------------------------------------------------------- Google / Apple sign-in
 // Walks the real redirects: start → fake provider (test_* params pick the user) → callback →
 // /login#code=… . Returns what the browser would see.
-async function social(provider, { next, ...opts } = {}) {
-  const q = new URLSearchParams({ from: "/login", tz: "Europe/London", ...(next ? { next } : {}) });
+async function social(provider, { next, app, ...opts } = {}) {
+  const q = new URLSearchParams({ from: "/login", tz: "Europe/London", ...(next ? { next } : {}), ...(app ? { app: app.scheme, challenge: app.challenge } : {}) });
   const start = await fetch(`${BASE}/api/auth/${provider}/start?${q}`, { redirect: "manual" });
   return walk(provider, start.headers.get("location"), (start.headers.get("set-cookie") ?? "").split(";")[0], opts);
 }
@@ -252,13 +252,16 @@ async function walk(provider, startLocation, cookie, { test = {}, withCookie = t
     const fields = Object.fromEntries([...html.matchAll(/name="(\w+)" value="([^"]*)"/g)].map(([, k, v]) => [k, unesc(v)]));
     back = await fetch(unesc(html.match(/action="([^"]+)"/)[1]), { method: "POST", redirect: "manual", headers: { ...headers, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields) });
   }
-  const loc = back.headers.get("location") ?? "";
+  // A Mac app sign-in ends on a page (200) whose link hands the result to the app.
+  const page = back.status === 200 ? await back.text() : "";
+  const link = page.match(/data-link="([^"]*)"/)?.[1]?.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&amp;/g, "&");
+  const loc = link ?? back.headers.get("location") ?? "";
   const frag = new URLSearchParams(loc.split("#")[1] ?? "");
   return { authUrl, cookie, status: back.status, loc, frag, code: frag.get("code"), error: frag.get("error"), next: frag.get("next") };
 }
 
-async function exchange(code) {
-  const r = await fetch(`${BASE}/api/auth/exchange`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) });
+async function exchange(code, verifier) {
+  const r = await fetch(`${BASE}/api/auth/exchange`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, verifier }) });
   return { status: r.status, json: await r.json() };
 }
 
@@ -293,6 +296,33 @@ async function socialChecks(passwordUser) {
   ok(linkX.json.created === false && linkX.json.account.id === passwordUser.id, "Google sign-in with a password account's email links to that account");
   ok((await api("POST", "/api/auth/login", { email: passwordUser.email, password: "correct horse battery" })).status === 200, "the linked account's password still works");
   ok((await social("google", { test: { email: `unverified.${stamp}@gmail.test`, unverified: "1" } })).error === "unverified_email", "an unverified Google email is refused");
+
+  // The Mac app: Google refuses sign-in in an app's own window, so it runs in the browser, which
+  // hands the code back through the app's URL scheme. The code only redeems with the app's verifier.
+  console.log("Mac app sign-in (browser handoff)");
+  const pkce = () => {
+    const verifier = crypto.randomBytes(32).toString("base64url");
+    return { verifier, challenge: crypto.createHash("sha256").update(verifier).digest("base64url") };
+  };
+  const mac = (p, test, keys = pkce(), scheme = "shipwith") => social(p, { app: { scheme, challenge: keys.challenge }, test, next: "/app/bots" }).then((r) => ({ ...r, keys }));
+  const m1 = await mac("google", { email: `mac.${stamp}@gmail.test`, sub: `g-mac-${stamp}` });
+  ok(m1.status === 200 && m1.loc.startsWith("shipwith://app/auth#code=") && m1.next === "/app/bots" && !/drk_/.test(m1.loc), "a Mac app Google sign-in ends on a page handing a login code (no session token) to shipwith://app/auth");
+  ok((await exchange(m1.code)).status === 401, "a Mac app login code without the app's verifier doesn't redeem");
+  const m2 = await mac("google", { email: `mac.${stamp}@gmail.test`, sub: `g-mac-${stamp}` });
+  ok((await exchange(m2.code, pkce().verifier)).status === 401, "nor with another verifier");
+  const m3 = await mac("google", { email: `mac.${stamp}@gmail.test`, sub: `g-mac-${stamp}` }, pkce(), "shipwith-dev");
+  const m3x = await exchange(m3.code, m3.keys.verifier);
+  ok(m3.loc.startsWith("shipwith-dev://app/auth#") && m3x.status === 200 && m3x.json.token?.startsWith("drk_"), "with its verifier it redeems for a session (the dev build's scheme too)");
+  const ma = await mac("apple", { sub: `004.mac-${stamp}`, email: `mac.${stamp}@icloud.test` });
+  ok(ma.status === 200 && ma.code && (await exchange(ma.code, ma.keys.verifier)).status === 200, "a Mac app Apple sign-in (form_post) hands back the same way");
+  const mErr = await mac("google", { email: `macx.${stamp}@gmail.test`, unverified: "1" });
+  ok(mErr.status === 200 && mErr.loc.startsWith("shipwith://app/auth#error=") && mErr.error === "unverified_email", "a failed Mac app sign-in goes back to the app with the error");
+  const mExpired = await social("google", { app: { scheme: "shipwith", challenge: pkce().challenge }, test: { email: `macy.${stamp}@gmail.test` }, withCookie: false });
+  ok(mExpired.status === 200 && mExpired.error === "expired", "a Mac app callback without the state cookie goes back to the app as expired");
+  const badStart = (q) => fetch(`${BASE}/api/auth/google/start?${new URLSearchParams({ from: "/login", ...q })}`, { redirect: "manual" }).then((r) => r.status);
+  ok((await badStart({ app: "evil", challenge: pkce().challenge })) === 400 && (await badStart({ app: "shipwith", challenge: "short" })) === 400 && (await badStart({ app: "shipwith" })) === 400, "a start with an unknown scheme or a malformed or missing challenge is refused");
+  const plain = await social("google", { test: { email: `plain.${stamp}@gmail.test`, sub: `g-plain-${stamp}` } });
+  ok(plain.status === 303 && (await exchange(plain.code, "anything")).status === 200, "a browser sign-in still redeems with the code alone");
 
   // CSRF and redirects
   // A repeated callback (the browser loads it twice) gets the first one's answer, not a failure: the
