@@ -36,6 +36,8 @@ ${c.bold("Usage")}
   shipwith routines <bot>                  list routines
   shipwith routines add <bot> --name N --cron "0 9 * * 1-5" --prompt "…"
   shipwith routines rm <bot> <id>
+  shipwith setup [cli…] [--yes]            install and sign in agent CLIs on this machine
+                                           (claude-code, codex, acp:gemini, opencode, cursor…)
   shipwith runner [--name N]               run coding agents on this machine with your own
                                            signed-in claude / codex (Claude or ChatGPT plan)
            [--concurrency 1-4]             jobs at once (default 1; the rest queue)
@@ -264,6 +266,19 @@ async function main() {
     }
     case "key":
       return keyCommand(client, sub);
+    case "setup": {
+      const { runSetup, SetupError } = await import("./setup");
+      try {
+        return await runSetup([sub, ...rest].filter(Boolean), { yes: flags.yes === true || flags.y === true });
+      } catch (err) {
+        if (err instanceof SetupError) {
+          console.error(`${c.red("✗")} ${err.message}`);
+          process.exitCode = 1;
+          return;
+        }
+        throw err;
+      }
+    }
     case "runner": {
       const { runRunner, RunnerError } = await import("./runner");
       if (flags.reset) {

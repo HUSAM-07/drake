@@ -2,7 +2,8 @@
 // window leaves this (and the runner) running.
 import { app, Menu, nativeImage, Tray } from "electron";
 import { join } from "node:path";
-import type { DesktopRunnerStatus, DesktopUpdateState } from "@shipwith/core";
+import type { DesktopRunnerStatus, DesktopUpdateState, SetupState } from "@shipwith/core";
+import { setupLabel } from "./setup";
 
 export interface TrayActions {
   open(): void;
@@ -35,6 +36,7 @@ export class MenuBar {
   private tray: Tray;
   private runner: DesktopRunnerStatus = { state: "unpaired", active: 0 };
   private update: DesktopUpdateState = { state: "idle" };
+  private setup: string | null = null;
 
   constructor(private readonly actions: TrayActions) {
     const icon = nativeImage.createFromPath(join(__dirname, "../assets/trayTemplate.png"));
@@ -45,6 +47,13 @@ export class MenuBar {
 
   setRunner(s: DesktopRunnerStatus): void {
     this.runner = s;
+    this.render();
+  }
+
+  setSetup(s: SetupState): void {
+    const next = setupLabel(s);
+    if (next === this.setup) return;
+    this.setup = next;
     this.render();
   }
 
@@ -68,6 +77,7 @@ export class MenuBar {
       Menu.buildFromTemplate([
         { label: runnerLabel(s), enabled: false },
         ...(s.state === "offline" && s.error ? [{ label: s.error.slice(0, 60), enabled: false }] : []),
+        ...(this.setup ? [{ label: this.setup, enabled: false }] : []),
         { type: "separator" },
         { label: "Open shipwith", click: () => this.actions.open() },
         s.state === "paused"

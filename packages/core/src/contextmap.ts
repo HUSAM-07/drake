@@ -95,11 +95,12 @@ export function contextMap(p: ContextMapInputs): ContextMapData {
 
   // System prompt, section by section: build it with and without each one and measure the difference.
   const pr = p.prompt;
-  const bare: PromptInputs = { ...pr, team: [], project: null, connections: [], coreMemory: [], skills: [] };
+  const bare: PromptInputs = { ...pr, team: [], project: null, connections: [], setup: [], coreMemory: [], skills: [] };
   const sections: [string, string, Partial<PromptInputs>, string][] = [
     ["team", "Teammates", { team: pr.team }, `${pr.team.length} other bots it can message`],
     ["project", pr.project ? `Project: ${pr.project.name}` : "Project", { project: pr.project ?? null }, "The project it works in"],
     ["connections", "Connected accounts", { connections: pr.connections ?? [] }, `${pr.connections?.length ?? 0} connected services`],
+    ["setup", "Your setup", { setup: pr.setup ?? [] }, "Its model, connections and machines"],
     ["core", "Core memory", { coreMemory: pr.coreMemory }, `${pr.coreMemory.length} things it always remembers`],
     ["skills", "Skills", { skills: pr.skills }, `${pr.skills.length} skills it can load`],
   ];

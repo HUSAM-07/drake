@@ -2,7 +2,7 @@
 // The host (BotAgent Durable Object, or an in-memory store in tests) persists everything;
 // the harness holds no state between steps, so any step can be retried or replayed.
 import { AGENT_MCP_SERVER, AGENT_READ_TOOLS, type AgentEvent } from "../adapters/agent";
-import { buildContext, buildSystemPrompt, entryTokens, planCompaction, summarise } from "../context";
+import { buildContext, buildSystemPrompt, entryTokens, planCompaction, summarise, type PromptInputs } from "../context";
 import type { LLM } from "../llm/openrouter";
 import type { ServerEvent } from "../protocol";
 import { approvalTtlMs, autoReview, classifyAction, hardDeny, ruleReview, type ReviewInput, type ReviewTranscript } from "../review";
@@ -61,6 +61,8 @@ export interface HarnessStore {
   connections?(): string[];
   /** The project the bot works in (optional). */
   project?(): { name: string; description: string } | null;
+  /** "Your setup" lines for the system prompt (optional; setup/facts.ts). */
+  setup?(): string[];
   /** Events attached to the run when it started. */
   runEvents(runId: string): WakeEvent[];
   /** Pending events on the thread that arrived mid-run; attaches them to the run. */
@@ -563,10 +565,7 @@ export class Harness {
     // Every tool is loaded up front: the agent sees the whole list over MCP (it has its own tool search).
     run.loadedTools = AGENT_TOOL_NAMES.filter((n) => !CORE_TOOL_NAMES.includes(n));
     store.saveRun(run);
-    const system = [
-      buildSystemPrompt({ bot, coreMemory: store.coreMemory(), skills: store.skillsIndex(), team: store.team(), connections: store.connections?.() ?? [], project: store.project?.() ?? null }),
-      `You're running inside the user's own Claude Code, on their machine. Your shipwith tools (memory, routines, connected apps, messages to the user) are the MCP tools named mcp__${AGENT_MCP_SERVER}__<tool>. Your own shell and file tools work on this machine and ask the user before changing anything.`,
-    ].join("\n\n");
+    const system = buildSystemPrompt({ ...this.promptInputs(bot), delegated: true });
     const prompt = store
       .runEvents(runId)
       .map((e) => e.text.trim())
@@ -733,16 +732,15 @@ export class Harness {
     store.emit({ type: "message", botId: e.botId, entry });
   }
 
+  /** What the system prompt is built from, for a model turn or a delegated one. */
+  promptInputs(bot: BotConfig): PromptInputs {
+    const { store } = this.deps;
+    return { bot, coreMemory: store.coreMemory(), skills: store.skillsIndex(), team: store.team(), connections: store.connections?.() ?? [], project: store.project?.() ?? null, setup: store.setup?.() ?? [] };
+  }
+
   private buildMessages(run: RunRecord, bot: BotConfig) {
     const { store } = this.deps;
-    const system = buildSystemPrompt({
-      bot,
-      coreMemory: store.coreMemory(),
-      skills: store.skillsIndex(),
-      team: store.team(),
-      connections: store.connections?.() ?? [],
-      project: store.project?.() ?? null,
-    });
+    const system = buildSystemPrompt(this.promptInputs(bot));
     const comp = store.compaction(run.thread);
     let history = store.history(run.thread);
     if (comp) {

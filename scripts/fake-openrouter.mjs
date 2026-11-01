@@ -172,6 +172,14 @@ function reply(body) {
       const took = r.match(/in ([\d.]+)s/);
       if (took) return { content: `Done in **${took[1]}s.** Every user, project and message now belongs to a workspace.` };
     }
+    // Setup: "what am I running on?" reads setup_status; "set up codex" offers a setup card.
+    if (/what am i running on/i.test(u)) {
+      if (has("setup_status") && !calledNow("setup_status")) return { tool_calls: [call("setup_status", {})] };
+      return { content: `You asked what you run on. ${(r.match(/- Through: .*/) ?? ["(no setup)"])[0]}` };
+    }
+    if (/set up codex/i.test(u) && has("suggest_setup") && !calledNow("suggest_setup")) {
+      return { tool_calls: [call("suggest_setup", { step: "codex", reason: "So I can code with Codex on your machine." })] };
+    }
     if (has("create_task") && /on the board/i.test(u) && !called("create_task")) {
       return { tool_calls: [call("create_task", { title: "Write the launch blog post", body: "800 words, link the changelog." })] };
     }
@@ -187,6 +195,8 @@ function reply(body) {
     return { content: `Finished: ${title}`, delay: hold ? (hold[1] ? Number(hold[1]) * 1000 : 3000) : 0 };
   }
   if (/@Supabase/i.test(u)) return { tool_calls: [call("tool_search", { query: "supabase migration schema" })] };
+  if (/what am i running on/i.test(u)) return { tool_calls: [call("tool_search", { query: "setup status what am i running on" })] };
+  if (/set up codex/i.test(u)) return { tool_calls: [call("tool_search", { query: "setup install codex" })] };
   if (/on the board/i.test(u)) return { tool_calls: [call("tool_search", { query: "put a task on the delegate board" })] };
   if (/<wake kind="routine"/.test(u)) return { content: "", tool_calls: [call("send_to_user", { text: "Standup in 5 minutes — here's your agenda." })] };
   if (/<wake kind="bot_message"/.test(u)) return { content: "Acknowledged the teammate." };

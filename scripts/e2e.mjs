@@ -74,6 +74,33 @@ async function lastAssistant(botId) {
 // ---------------------------------------------------------------- model providers
 // Bots on Anthropic, OpenAI, xAI or a LiteLLM proxy, each on the account's own key (the fixture
 // fakes all four; GET /provider-calls lists what each call asked for).
+/** "Your setup": the prompt section, setup_status, suggest_setup's card and the built-in skill. */
+async function setupChecks() {
+  // On OpenRouter, the fake model that records the system prompt.
+  const hadKey = (await api("GET", "/api/keys/openrouter")).json?.last4;
+  if (!hadKey) await api("PUT", "/api/keys/openrouter", { key: "sk-or-v1-e2e-setup-5678" });
+  const b = (await api("POST", "/api/bots", { name: "Setup Scout" })).json;
+  await say(b.id, "hello");
+  console.log("your setup");
+  await waitIdle(b.id, "setup first run");
+  const setupSys = (await (await fetch(`${FAKE}/last-system`)).json()).system;
+  ok(/# Your setup[\s\S]*- You: .* via OpenRouter, running on shipwith's servers\./.test(setupSys) && /Machines/.test(setupSys), "the system prompt says what the bot runs on, and the account's machines");
+  ok(/- shipwith-setup: /.test(setupSys), "the built-in setup skill is in the skill index");
+  await say(b.id, "what am I running on?");
+  await waitIdle(b.id, "setup status run");
+  const suMsgs = (await api("GET", `/api/bots/${b.id}/messages?limit=20`)).json;
+  const suRes = suMsgs.find((e) => e.kind === "tool_result" && e.toolName === "setup_status");
+  ok(/## You[\s\S]*## Model connections[\s\S]*## Machines/.test(suRes?.text ?? ""), "setup_status reports the bot, its connections and machines");
+  ok(/You asked what you run on\. - Through: OpenRouter/.test((await lastAssistant(b.id))?.text ?? ""), "and the agent answers from it");
+  await say(b.id, "please set up codex for me");
+  await waitIdle(b.id, "suggest setup run");
+  const sgRes = (await api("GET", `/api/bots/${b.id}/messages?limit=20`)).json.find((e) => e.kind === "tool_result" && e.toolName === "suggest_setup");
+  ok(sgRes?.data?.kind === "setup" && sgRes.data.step === "codex" && /Codex/.test(sgRes.data.reason), "suggest_setup posts a setup card for the chat, and installs nothing");
+  const cmap = await api("GET", `/api/bots/${b.id}/context`);
+  ok((cmap.json.items ?? []).some((i) => i.id === "setup" && i.tokens > 0), "the context map shows the setup section");
+  if (!hadKey) await api("DELETE", "/api/keys/openrouter");
+}
+
 async function providerChecks() {
   console.log("model providers");
   const calls = async () => (await fetch(`${FAKE}/provider-calls`)).json();
@@ -969,6 +996,7 @@ async function main() {
   if (process.env.E2E_ONLY === "providers") {
     await providerChecks();
     await connectionChecks();
+    await setupChecks();
     console.log(failures ? `\n${failures} check(s) failed` : "\nall e2e checks passed");
     process.exit(failures ? 1 : 0);
   }
@@ -977,6 +1005,7 @@ async function main() {
   await socialChecks(me.json);
   await providerChecks();
   await connectionChecks();
+  await setupChecks();
   await subscriptionChecks();
 
   console.log("tokens + CLI sign-in");

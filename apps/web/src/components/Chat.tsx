@@ -37,6 +37,7 @@ import { useConnections, useThisRunnerId } from "../lib/connections";
 import { statusView } from "../lib/connections.logic";
 import { AddMenu, BotModelPicker, GoalChip, MicButton, PermissionMenu, type ComposerControls } from "./chat/ComposerTools";
 import { MessageActions } from "./chat/MessageActions";
+import { SetupCard } from "./MachineSetup";
 import { useBotActions } from "./BotActions";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
@@ -45,7 +46,7 @@ import { useChatAttachments } from "../lib/preview";
 import { ComposerStatus } from "./chat/ComposerStatus";
 import { RunStatus } from "./chat/RunStatus";
 import { ShareMenu } from "./chat/ShareMenu";
-import { approvalLabel, isWidgetData, joinDriverId, LEGACY_PROVIDERS, type Approval, type Attachment, type BotSummary, type BrowserResult, type MigrationView, type RunRecord, type SupabaseStatus, type ToolCall, type WidgetData } from "@shipwith/core";
+import { approvalLabel, isSetupCardData, isWidgetData, type SetupCardData, joinDriverId, LEGACY_PROVIDERS, type Approval, type Attachment, type BotSummary, type BrowserResult, type MigrationView, type RunRecord, type SupabaseStatus, type ToolCall, type WidgetData } from "@shipwith/core";
 import type { Entry } from "../lib/api";
 import { api } from "../lib/api";
 import { ACCEPTED_IMAGES, prepareImage } from "../lib/images";
@@ -344,6 +345,8 @@ type Row =
   | { kind: "email"; call: ToolCall; result?: Entry; approval?: Approval; bot: BotSummary }
   /** A widget: one the agent showed (show_widget) or the app posted (/trace, compaction). */
   | { kind: "widget"; key: string; data: WidgetData; botId: string; label?: string; runId: string | null }
+  /** A setup step the agent suggested (suggest_setup): a card with a button. */
+  | { kind: "setup"; key: string; data: SetupCardData }
   | { kind: "note"; entry: Entry };
 
 const SUPABASE_STATUS_TOOLS = new Set(["supabase_schema", "supabase_dry_run", "supabase_query"]);
@@ -371,6 +374,7 @@ function buildRows(entries: Entry[], bot: BotSummary, approvals: Approval[]): Ro
         } else if (c.function.name === "supabase_apply_migration") rows.push({ kind: "migration", call: c, result, approval });
         else if (c.function.name === "gmail_send") rows.push({ kind: "email", call: c, result, approval, bot });
         else if (c.function.name === "show_widget" && isWidgetData(result?.data)) rows.push({ kind: "widget", key: c.id, data: result.data, botId: bot.id, runId: e.runId ?? null });
+        else if (isSetupCardData(result?.data)) rows.push({ kind: "setup", key: c.id, data: result.data });
         else if (last?.kind === "tools") last.calls.push({ call: c, result, approval });
         else rows.push({ kind: "tools", key: `${e.id}-${c.id}`, calls: [{ call: c, result, approval }] });
       }
@@ -399,7 +403,7 @@ function dayLabel(at: number): string {
   return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", ...(d.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}) });
 }
 
-const rowKey = (r: Row) => (r.kind === "tools" || r.kind === "supabase" || r.kind === "widget" ? r.key : r.kind === "migration" || r.kind === "email" ? r.call.id : r.kind === "send" ? `${r.entry.id}-send` : r.entry.id);
+const rowKey = (r: Row) => (r.kind === "tools" || r.kind === "supabase" || r.kind === "widget" || r.kind === "setup" ? r.key : r.kind === "migration" || r.kind === "email" ? r.call.id : r.kind === "send" ? `${r.entry.id}-send` : r.entry.id);
 
 /** The Supabase project a call targets, for "Reading acme-prod's schema" before the result names it. */
 function useSupabaseName(call: ToolCall, botId: string | undefined): string | null {
@@ -593,6 +597,8 @@ function RowView({ row }: { row: Row }) {
           <WidgetView botId={row.botId} data={row.data} />
         </div>
       );
+    case "setup":
+      return <SetupCard data={row.data} />;
     case "note":
       return <div className="mx-auto max-w-md rounded-2xl bg-muted px-4 py-2.5 text-center text-[13px] text-muted-foreground">{row.entry.text}</div>;
   }

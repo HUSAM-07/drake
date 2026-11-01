@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
-import type { DesktopRect } from "@shipwith/core";
+import { isSetupRecipeId, type DesktopRect, type SetupRecipeId } from "@shipwith/core";
 import { CH } from "./channels";
 import { APP_ORIGIN } from "./config";
 import { isAllowedTerminalCommand, isExternalUrl, isTrustedSender } from "./origin";
@@ -23,6 +23,12 @@ export interface IpcDeps {
     pair(c: { runnerId: string; secret: string }): Promise<void>;
     unpair(): Promise<void>;
     pause(on: boolean): Promise<void>;
+  };
+  setup: {
+    state(): unknown;
+    /** Confirms natively, then queues. False: the person said no. */
+    start(ids: SetupRecipeId[]): Promise<boolean>;
+    cancel(id: SetupRecipeId): void;
   };
 }
 
@@ -53,7 +59,7 @@ const str = (v: unknown, max = 4096): string => {
 };
 
 /** Opens Terminal.app running `command`, via a throwaway .command file (no Apple Events permission needed). */
-function openInTerminal(command: string): Promise<void> {
+export function openInTerminal(command: string): Promise<void> {
   const file = join(tmpdir(), `shipwith-${randomUUID()}.command`);
   writeFileSync(file, `#!/bin/zsh -l\nrm -f ${JSON.stringify(file)}\n${command}\n`);
   chmodSync(file, 0o700);
@@ -98,6 +104,15 @@ export function registerIpc(d: IpcDeps): void {
     return shell.openExternal(url as string);
   });
   on(CH.setBadge, (n: unknown) => app.setBadgeCount(typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0));
+  handle(CH.setupState, () => d.setup.state());
+  handle(CH.setupStart, (ids: unknown) => {
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > 10 || !ids.every(isSetupRecipeId)) throw new Error("bad argument");
+    return d.setup.start([...new Set(ids)]);
+  });
+  handle(CH.setupCancel, (id: unknown) => {
+    if (!isSetupRecipeId(id)) throw new Error("bad argument");
+    d.setup.cancel(id);
+  });
   handle(CH.openTerminal, (command: unknown) => {
     if (!isAllowedTerminalCommand(str(command, 200))) throw new Error("That command can't be opened from shipwith.");
     return openInTerminal(command as string);

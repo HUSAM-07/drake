@@ -23,6 +23,10 @@ export const CH = {
   openExternal: "app:open-external",
   setBadge: "app:set-badge",
   openTerminal: "app:open-terminal",
+  setupState: "setup:state",
+  setupStart: "setup:start",
+  setupCancel: "setup:cancel",
+  setupOnState: "setup:on-state",
 } as const;
 
 /** Passed to the preload with `additionalArguments`, since a sandboxed preload can't ask `app`. */

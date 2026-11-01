@@ -2,7 +2,7 @@
 // detail where there's room, stacked with a back button where there isn't (a container query, so
 // it follows the settings panel's width rather than the window's).
 import { useMemo, useState } from "react";
-import { ArrowLeft, Plus, RefreshCw } from "@/components/icons";
+import { ArrowLeft, Plus, RefreshCw, Wrench } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
@@ -11,6 +11,7 @@ import { connectionsStore, useConnections, useThisRunnerId } from "../../../lib/
 import { hostLabel, statusView, usageBars } from "../../../lib/connections.logic";
 import { toast } from "../../../lib/store";
 import { ConnectionTile } from "../../connect/ConnectionMark";
+import { canSetUp, openMachineSetup } from "../../MachineSetup";
 import { ConnectionDetail } from "./ConnectionDetail";
 import { ago, StatusDot, UsageBars } from "./parts";
 
@@ -29,6 +30,11 @@ export function Connections({ selectedId, go }: { selectedId: string | null; go:
       <Button size="sm" onClick={() => go("/app/settings/models/new")}>
         <Plus /> Add connection
       </Button>
+      {canSetUp && (
+        <Button size="sm" variant="outline" onClick={() => openMachineSetup()}>
+          <Wrench /> Set up this Mac
+        </Button>
+      )}
       <Button
         size="sm"
         variant="ghost"

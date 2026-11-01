@@ -1,6 +1,8 @@
 // Tool execution. Pure dispatch over the host-provided ToolRuntime.
 import { describeCron, isValidCron } from "../cron";
 import { validateWidget } from "../widgets";
+import { isSetupStep } from "../setup/card";
+import { SETUP_RECIPES } from "../setup/recipes";
 import type { MemoryScope } from "../types";
 import { truncate } from "../util";
 import { GOOGLE_TOOLS, searchTools, TOOL_MAP, type GoogleToolName, type ToolRuntime } from "./tools";
@@ -216,6 +218,17 @@ async function runTool(name: string, args: Record<string, unknown>, rt: ToolRunt
           body: String(args.body ?? ""),
         });
         return { ok: true, output: `Saved skill "${s.name}". It now appears in every bot's skill index.` };
+      }
+      case "setup_status": {
+        if (!rt.setupStatus) return { ok: false, output: "Setup details aren't available here." };
+        return { ok: true, output: await rt.setupStatus() };
+      }
+      case "suggest_setup": {
+        if (!rt.suggestSetup) return { ok: false, output: "Setup cards can't be shown here." };
+        if (!isSetupStep(args.step)) return { ok: false, output: `Unknown step "${String(args.step)}". Use "runner" or one of: ${SETUP_RECIPES.map((r) => r.id).join(", ")}.` };
+        const reason = String(args.reason ?? "").trim().slice(0, 200);
+        const r = await rt.suggestSetup({ step: args.step, machine: args.machine ? String(args.machine).slice(0, 100) : null, reason });
+        return { ok: true, output: r.output, data: r.data };
       }
       case "load_skill": {
         const s = await rt.loadSkill(String(args.name ?? ""));
