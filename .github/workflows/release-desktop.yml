@@ -87,7 +87,16 @@ jobs:
       - name: Package
         working-directory: apps/desktop
         # Unsigned builds are signed ad hoc ("-") so the bundle's seal and entitlements are valid.
-        run: pnpm exec electron-builder --mac --${{ matrix.arch }} --publish never ${{ steps.signing.outputs.signed != 'true' && '-c.mac.identity=-' || '' }}
+        # Stapling fetches the ticket from Apple right after acceptance and has no retry of its own
+        # ("The network connection was lost", error 68), so a failed attempt builds again.
+        run: |
+          for attempt in 1 2 3; do
+            pnpm exec electron-builder --mac --${{ matrix.arch }} --publish never ${{ steps.signing.outputs.signed != 'true' && '-c.mac.identity=-' || '' }} && exit 0
+            echo "::warning::Package attempt $attempt failed"
+            rm -rf release
+            sleep 30
+          done
+          exit 1
 
       # Both arches write latest-mac.yml; the release job merges them.
       - name: Name the x64 manifest
@@ -98,10 +107,15 @@ jobs:
       - name: Gatekeeper and notarization ticket
         if: steps.signing.outputs.signed == 'true'
         working-directory: apps/desktop/release
+        # electron-builder notarizes and staples the app, not the DMG around it (unsigned, like most
+        # Electron DMGs), so Gatekeeper's verdict that matters is the app's, from inside the DMG.
         run: |
           dmg=$(ls shipwith-*-${{ matrix.arch }}.dmg)
-          spctl -a -vvv -t install "$dmg"
-          xcrun stapler validate "$dmg"
+          mnt=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg"
+          trap 'hdiutil detach "$mnt" -force || true' EXIT
+          spctl -a -vvv -t exec "$mnt/shipwith.app" 2>&1 | tee /dev/stderr | grep -q "source=Notarized Developer ID"
+          xcrun stapler validate "$mnt/shipwith.app"
 
       - name: Smoke test the packaged app
         working-directory: apps/desktop/release
