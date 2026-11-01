@@ -11,6 +11,9 @@ declare global {
 
 export const desktop: ShipwithDesktop | undefined = typeof window === "undefined" ? undefined : window.shipwithDesktop;
 
+/** Where signing in starts: the Mac app's welcome screen, or the login page in a browser. */
+export const SIGN_IN = desktop ? "/welcome" : "/login";
+
 /** The Mac app's download (the server redirects to the newest DMG in the update feed). */
 export const MAC_DOWNLOAD = "/download/mac";
 
