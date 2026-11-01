@@ -589,7 +589,9 @@ async function chatJob(job: ChatJob, ctx: HostCtx): Promise<JobResult> {
     const fresh = job.primer ? `Earlier in this conversation:\n\n${job.primer}\n\n---\n\n${job.prompt}` : job.prompt;
     let r = await turn(job.resume, job.resume ? job.prompt : fresh);
     if (r.status === "failed" && job.resume && !r.started && !ctx.signal?.aborted) r = await turn(null, fresh);
-    if (r.status !== "completed") return { ok: false, error: r.status === "interrupted" ? "cancelled" : (r.error ?? "The agent's turn failed"), sessionId: r.sessionId, usage: r.usage, ...(r.failure ? { failure: r.failure } : {}) };
+    // Interrupted (the user stopped or steered it): what the agent had written so far comes back too.
+    if (r.status === "interrupted") return { ok: false, error: "cancelled", ...(r.result.trim() ? { text: r.result.trim() } : {}), sessionId: r.sessionId, usage: r.usage };
+    if (r.status !== "completed") return { ok: false, error: r.error ?? "The agent's turn failed", sessionId: r.sessionId, usage: r.usage, ...(r.failure ? { failure: r.failure } : {}) };
     return { ok: true, text: r.result.trim(), sessionId: r.sessionId, usage: r.usage };
   } catch (err) {
     return { ok: false, error: (err as Error).message };

@@ -64,10 +64,12 @@ if (flag("--mcp-config") && flag("--append-system-prompt") !== null) {
     const se = (event) => out({ type: "stream_event", event });
     se({ type: "message_start", message: { id: "c3" } });
     se({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
-    const half = Math.ceil(text.length / 2);
-    for (const part of [text.slice(0, half), text.slice(half)]) {
-      se({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: part } });
-      await new Promise((r) => setTimeout(r, 250)); // longer than the runner's 100 ms, so each part streams
+    // "slowly": a long reply in many parts, so a test can steer it mid-way.
+    const n = /slowly/i.test(prompt) ? 20 : 2;
+    const size = Math.ceil(text.length / n);
+    for (let i = 0; i < text.length; i += size) {
+      se({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: text.slice(i, i + size) } });
+      await new Promise((r) => setTimeout(r, n > 2 ? 400 : 250)); // longer than the runner's 100 ms, so each part streams
     }
   }
   out({ type: "assistant", message: { id: "c3", content: [{ type: "text", text }] } });

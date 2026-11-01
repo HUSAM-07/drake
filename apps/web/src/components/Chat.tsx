@@ -33,6 +33,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { Link, useNavigate } from "react-router-dom";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ConnectionBanner } from "./chat/ConnectionBanner";
+import { useConnections, useThisRunnerId } from "../lib/connections";
+import { statusView } from "../lib/connections.logic";
 import { AddMenu, BotModelPicker, GoalChip, MicButton, PermissionMenu, type ComposerControls } from "./chat/ComposerTools";
 import { MessageActions } from "./chat/MessageActions";
 import { useBotActions } from "./BotActions";
@@ -611,6 +613,11 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
   // The bot's own provider needs a key (OpenRouter unless it runs on another).
   const provider = bot.provider ?? "openrouter";
   const needsKey = useStore((s) => (s.me?.providers ? s.me.providers[provider]?.connected === false : provider === "openrouter" && !!s.me?.openrouter && !s.me.openrouter.connected));
+  // A bot still on the default provider while another connection works (say, Claude Code on this
+  // Mac): point at the model picker, not at a key the user may not want.
+  const { connections, runners } = useConnections();
+  const thisRunnerId = useThisRunnerId();
+  const usable = !bot.modelSelection && needsKey ? (connections ?? []).find((c) => !c.disabled && statusView(c, { runners, now: Date.now(), thisRunnerId }).kind === "ok") : undefined;
   const supabaseOn = useStore((s) => !!s.supabase?.configured);
   const project = useStore((s) => (bot.projectId ? s.projects.find((p) => p.id === bot.projectId) : undefined));
   const mentions = useMemo<Mention[]>(() => (supabaseOn ? [{ name: "Supabase", description: "Databases, auth and storage", icon: <IntegrationLogo name="supabase" size={17} /> }] : []), [supabaseOn]);
@@ -806,7 +813,13 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
             </div>
           ) :
           needsKey &&
-          (provider === "claude-code" ? (
+          (usable ? (
+            <div className="flex items-center justify-between gap-3 rounded-2xl bg-card px-4 py-2.5 text-[13px] ring-1 ring-border">
+              <span className="text-foreground-2">
+                {bot.name} doesn't have a model yet. You're connected to <span className="font-medium text-foreground">{usable.label}</span>: pick one of its models below.
+              </span>
+            </div>
+          ) : provider === "claude-code" ? (
             <div className="flex items-center justify-between gap-3 rounded-2xl bg-card px-4 py-2.5 text-[13px] ring-1 ring-border">
               <span className="text-foreground-2">
                 {bot.name} replies in your own Claude Code. Start your runner where you're signed in: <code className="font-mono text-[12px] text-foreground">npx shipwith@latest runner</code>

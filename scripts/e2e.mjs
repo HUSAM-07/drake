@@ -707,6 +707,26 @@ async function subscriptionChecks() {
     ok((await api("GET", `/api/bots/${bot.id}/memory`)).json.some((m) => m.content === "Likes tea"), "a shipwith tool called over MCP ran for real (memory saved)");
     ok((await notes(bot.id)).some((e) => e.kind === "tool_call" && e.toolCalls?.some((c) => c.function.name === "memory_write")), "the MCP tool call shows in the chat");
 
+    // Steering: a message sent mid-reply interrupts the turn, which keeps what it had written, and
+    // the next turn answers the new message (a turn in the user's agent has no step to fold it into).
+    since = Date.now();
+    const draftsBefore = live.length;
+    await say(bot.id, "tell me about yourself slowly");
+    await until(() => live.slice(draftsBefore).some((e) => e.type === "message.draft" && e.botId === bot.id), "first draft of the slow reply", 20000);
+    const steerAt = Date.now();
+    await say(bot.id, "actually, please remember that");
+    // Two runs since `since`: the steered one, then the one answering the steering message.
+    const [steered, after] = await until(async () => {
+      const rs = (await api("GET", `/api/bots/${bot.id}/runs?limit=5`)).json.filter((r) => r.startedAt >= since).sort((a, b) => a.startedAt - b.startedAt);
+      return rs.length >= 2 && rs.every((r) => r.endedAt) ? rs : null;
+    }, "steered turn, then the next", 30000);
+    const msgs = (await notes(bot.id)).filter((e) => e.kind === "assistant" && e.createdAt >= since);
+    const partial = msgs.find((e) => e.runId === steered.id)?.text ?? "";
+    // The slow reply streams in 20 parts; whatever had arrived is kept, never the whole reply.
+    ok(steered.status === "completed" && steered.endedAt - steerAt < 5000 && partial.length > 0 && "Claude Code here (resumed".startsWith(partial.slice(0, 25)) && !/\)\.$/.test(partial), "a message mid-reply stops the turn within seconds, keeping the part already written");
+    ok(after.status === "completed" && /Noted, you like tea/.test(msgs.find((e) => e.runId === after.id)?.text ?? ""), "the next turn answers the steering message");
+    ok(/✗ chat failed: cancelled/.test(runnerLog), "the runner stopped the agent rather than letting it finish");
+
     // Manual mode: the agent's local command waits for you.
     await api("PATCH", `/api/bots/${bot.id}`, { permission: "manual" });
     since = Date.now();

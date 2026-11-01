@@ -167,6 +167,8 @@ interface ChatState {
   result: { ok: boolean; text: string; error?: string } | null;
   /** Message ids already in the transcript (an event can arrive twice). */
   seen: string[];
+  /** The user sent a message mid-turn: the turn was interrupted so the next one answers it. */
+  steered?: boolean;
 }
 
 /** How long a chat turn in the user's agent may take, approvals included. */
@@ -561,7 +563,9 @@ export class BotAgent extends DurableObject<Env> {
     );
     const active = this.activeRun();
     if (active) {
-      // Coalesce: the active run folds this event in at its next model step.
+      // Coalesce: the active run folds this event in at its next model step. A turn in the user's
+      // own agent has no next step until it's done, so a message from the user interrupts it.
+      if (input.kind === "user_message") await this.steerChat(active.id);
       this.emitNow({ type: "inbox.updated", botId: this.config().id });
       return { eventId: evId, runId: active.id, queued: true, duplicate: false };
     }
@@ -1139,6 +1143,18 @@ export class BotAgent extends DurableObject<Env> {
     return { jobId, timeoutMs: CHAT_TURN_MS };
   }
 
+  /**
+   * Steering a turn in the user's agent: stop it where it is (the runner sends back what it had
+   * written), so the run ends with that much of the reply and the next run answers the new message.
+   */
+  private async steerChat(runId: string): Promise<void> {
+    const jobId = this.kvGet<string | null>(`chat-run:${runId}`, null);
+    const st = jobId ? this.chatState(jobId) : null;
+    if (!jobId || !st || st.result || st.steered) return;
+    this.kvSet(`chat:${jobId}`, { ...st, steered: true } satisfies ChatState);
+    await this.hub().chatInterrupt(this.config().accountId, jobId).catch(() => {});
+  }
+
   private async finishChat(runId: string, jobId: string, timedOut: boolean): Promise<DelegateResult> {
     const st = this.chatState(jobId);
     const usage = st?.usage ?? null;
@@ -1147,6 +1163,8 @@ export class BotAgent extends DurableObject<Env> {
       return { status: "failed", text: "", usage, error: timedOut ? "Your Claude Code didn't finish within an hour, so the turn was stopped." : "Your Claude Code stopped without answering." };
     }
     const r = st.result;
+    // Steered: the turn ends with what it had said so far, and the waiting message gets the next turn.
+    if (!r.ok && r.error === "cancelled" && st.steered) return { status: "completed", text: r.text ?? "", usage };
     if (!r.ok) return { status: r.error === "cancelled" ? "cancelled" : "failed", text: "", usage, error: r.error ?? "Your Claude Code's turn failed" };
     return { status: "completed", text: r.text ?? "", usage };
   }

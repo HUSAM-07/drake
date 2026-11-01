@@ -19,6 +19,8 @@ import { actions, toast, useStore } from "../../../lib/store";
 import { favoriteKey, toggleFavorite } from "../../chat/ModelPicker/ModelPicker.logic";
 import { ConnectionAuth } from "../../connect/ConnectionAuth";
 import { ConnectionTile } from "../../connect/ConnectionMark";
+import { desktop } from "../../../lib/desktop";
+import { pairThisMac } from "../../DesktopRunnerPrompt";
 import { roleLabel } from "./roles.logic";
 import { CommandChip, Section, StatusDot, UsageBars } from "./parts";
 
@@ -154,6 +156,26 @@ function StatusAction({ v, onTurnOn, onSignIn, onCheck, onRoles }: { v: StatusVi
 }
 
 export function RunnerHelp() {
+  const [busy, setBusy] = useState(false);
+  // In the Mac app, this Mac is the machine: one click pairs it (the list refreshes when it connects).
+  if (desktop) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3 text-[13px] text-foreground-2">
+        <p>This Mac isn't running your agents yet. Use it, and shipwith keeps it online from the menu bar.</p>
+        <Button
+          size="sm"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            await pairThisMac();
+            setBusy(false);
+          }}
+        >
+          {busy ? "Connecting…" : "Use this Mac"}
+        </Button>
+      </div>
+    );
+  }
   return (
     <div className="space-y-2 text-[13px] text-foreground-2">
       <p>No machine is connected yet. Get the shipwith Mac app, or run this in a terminal on the machine where you're signed in:</p>

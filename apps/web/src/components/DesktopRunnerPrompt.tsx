@@ -8,6 +8,19 @@ import { declineRunner, desktop, runnerDeclined } from "../lib/desktop";
 import { toast } from "../lib/store";
 import { Modal } from "./controls";
 
+/** Registers this Mac as a runner and hands its credential to the app, which starts it. Says how it went. */
+export async function pairThisMac(): Promise<boolean> {
+  try {
+    const cred = await api.registerRunner(desktop!.hostname, desktop!.platform);
+    await desktop!.runner.pair(cred);
+    toast("This Mac now runs your agents. It stays on from the menu bar.", "ok");
+    return true;
+  } catch (err) {
+    toast((err as Error).message, "err");
+    return false;
+  }
+}
+
 export function DesktopRunnerPrompt() {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -23,16 +36,8 @@ export function DesktopRunnerPrompt() {
 
   const pair = async () => {
     setBusy(true);
-    try {
-      const cred = await api.registerRunner(desktop!.hostname, desktop!.platform);
-      await desktop!.runner.pair(cred);
-      setOpen(false);
-      toast("This Mac now runs your agents. It stays on from the menu bar.", "ok");
-    } catch (err) {
-      toast((err as Error).message, "err");
-    } finally {
-      setBusy(false);
-    }
+    if (await pairThisMac()) setOpen(false);
+    setBusy(false);
   };
   const later = () => {
     declineRunner();
