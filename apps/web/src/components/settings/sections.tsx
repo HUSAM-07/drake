@@ -199,7 +199,7 @@ function Credentials() {
   const ago = (t: number | null) => (t ? new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "—");
   return (
     <>
-      <Group title="Runners" footer="Machines running `npx shipwith runner`. Removing one revokes its credential and disconnects it.">
+      <Group title="Runners" footer="Machines running shipwith for Mac or `npx shipwith runner`. Removing one revokes its credential and disconnects it.">
         {runners?.length === 0 && <div className="px-4 py-3.5 text-[13px] text-muted-foreground">No runners yet.</div>}
         {runners?.map((r) => (
           <Row key={r.id} label={<span className="flex items-center gap-2"><span className={cn("h-2 w-2 rounded-full", r.connected ? "bg-success" : "bg-tertiary")} />{r.name}</span>} hint={`${r.platform} · ${r.connected ? "connected" : `last seen ${ago(r.lastSeen)}`}`}>

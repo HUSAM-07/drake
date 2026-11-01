@@ -1,6 +1,7 @@
 // shipwith app server — the single Cloudflare Worker every surface talks to.
 import { app } from "./api";
 import { dispatchApp } from "./coding-api";
+import { handleMacDownload } from "./downloads";
 import type { Env } from "./env";
 import { runMaintenance } from "./maintenance";
 import { handlePreview, isPreviewHost } from "./preview/router";
@@ -44,6 +45,7 @@ export default {
     if (["/api/", "/hooks/", "/internal/", "/f/"].some((p) => url.pathname.startsWith(p))) {
       return app.fetch(request, env, ctx);
     }
+    if (url.pathname === "/download/mac" && request.method === "GET") return handleMacDownload(request);
     // Old name: send people to the new address (APIs, webhooks and file links above keep working there).
     const home = new URL(env.PUBLIC_URL);
     if (LEGACY_HOSTS.has(url.hostname) && url.hostname !== home.hostname) {

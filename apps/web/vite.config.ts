@@ -43,6 +43,7 @@ export default defineConfig({
     proxy: {
       "/api": { target: "http://127.0.0.1:8787", ws: true, changeOrigin: true },
       "/hooks": "http://127.0.0.1:8787",
+      "/download": "http://127.0.0.1:8787",
     },
   },
 });

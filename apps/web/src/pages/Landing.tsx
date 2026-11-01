@@ -2,7 +2,7 @@
 // dotted gutter, one framed 1200px column with square markers where its hairlines meet, centred
 // headlines, orange hero and closing blocks, pill buttons. Its live demos are the product's own
 // components: the iPhone scenes (components/marketing/PhoneScenes.tsx) and the CLI terminal.
-import { ArrowRight, ArrowUpRight, Bell, Bot, Brain, Check, Clock, Copy, Cpu, Globe, Loader2, MessageCircle, Moon, Repeat, Send, ShieldCheck, Sun, Terminal as TerminalIcon, TriangleAlert, Users, Webhook, Zap } from "@/components/icons";
+import { ArrowRight, ArrowUpRight, Bell, Bot, Brain, Check, Clock, Copy, Cpu, Download, Globe, Loader2, MessageCircle, Moon, Repeat, Send, ShieldCheck, Sun, Terminal as TerminalIcon, TriangleAlert, Users, Webhook, Zap } from "@/components/icons";
 import { MotionConfig } from "motion/react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -13,6 +13,7 @@ import { Marquee } from "@/components/ui/marquee";
 import { NumberTicker } from "@/components/ui/number-ticker";
 import { AnimatedSpan, Terminal, TypingAnimation } from "@/components/ui/terminal";
 import { getToken } from "../lib/api";
+import { desktop, MAC_DOWNLOAD, useMacDownload } from "../lib/desktop";
 import { useTheme } from "../lib/theme";
 import { Avatar, Logo, Wordmark } from "../components/ui";
 
@@ -40,6 +41,17 @@ function InstallPill({ className = "cf-pill-glass" }: { className?: string }) {
       {cmd}
       {copied ? <Check size={15} /> : <Copy size={15} className="opacity-70" />}
     </button>
+  );
+}
+
+/** The Mac app, which keeps this Mac online as a runner. Hidden inside the app itself. */
+function MacDownloadPill({ className = "cf-pill-glass" }: { className?: string }) {
+  const href = useMacDownload();
+  if (desktop) return null;
+  return (
+    <a href={href} className={`cf-pill ${className}`}>
+      <Download size={15} /> Download for Mac
+    </a>
   );
 }
 
@@ -522,6 +534,7 @@ export function Landing() {
                     <Link to={cta} className="cf-pill cf-pill-light">
                       {authed ? "Open shipwith" : "Start shipping"}
                     </Link>
+                    <MacDownloadPill />
                     <InstallPill />
                   </BlurFade>
                 </div>
@@ -624,6 +637,7 @@ export function Landing() {
                   <Link to={cta} className="cf-pill cf-pill-light">
                     Get started <ArrowRight size={16} />
                   </Link>
+                  <MacDownloadPill />
                   <InstallPill />
                 </div>
               </BlurFade>
@@ -651,7 +665,7 @@ export function Landing() {
                 <div className="grid grid-cols-2 gap-x-6 gap-y-10 sm:grid-cols-4">
                   {[
                     ["Product", [["#product", "Overview"], ["#why", "Why shipwith"], ["#how", "How it works"], ["#features", "Features"]]],
-                    ["Surfaces", [["/app", "Web app"], ["#product", "Terminal"], ["#product", "Telegram"], ["#product", "Slack"]]],
+                    ["Surfaces", [["/app", "Web app"], [MAC_DOWNLOAD, "Mac app"], ["#product", "Terminal"], ["#product", "Telegram"], ["#product", "Slack"]]],
                     ["Resources", [["https://github.com/husam-07/drake", "Source"], ["/brand", "Brand"], ["/login", "Log in"], ["/signup", "Sign up"]]],
                     ["Legal", [["/privacy", "Privacy"], ["/terms", "Terms"]]],
                   ].map(([head, links]) => (

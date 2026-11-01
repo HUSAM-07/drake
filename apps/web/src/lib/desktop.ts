@@ -11,6 +11,25 @@ declare global {
 
 export const desktop: ShipwithDesktop | undefined = typeof window === "undefined" ? undefined : window.shipwithDesktop;
 
+/** The Mac app's download (the server redirects to the newest DMG in the update feed). */
+export const MAC_DOWNLOAD = "/download/mac";
+
+/**
+ * The download for this Mac: Intel where the browser says so (only Chromium does), else Apple
+ * silicon. Safari reports Intel on every Mac, so its user agent can't be trusted for this.
+ */
+export function useMacDownload(): string {
+  const [href, setHref] = useState(MAC_DOWNLOAD);
+  useEffect(() => {
+    const ua = (navigator as Navigator & { userAgentData?: { getHighEntropyValues(h: string[]): Promise<{ architecture?: string }> } }).userAgentData;
+    ua?.getHighEntropyValues(["architecture"]).then(
+      ({ architecture }) => architecture === "x86" && setHref(`${MAC_DOWNLOAD}?arch=x64`),
+      () => {},
+    );
+  }, []);
+  return href;
+}
+
 /** Marks the page for the Mac app's window chrome ([data-desktop] in index.css): a drag strip and room for the traffic lights. */
 export function initDesktop(): void {
   if (!desktop) return;
