@@ -1,0 +1,50 @@
+[
+ {
+  "id": "s04",
+  "endpoint": "fal-ai/nano-banana-pro/edit",
+  "files": {
+   "image_urls[]": [
+    "film/storyboard/s02.jpg"
+   ]
+  },
+  "input": {
+   "prompt": "Same person, same hoodie, same loft office at night. Close-up from the side: they lean back from the laptop and rub their eyes with both hands, exhausted, the laptop glow on their face, city lights out of focus behind. Cinematic 35mm film still, anamorphic, shallow depth of field, soft halation, fine film grain, teal shadows and warm tungsten practicals, muted desaturated grade, shot on ARRI Alexa with vintage lenses, natural candid moment, no text, no logos, no readable screen content.",
+   "aspect_ratio": "16:9",
+   "resolution": "2K",
+   "num_images": 1,
+   "output_format": "jpeg"
+  }
+ },
+ {
+  "id": "s12b",
+  "endpoint": "fal-ai/nano-banana-pro/edit",
+  "files": {
+   "image_urls[]": [
+    "film/storyboard/s12.jpg"
+   ]
+  },
+  "input": {
+   "prompt": "Same office, same dawn light. Close-up of a smartphone lying face up on this wooden desk next to the laptop, its screen glowing softly with a plain blank orange-tinted light, dawn sky reflected on the glass, shallow focus. Cinematic 35mm film still, anamorphic, shallow depth of field, soft halation, fine film grain, teal shadows and warm tungsten practicals, muted desaturated grade, shot on ARRI Alexa with vintage lenses, natural candid moment, no text, no logos, no readable screen content.",
+   "aspect_ratio": "16:9",
+   "resolution": "2K",
+   "num_images": 1,
+   "output_format": "jpeg"
+  }
+ },
+ {
+  "id": "s13",
+  "endpoint": "fal-ai/nano-banana-pro/edit",
+  "files": {
+   "image_urls[]": [
+    "film/storyboard/s12.jpg"
+   ]
+  },
+  "input": {
+   "prompt": "Same office, same dawn light. Close-up of a hand holding a smartphone, thumb hovering just above the screen about to tap, the screen a soft blank glow, the window and sunrise out of focus behind. Cinematic 35mm film still, anamorphic, shallow depth of field, soft halation, fine film grain, teal shadows and warm tungsten practicals, muted desaturated grade, shot on ARRI Alexa with vintage lenses, natural candid moment, no text, no logos, no readable screen content.",
+   "aspect_ratio": "16:9",
+   "resolution": "2K",
+   "num_images": 1,
+   "output_format": "jpeg"
+  }
+ }
+]

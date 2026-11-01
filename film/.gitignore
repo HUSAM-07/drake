@@ -1,0 +1,6 @@
+node_modules/
+out/
+public/gen/
+public/ui/
+storyboard/*.jpg
+!storyboard/look-test.jpg

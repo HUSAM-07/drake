@@ -1,0 +1,36 @@
+[
+ {
+  "id": "s11",
+  "endpoint": "fal-ai/nano-banana-pro/edit",
+  "style": true,
+  "files": {
+   "image_urls[]": [
+    "film/storyboard/c1.jpg",
+    "film/storyboard/c2.jpg"
+   ]
+  },
+  "input": {
+   "prompt": "The engineer from the first image (glasses, olive overshirt) and the designer from the second image (curly hair, cream sweater) sit side by side at one wooden desk in the same loft office at night. The designer laughs, the engineer points at the laptop screen, which faces away from camera. Medium two-shot, warm desk lamps, city lights through arched windows out of focus.",
+   "aspect_ratio": "16:9",
+   "resolution": "2K",
+   "output_format": "jpeg"
+  }
+ },
+ {
+  "id": "s14",
+  "endpoint": "fal-ai/nano-banana-pro/edit",
+  "style": true,
+  "files": {
+   "image_urls[]": [
+    "film/storyboard/c1.jpg",
+    "film/storyboard/s12.jpg"
+   ]
+  },
+  "input": {
+   "prompt": "The engineer from the first image (same face, glasses, olive overshirt, now with a canvas backpack) walks into the office from the second image at sunrise, holding a takeaway coffee, golden dawn light from the windows on their face, a slight smile. Medium shot, camera tracking backwards.",
+   "aspect_ratio": "16:9",
+   "resolution": "2K",
+   "output_format": "jpeg"
+  }
+ }
+]
