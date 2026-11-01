@@ -7,7 +7,7 @@ import { ChatView } from "../components/Chat";
 import { CommandPalette, NewBotDialog, NewGroupDialog } from "../components/Dialogs";
 import { DesktopRunnerPrompt } from "../components/DesktopRunnerPrompt";
 import { ConnectOnboarding } from "../components/connect/ConnectOnboarding";
-import { desktop } from "../lib/desktop";
+import { desktop, SIGN_IN } from "../lib/desktop";
 import { Sidebar } from "../components/Sidebar";
 import { SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -115,17 +115,17 @@ export function AppShell() {
     await api.logout().catch(() => {});
     setToken(null);
     disconnect();
-    navigate("/login");
+    navigate(SIGN_IN);
   }, [navigate]);
 
   useEffect(() => {
     if (!getToken()) {
-      navigate(`/login?next=${encodeURIComponent(location.pathname + location.search)}`, { replace: true });
+      navigate(`${SIGN_IN}?next=${encodeURIComponent(location.pathname + location.search)}`, { replace: true });
       return;
     }
     const onUnauthorized = () => {
       setToken(null);
-      navigate("/login", { replace: true });
+      navigate(SIGN_IN, { replace: true });
     };
     // Only a rejected token signs you out. Offline or a server hiccup keeps you signed in and
     // retries, so the installed app can open without a connection.

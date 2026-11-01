@@ -107,6 +107,13 @@
   font-display: swap;
 }
 @font-face {
+  font-family: "PP Frama";
+  src: url("./assets/fonts/PPFramaText-RegularItalic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
   font-family: "JetBrains Mono";
   src: url("./assets/fonts/JetBrainsMono-Regular.woff2") format("woff2");
   font-weight: 400;

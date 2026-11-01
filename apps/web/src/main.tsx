@@ -12,6 +12,7 @@ const loadApp = () => import("./pages/AppShell");
 const AppShell = lazy(() => loadApp().then((m) => ({ default: m.AppShell })));
 const Landing = lazy(() => import("./pages/Landing").then((m) => ({ default: m.Landing })));
 const AuthPage = lazy(() => import("./pages/Auth").then((m) => ({ default: m.AuthPage })));
+const DesktopWelcome = lazy(() => import("./pages/DesktopWelcome").then((m) => ({ default: m.DesktopWelcome })));
 const PrivacyPage = lazy(() => import("./pages/Legal").then((m) => ({ default: m.PrivacyPage })));
 const TermsPage = lazy(() => import("./pages/Legal").then((m) => ({ default: m.TermsPage })));
 const TraceDemoPage = lazy(() => import("./pages/TraceDemo").then((m) => ({ default: m.TraceDemoPage })));
@@ -58,6 +59,7 @@ createRoot(document.getElementById("root")!).render(
           <Route path="/" element={<Landing />} />
           <Route path="/login" element={<AuthPage mode="login" />} />
           <Route path="/signup" element={<AuthPage mode="signup" />} />
+          <Route path="/welcome" element={<DesktopWelcome />} />
           <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="/terms" element={<TermsPage />} />
           <Route path="/brand" element={<BrandPage />} />

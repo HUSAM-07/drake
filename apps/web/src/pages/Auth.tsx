@@ -6,6 +6,7 @@ import { GlowCloud } from "../components/illustrations/glow-cloud";
 import { Avatar, LiquidButton, Logo } from "../components/ui";
 import { AppleLogo, GoogleLogo } from "@/components/Brand";
 import { api, ApiError, setToken } from "../lib/api";
+import { desktop } from "../lib/desktop";
 
 const MESSAGES: Record<string, string> = {
   invalid_credentials: "That email and password don't match.",
@@ -131,7 +132,8 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
       <motion.div initial={{ opacity: 0, y: 20, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: "spring", stiffness: 200, damping: 24 }} className="w-full max-w-[420px]">
         <div className="rounded-3xl bg-card px-7 pt-9 pb-7 ring-1 ring-border sm:px-9">
           <div className="relative flex flex-col items-center text-center">
-            <Link to="/">
+            {/* The Mac app has no marketing page: its logo goes back to the welcome screen. */}
+            <Link to={desktop ? `/welcome${location.search}` : "/"}>
               <motion.span whileHover={{ rotate: -6, scale: 1.06 }} transition={{ type: "spring", stiffness: 400, damping: 14 }} className="inline-block">
                 <Logo size={72} />
               </motion.span>
