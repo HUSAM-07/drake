@@ -115,13 +115,10 @@ jobs:
           hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg"
           trap 'hdiutil detach "$mnt" -force || true' EXIT
           spctl -a -vvv -t exec "$mnt/shipwith.app" 2>&1 | tee /dev/stderr | grep -q "source=Notarized Developer ID"
-          # stapler checks the ticket with Apple's ticket service, which the Intel runners often lose
-          # the connection to ("The network connection was lost", error 68).
-          for attempt in 1 2 3 4 5; do
-            xcrun stapler validate "$mnt/shipwith.app" && exit 0
-            sleep 20
-          done
-          exit 1
+          # The stapled ticket, so Gatekeeper needn't ask Apple on a user's Mac. Checked on disk: `stapler
+          # validate` asks Apple's ticket service, which the Intel runners keep losing the connection
+          # to ("The network connection was lost", error 68).
+          [ "$(head -c 4 "$mnt/shipwith.app/Contents/CodeResources")" = "s8ch" ] || { echo "::error::no stapled notarization ticket"; exit 1; }
 
       - name: Smoke test the packaged app
         working-directory: apps/desktop/release
