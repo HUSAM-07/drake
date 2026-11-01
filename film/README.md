@@ -1,5 +1,12 @@
 # shipwith launch film
 
+**v2 (current):** a motion-design film in HyperFrames, `film/v2/hf`, planned in [V2-PLAN.md](V2-PLAN.md). The
+workflow is the repo skill `.claude/skills/launch-film/`. Preview with `cd film/v2/hf && npm run dev`; render the
+master with `npx hyperframes@0.8.226 render --resolution 4k --fps 30 --quality delivery`. Generation scripts
+(fal, spend ledger, reference analysis, voice cutting) are in `film/tools/`.
+
+**v1 (below):** the Remotion film with AI footage, kept for reference.
+
 "Night Shift", ~88 s. Story, script and shot list: [STORY.md](STORY.md).
 
 ```

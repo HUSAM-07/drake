@@ -1,0 +1,20 @@
+[
+ {
+  "id": "vo-jessica-1",
+  "endpoint": "fal-ai/elevenlabs/tts/eleven-v3",
+  "input": {
+   "text": "[warm] Today's AI coding tools hand you code in a chat. Your team needs something it can ship. [short pause] [confident] Meet shipwith. [short pause] Describe a change. Your coding agent writes the spec, you approve it, it opens a pull request, you merge, and it ships. [short pause] Bring Claude Code or Codex, on your own plan. Run it on your machine, or in the cloud, with your whole team in the loop. [short pause] Shipped in hours, not sprints. [short pause] [warm] Try shipwith today.",
+   "voice": "Jessica",
+   "stability": 0.5
+  }
+ },
+ {
+  "id": "vo-jessica-2",
+  "endpoint": "fal-ai/elevenlabs/tts/eleven-v3",
+  "input": {
+   "text": "[warm] Today's AI coding tools hand you code in a chat. Your team needs something it can ship. [short pause] [confident] Meet shipwith. [short pause] Describe a change. Your coding agent writes the spec, you approve it, it opens a pull request, you merge, and it ships. [short pause] Bring Claude Code or Codex, on your own plan. Run it on your machine, or in the cloud, with your whole team in the loop. [short pause] Shipped in hours, not sprints. [short pause] [warm] Try shipwith today.",
+   "voice": "Jessica",
+   "stability": 0.35
+  }
+ }
+]

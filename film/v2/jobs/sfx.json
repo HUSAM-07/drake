@@ -1,0 +1,82 @@
+[
+ {
+  "id": "whoosh-1",
+  "endpoint": "fal-ai/elevenlabs/sound-effects/v2",
+  "input": {
+   "text": "soft airy whoosh, short, clean, modern UI transition, no hum",
+   "duration_seconds": 0.7,
+   "prompt_influence": 0.6,
+   "output_format": "mp3_44100_192"
+  }
+ },
+ {
+  "id": "whoosh-2",
+  "endpoint": "fal-ai/elevenlabs/sound-effects/v2",
+  "input": {
+   "text": "smooth fast swish passing left to right, subtle, airy",
+   "duration_seconds": 0.6,
+   "prompt_influence": 0.6,
+   "output_format": "mp3_44100_192"
+  }
+ },
+ {
+  "id": "whoosh-3",
+  "endpoint": "fal-ai/elevenlabs/sound-effects/v2",
+  "input": {
+   "text": "gentle deep whoosh, soft, cinematic transition, airy",
+   "duration_seconds": 0.9,
+   "prompt_influence": 0.6,
+   "output_format": "mp3_44100_192"
+  }
+ },
+ {
+  "id": "click",
+  "endpoint": "fal-ai/elevenlabs/sound-effects/v2",
+  "input": {
+   "text": "single soft mouse click, crisp, close mic, quiet room",
+   "duration_seconds": 0.5,
+   "prompt_influence": 0.6,
+   "output_format": "mp3_44100_192"
+  }
+ },
+ {
+  "id": "pop",
+  "endpoint": "fal-ai/elevenlabs/sound-effects/v2",
+  "input": {
+   "text": "tiny soft UI pop, rounded, pleasant, short",
+   "duration_seconds": 0.5,
+   "prompt_influence": 0.6,
+   "output_format": "mp3_44100_192"
+  }
+ },
+ {
+  "id": "keys",
+  "endpoint": "fal-ai/elevenlabs/sound-effects/v2",
+  "input": {
+   "text": "light fast laptop keyboard typing, soft keys, close mic",
+   "duration_seconds": 1.8,
+   "prompt_influence": 0.6,
+   "output_format": "mp3_44100_192"
+  }
+ },
+ {
+  "id": "riser",
+  "endpoint": "fal-ai/elevenlabs/sound-effects/v2",
+  "input": {
+   "text": "short soft shimmering riser building into a gentle impact, airy, premium",
+   "duration_seconds": 1.6,
+   "prompt_influence": 0.6,
+   "output_format": "mp3_44100_192"
+  }
+ },
+ {
+  "id": "thunk",
+  "endpoint": "fal-ai/elevenlabs/sound-effects/v2",
+  "input": {
+   "text": "soft satisfying confirm thunk, muted, rounded, UI success",
+   "duration_seconds": 0.6,
+   "prompt_influence": 0.6,
+   "output_format": "mp3_44100_192"
+  }
+ }
+]

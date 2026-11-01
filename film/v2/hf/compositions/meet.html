@@ -1,0 +1,52 @@
+<template>
+  <style>
+    @font-face { font-family: "Hanken Grotesk"; src: url("assets/fonts/HankenGrotesk-latin-normal.woff2") format("woff2"); font-weight: 100 900; }
+    @font-face { font-family: "PP Frama Text"; src: url("assets/fonts/PPFramaText-Regular.woff2") format("woff2"); font-weight: 400; }
+    #root { position: absolute; inset: 0; overflow: hidden; font-family: "Hanken Grotesk", sans-serif; color: #fff; }
+    #m-flood { position: absolute; inset: 0; overflow: hidden; }
+    #m-plate { position: absolute; left: -120px; top: -68px; width: 2160px; height: 1216px; object-fit: cover; }
+    #m-shade { position: absolute; inset: 0; background: radial-gradient(ellipse 60% 55% at 50% 48%, rgba(2, 40, 70, 0.32), transparent 70%); }
+    #m-meet { position: absolute; left: 0; right: 0; top: 448px; text-align: center; font-size: 170px; font-weight: 500; letter-spacing: -0.045em; line-height: 1; opacity: 0; }
+    #m-lockup { position: absolute; left: 0; right: 0; top: 420px; display: flex; justify-content: center; align-items: center; gap: 40px; opacity: 0; }
+    #m-lockup svg { width: 168px; height: 134px; }
+    #m-word { font-family: "PP Frama Text", sans-serif; font-size: 190px; line-height: 1; letter-spacing: -0.02em; }
+    #m-tag { position: absolute; left: 0; right: 0; top: 690px; text-align: center; font-size: 46px; font-weight: 500; letter-spacing: -0.02em; color: rgba(255, 255, 255, 0.88); opacity: 0; }
+    #m-paper { position: absolute; left: 960px; top: 540px; width: 1920px; height: 1080px; margin: -540px 0 0 -960px; background: #fff; border-radius: 120px; opacity: 0; }
+  </style>
+  <div data-hf-id="hf-e8yt" id="root" data-composition-id="meet" data-width="1920" data-height="1080" data-layout-allow-overflow>
+    <div data-hf-id="hf-6ntx" id="m-flood">
+      <img data-hf-id="hf-5f7z" id="m-plate" src="assets/plates/brand.jpg" alt="" data-layout-ignore />
+      <div data-hf-id="hf-2yde" id="m-shade"></div>
+    </div>
+    <div data-hf-id="hf-dgh1" id="m-meet">Meet</div>
+    <div data-hf-id="hf-xe61" id="m-lockup">
+      <svg data-hf-id="hf-3u7d" viewBox="2.8 10.8 58.4 46.4"><path data-hf-id="hf-2m42" fill="#fff" d="M32 14L32 14A2 2 0 0 1 34 16L34 19A3 3 0 0 0 37 22L38 22A4 4 0 0 1 42 26L42 27A3 3 0 0 0 45 30L46 30A4 4 0 0 1 50 34L50 34A4 4 0 0 1 46 38L35 38A5 5 0 0 1 30 33L30 16A2 2 0 0 1 32 14ZM13.21 42L50.79 42A3.86 3.86 0 0 1 54 48L51.48 51.77A5 5 0 0 1 47.32 54L16.68 54A5 5 0 0 1 12.52 51.77L10 48A3.86 3.86 0 0 1 13.21 42Z" /><path data-hf-id="hf-gumr" id="m-pennant" fill="#fff" d="M22 14L26 14A2 2 0 0 1 28 16L28 20A2 2 0 0 1 26 22L22 22A2 2 0 0 1 20 20L20 16A2 2 0 0 1 22 14Z" /></svg>
+      <span data-hf-id="hf-fmha" id="m-word">shipwith</span>
+    </div>
+    <div data-hf-id="hf-4ir3" id="m-tag">Spec → PR → shipped</div>
+    <div data-hf-id="hf-9azj" id="m-paper"></div>
+  </div>
+  <script>
+    // Film 11.6 → 16.6. Voice "Meet shipwith." at film 12.8 (local 1.2).
+    const T = { meet: 1.2, lockup: 1.46, tag: 2.3, out: 3.75, paper: 3.95 };
+    const tl = gsap.timeline({ paused: true });
+
+    // Colour flood: the dawn rises over the night and fills the frame.
+    tl.fromTo("#m-flood", { y: 1080 }, { y: 0, duration: 0.75, ease: "power2.inOut" }, 0);
+    tl.fromTo("#m-plate", { scale: 1.3, x: 0 }, { scale: 1.06, duration: 0.9, ease: "power2.out" }, 0);
+    tl.to("#m-plate", { scale: 1.0, x: -60, duration: 4.1, ease: "none" }, 0.9);
+
+    // "Meet" lands, then steps up and shrinks into a label above the name as the lockup arrives.
+    tl.fromTo("#m-meet", { opacity: 0, filter: "blur(14px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.24, ease: "power3.out" }, T.meet);
+    tl.to("#m-meet", { y: -190, scale: 0.36, duration: 0.34, ease: "power3.inOut" }, T.lockup - 0.06);
+    tl.fromTo("#m-lockup", { opacity: 0, scale: 0.94, filter: "blur(16px)" }, { opacity: 1, scale: 1, filter: "blur(0px)", duration: 0.55, ease: "expo.out" }, T.lockup + 0.12);
+    tl.fromTo("#m-tag", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.3, ease: "power3.out" }, T.tag);
+    tl.to(["#m-meet", "#m-tag", "#m-lockup"], { opacity: 0, filter: "blur(12px)", duration: 0.22, ease: "power2.in", stagger: 0.04 }, T.out);
+
+    // Object becomes the world: a sheet of paper opens from the centre into the white product world.
+    tl.set("#m-paper", { opacity: 1 }, T.paper);
+    tl.fromTo("#m-paper", { scale: 0.04, borderRadius: 900 }, { scale: 1, borderRadius: 0, duration: 0.65, ease: "power3.inOut" }, T.paper);
+
+    window.__timelines["meet"] = tl;
+  </script>
+</template>

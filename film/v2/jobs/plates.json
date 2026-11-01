@@ -1,0 +1,54 @@
+[
+ {
+  "id": "plate-night-rise",
+  "endpoint": "bytedance/seedream/v5/pro/text-to-image",
+  "input": {
+   "prompt": "A near-black night sky (#05070d) with one enormous soft arc of electric blue light (#0297de) rising from the bottom edge, its upper rim glowing faintly orange (#ff5e1f) like a sunrise just below a horizon. The top two thirds of the frame stay almost pure black. Abstract photographic light, shot on medium format with a long exposure, extremely soft optical blur, smooth tonal gradation, no banding, no grain, no text, no objects, no shapes with hard edges. Pure light and colour only.",
+   "image_size": {
+    "width": 2848,
+    "height": 1600
+   },
+   "num_images": 1,
+   "output_format": "png"
+  }
+ },
+ {
+  "id": "plate-brand",
+  "endpoint": "bytedance/seedream/v5/pro/text-to-image",
+  "input": {
+   "prompt": "The whole frame filled with a smooth luminous electric blue gradient (#0297de to deep #0277b0), with one broad soft ribbon of warm orange light (#ff5e1f) sweeping diagonally from lower left to upper right, its edges dissolving into the blue. Rich, saturated, glowing, like light through coloured glass. Abstract photographic light, shot on medium format with a long exposure, extremely soft optical blur, smooth tonal gradation, no banding, no grain, no text, no objects, no shapes with hard edges. Pure light and colour only.",
+   "image_size": {
+    "width": 2848,
+    "height": 1600
+   },
+   "num_images": 1,
+   "output_format": "png"
+  }
+ },
+ {
+  "id": "plate-brand-2",
+  "endpoint": "bytedance/seedream/v5/pro/text-to-image",
+  "input": {
+   "prompt": "A luminous electric blue field (#0297de) with deep navy corners, and a soft glowing orange-amber flare (#ff5e1f) blooming from the lower right, curving like the edge of a planet at dawn. Smooth and saturated. Abstract photographic light, shot on medium format with a long exposure, extremely soft optical blur, smooth tonal gradation, no banding, no grain, no text, no objects, no shapes with hard edges. Pure light and colour only.",
+   "image_size": {
+    "width": 2848,
+    "height": 1600
+   },
+   "num_images": 1,
+   "output_format": "png"
+  }
+ },
+ {
+  "id": "plate-wipe",
+  "endpoint": "bytedance/seedream/v5/pro/text-to-image",
+  "input": {
+   "prompt": "A sweeping curved band of light on a pure black ground: warm orange (#ff5e1f) at its core fading to electric blue (#0297de) at its edges, curving across the lower half of the frame like a sunrise seen from orbit, extremely soft. Abstract photographic light, shot on medium format with a long exposure, extremely soft optical blur, smooth tonal gradation, no banding, no grain, no text, no objects, no shapes with hard edges. Pure light and colour only.",
+   "image_size": {
+    "width": 2848,
+    "height": 1600
+   },
+   "num_images": 1,
+   "output_format": "png"
+  }
+ }
+]

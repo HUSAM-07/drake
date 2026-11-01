@@ -1,0 +1,119 @@
+<template>
+  <style>
+    @font-face { font-family: "Hanken Grotesk"; src: url("assets/fonts/HankenGrotesk-latin-normal.woff2") format("woff2"); font-weight: 100 900; }
+    @font-face { font-family: "Fragment Mono"; src: url("assets/fonts/FragmentMono-latin-normal.woff2") format("woff2"); font-weight: 400; }
+    #root { position: absolute; inset: 0; overflow: hidden; background: #05070d; font-family: "Hanken Grotesk", sans-serif; color: #fff; }
+    #o-plate { position: absolute; left: -96px; top: 0; width: 2112px; height: 1188px; object-fit: cover; -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 22%); mask-image: linear-gradient(to bottom, transparent 0%, #000 22%); }
+    .o-line { position: absolute; left: 0; right: 0; display: flex; justify-content: center; align-items: center; gap: 28px; font-size: 128px; font-weight: 500; letter-spacing: -0.035em; line-height: 1; }
+    #o-l1 { top: 330px; }
+    #o-l2 { top: 490px; }
+    .o-w { display: inline-block; opacity: 0; }
+    #o-logos { display: flex; gap: 24px; width: 300px; }
+    .o-tile { width: 84px; height: 84px; border-radius: 22px; background: #fff; display: flex; align-items: center; justify-content: center; opacity: 0; }
+    .o-tile img { width: 50px; height: 50px; }
+    #o-tile-openai img { filter: invert(0); }
+
+    #o-chat { position: absolute; left: 550px; top: 260px; width: 820px; height: 560px; border-radius: 30px; background: #141414; box-shadow: 0 0 0 1.5px rgba(255,255,255,.09), 0 40px 120px rgba(0,0,0,.55); opacity: 0; overflow: hidden; }
+    #o-chat-head { height: 76px; display: flex; align-items: center; gap: 12px; padding: 0 30px; border-bottom: 1.5px solid rgba(255,255,255,.08); font-size: 24px; color: rgba(255,255,255,.6); }
+    #o-chat-head img { width: 26px; height: 26px; }
+    #o-chat-head .o-dot { width: 26px; height: 26px; border-radius: 8px; background: #fff; display: flex; align-items: center; justify-content: center; }
+    #o-chat-head .o-dot img { width: 17px; height: 17px; }
+    #o-ask { position: absolute; right: 30px; top: 104px; padding: 16px 24px; border-radius: 22px; background: #2a2a2a; font-size: 26px; color: #f5f5f5; }
+    #o-code { position: absolute; left: 30px; right: 30px; top: 200px; padding: 26px 28px; border-radius: 18px; background: #0c0c0c; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.07); font-family: "Fragment Mono", monospace; font-size: 23px; line-height: 1.62; color: #d4d4d4; white-space: pre; }
+    .o-cl { opacity: 0; }
+    .o-k { color: #ff8a65; } .o-f { color: #7cc4ff; } .o-s { color: #9fe0b3; } .o-c { color: #6b6b6b; }
+    #o-lock { position: absolute; left: 50%; top: 50%; width: 132px; height: 132px; margin: -66px 0 0 -66px; border-radius: 40px; background: rgba(20,20,20,.92); box-shadow: 0 0 0 1.5px rgba(255,255,255,.12); display: flex; align-items: center; justify-content: center; opacity: 0; }
+
+    .o-side { position: absolute; top: 503px; font-size: 68px; font-weight: 500; letter-spacing: -0.035em; opacity: 0; }
+    .o-left { right: 1430px; text-align: right; }
+    .o-right { left: 1430px; }
+    .o-title { position: absolute; left: 0; right: 0; top: 150px; text-align: center; font-size: 118px; font-weight: 500; letter-spacing: -0.04em; opacity: 0; }
+
+    #o-branch { position: absolute; left: 1490px; top: 560px; display: flex; align-items: center; gap: 12px; padding: 16px 24px; border-radius: 999px; background: #141414; box-shadow: 0 0 0 1.5px rgba(255,255,255,.14); font-family: "Fragment Mono", monospace; font-size: 26px; color: #f5f5f5; opacity: 0; }
+    #o-branch img { width: 28px; height: 28px; filter: invert(1); }
+    #o-cursor { position: absolute; left: 0; top: 0; width: 64px; height: 64px; opacity: 0; }
+  </style>
+  <div data-hf-id="hf-8aw5" id="root" data-composition-id="old" data-width="1920" data-height="1080" data-layout-allow-overflow>
+    <img data-hf-id="hf-b71k" id="o-plate" src="assets/plates/night-rise.jpg" alt="" data-layout-ignore />
+
+    <div data-hf-id="hf-u3g1" id="o-l1" class="o-line"><span data-hf-id="hf-k80e" id="o-w-ai" class="o-w">AI</span><span data-hf-id="hf-i9fa" id="o-w-coding" class="o-w">coding</span></div>
+    <div data-hf-id="hf-y1k2" id="o-l2" class="o-line">
+      <div data-hf-id="hf-vrpv" id="o-logos">
+        <div data-hf-id="hf-jaf5" id="o-tile-claude" class="o-tile"><img data-hf-id="hf-41fs" src="assets/brand/claude.svg" alt="" /></div>
+        <div data-hf-id="hf-z1bx" id="o-tile-openai" class="o-tile"><img data-hf-id="hf-cqeg" src="assets/brand/openai.svg" alt="" /></div>
+        <div data-hf-id="hf-oova" id="o-tile-gemini" class="o-tile"><img data-hf-id="hf-9bvf" src="assets/brand/gemini.svg" alt="" /></div>
+      </div>
+      <span data-hf-id="hf-ehc6" id="o-w-tools" class="o-w">tools</span>
+    </div>
+
+    <div data-hf-id="hf-jmq3" id="o-chat">
+      <div data-hf-id="hf-8rzm" id="o-chat-head">
+        <span data-hf-id="hf-ajiu" class="o-dot"><img data-hf-id="hf-d9kw" src="assets/brand/claude.svg" alt="" /></span>
+        <span data-hf-id="hf-7i9m" class="o-dot"><img data-hf-id="hf-rjj4" src="assets/brand/openai.svg" alt="" /></span>
+        <span data-hf-id="hf-7wkn" class="o-dot"><img data-hf-id="hf-gw4b" src="assets/brand/gemini.svg" alt="" /></span>
+        <span data-hf-id="hf-zhqy" style="margin-left: 8px">New chat</span>
+      </div>
+      <div data-hf-id="hf-fbnv" id="o-ask">Add yearly billing to the pricing page</div>
+      <div data-hf-id="hf-ztgq" id="o-code"><div data-hf-id="hf-wqnx" class="o-cl"><span data-hf-id="hf-tbox" class="o-c">// pricing.tsx</span></div><div data-hf-id="hf-cy7r" class="o-cl"><span data-hf-id="hf-zzma" class="o-k">export function</span> <span data-hf-id="hf-oeyh" class="o-f">Pricing</span>() {</div><div data-hf-id="hf-us0h" class="o-cl">  <span data-hf-id="hf-7swv" class="o-k">const</span> [yearly, setYearly] = <span data-hf-id="hf-xf6d" class="o-f">useState</span>(<span data-hf-id="hf-l6nj" class="o-k">false</span>)</div><div data-hf-id="hf-ae9z" class="o-cl">  <span data-hf-id="hf-9ajj" class="o-k">const</span> price = yearly ? plan.year : plan.month</div><div data-hf-id="hf-vov0" class="o-cl">  <span data-hf-id="hf-jt42" class="o-k">return</span> &lt;<span data-hf-id="hf-4jwp" class="o-f">Toggle</span> on={yearly} onChange={setYearly} /&gt;</div><div data-hf-id="hf-30xs" class="o-cl">}</div></div>
+      <div data-hf-id="hf-vpc8" id="o-lock">
+        <svg data-hf-id="hf-yaol" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect data-hf-id="hf-krp0" x="5" y="11" width="14" height="9" rx="2.2" /><path data-hf-id="hf-tdb4" d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
+      </div>
+    </div>
+
+    <div data-hf-id="hf-oigc" id="o-hand" class="o-side o-left">hand you</div>
+    <div data-hf-id="hf-q3s0" id="o-chatw" class="o-side o-right">code in a chat</div>
+
+    <div data-hf-id="hf-lyh5" id="o-team" class="o-title">your team</div>
+    <div data-hf-id="hf-o7n4" id="o-cant" class="o-title">can't ship it</div>
+
+    <div data-hf-id="hf-vjxc" id="o-branch"><img data-hf-id="hf-p3fn" src="assets/brand/github.svg" alt="" />main</div>
+
+    <svg data-hf-id="hf-s8d7" id="o-cursor" viewBox="0 0 32 32"><path data-hf-id="hf-xzw4" d="M6 3l20 12.5-8.6 1.7 5 9.3-3.6 1.9-5-9.4L6 25.5z" fill="#fff" stroke="#05070d" stroke-width="1.6" stroke-linejoin="round" /></svg>
+  </div>
+  <script>
+    // Cue times in seconds on this scene's clock (it starts at film 0), from the voice take's word timings:
+    // "Today's AI coding tools" 4.8, "hand" 6.48, "code" 6.84; "Your team" 8.6, "ship" 10.2.
+    const T = { ai: 0.35, coding: 0.8, tools: 1.3, logos: 2.1, out: 4.25, chat: 4.55, hand: 6.48, inChat: 6.84, team: 8.6, cursor: 8.95, drag: 9.45, refuse: 10.05, cant: 10.25 };
+    const blurIn = { opacity: 1, filter: "blur(0px)", duration: 0.32, ease: "power3.out" };
+    const blurOut = { opacity: 0, filter: "blur(10px)", duration: 0.18, ease: "power2.in" };
+    const tl = gsap.timeline({ paused: true });
+
+    // The sunrise behind the hook: the arc rises, then dims under the chat.
+    tl.fromTo("#o-plate", { y: 420, scale: 1.08 }, { y: 150, scale: 1, duration: 4.6, ease: "power2.inOut" }, 0);
+    tl.to("#o-plate", { y: 90, opacity: 0.55, duration: 7.6, ease: "none" }, 4.6);
+
+    // "AI coding / tools", then the vendors slide in between.
+    tl.fromTo("#o-w-ai", { opacity: 0, filter: "blur(10px)" }, blurIn, T.ai);
+    tl.fromTo("#o-w-coding", { opacity: 0, filter: "blur(10px)" }, blurIn, T.coding);
+    tl.fromTo("#o-w-tools", { opacity: 0, filter: "blur(10px)", x: -164 }, { ...blurIn, x: -164 }, T.tools);
+    tl.to("#o-w-tools", { x: 0, duration: 0.55, ease: "expo.out" }, T.logos);
+    tl.fromTo(".o-tile", { opacity: 0, scale: 0.55, filter: "blur(8px)" }, { opacity: 1, scale: 1, filter: "blur(0px)", duration: 0.5, ease: "back.out(1.6)", stagger: 0.08 }, T.logos + 0.06);
+    tl.to(["#o-w-ai", "#o-w-coding", ".o-tile", "#o-w-tools"], { ...blurOut, stagger: 0.03 }, T.out);
+
+    // The chat: the old way, code handed over in a bubble.
+    tl.fromTo("#o-chat", { opacity: 0, y: 90, filter: "blur(12px) saturate(1) brightness(1)" }, { opacity: 1, y: 0, filter: "blur(0px) saturate(1) brightness(1)", duration: 0.7, ease: "expo.out" }, T.chat);
+    tl.fromTo("#o-ask", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.4, ease: "expo.out" }, T.chat + 0.35);
+    tl.fromTo(".o-cl", { opacity: 0 }, { opacity: 1, duration: 0.12, stagger: 0.24, ease: "none" }, T.chat + 0.85);
+
+    tl.fromTo("#o-hand", { opacity: 0, filter: "blur(10px)" }, blurIn, T.hand);
+    tl.fromTo("#o-chatw", { opacity: 0, filter: "blur(10px)" }, blurIn, T.inChat);
+    tl.to(["#o-hand", "#o-chatw"], { ...blurOut, stagger: 0.04 }, T.team - 0.4);
+
+    // "Your team needs something it can ship": the card is dragged at main, and main refuses it.
+    tl.to("#o-chat", { scale: 0.62, y: 120, duration: 0.6, ease: "power3.inOut" }, T.team - 0.45);
+    tl.fromTo("#o-team", { opacity: 0, filter: "blur(10px)" }, blurIn, T.team);
+    tl.fromTo("#o-branch", { opacity: 0, x: 40 }, { opacity: 1, x: 0, duration: 0.5, ease: "expo.out" }, T.team + 0.2);
+    tl.fromTo("#o-cursor", { opacity: 0, x: 1700, y: 1140 }, { opacity: 1, x: 1100, y: 640, duration: 0.6, ease: "power3.out" }, T.cursor);
+    tl.to("#o-cursor", { scale: 0.88, duration: 0.08, ease: "power2.out" }, T.drag - 0.1);
+    tl.to("#o-chat", { x: 300, duration: 0.55, ease: "power2.inOut" }, T.drag);
+    tl.to("#o-cursor", { x: 1400, duration: 0.55, ease: "power2.inOut" }, T.drag);
+    tl.to("#o-chat", { filter: "blur(0px) saturate(0) brightness(0.62)", duration: 0.2, ease: "power2.out" }, T.refuse);
+    tl.fromTo("#o-lock", { opacity: 0, scale: 0.7 }, { opacity: 1, scale: 1, duration: 0.35, ease: "back.out(1.7)" }, T.refuse + 0.02);
+    tl.to("#o-chat", { x: 0, duration: 0.6, ease: "power3.inOut" }, T.refuse + 0.25);
+    tl.to("#o-cursor", { x: 1700, y: 1160, opacity: 0, duration: 0.5, ease: "power3.in" }, T.refuse + 0.3);
+    tl.to("#o-team", blurOut, T.cant - 0.18);
+    tl.fromTo("#o-cant", { opacity: 0, filter: "blur(10px)" }, blurIn, T.cant);
+
+    window.__timelines["old"] = tl;
+  </script>
+</template>
