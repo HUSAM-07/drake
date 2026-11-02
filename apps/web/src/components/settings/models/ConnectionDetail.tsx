@@ -21,6 +21,7 @@ import { ConnectionAuth } from "../../connect/ConnectionAuth";
 import { ConnectionTile } from "../../connect/ConnectionMark";
 import { desktop } from "../../../lib/desktop";
 import { pairThisMac } from "../../DesktopRunnerPrompt";
+import { canSetUp, openMachineSetup } from "../../MachineSetup";
 import { roleLabel } from "./roles.logic";
 import { CommandChip, Section, StatusDot, UsageBars } from "./parts";
 
@@ -167,7 +168,7 @@ export function RunnerHelp() {
           disabled={busy}
           onClick={async () => {
             setBusy(true);
-            await pairThisMac();
+            if ((await pairThisMac()) && canSetUp) openMachineSetup();
             setBusy(false);
           }}
         >

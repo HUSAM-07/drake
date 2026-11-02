@@ -4,6 +4,8 @@ import type { ToolSchema } from "../llm/openrouter";
 import { widgetCatalogPrompt, widgetNames, type WidgetData, type WidgetName } from "../widgets";
 import type { Attachment, MemoryItem, MemoryScope, Routine, Skill } from "../types";
 import type { ToolContext } from "./execute";
+import { SETUP_RECIPES } from "../setup/recipes";
+import type { SetupCardData, SetupStep } from "../setup/card";
 
 export interface ExecResult {
   stdout: string;
@@ -51,6 +53,10 @@ export interface ToolRuntime {
     screenshot(target: { port?: number; url?: string; path?: string; width?: number }): Promise<{ output: string; data?: BrowserResult }>;
     console(port: number, path?: string): Promise<string>;
   };
+  /** setup_status: the bot's model, the account's connections and machines, in detail. */
+  setupStatus?: () => Promise<string>;
+  /** suggest_setup: posts a setup card for the user to click. Returns text for the model and the card. */
+  suggestSetup?: (s: { step: SetupStep; machine: string | null; reason: string }) => Promise<{ output: string; data: SetupCardData }>;
   /** The account's connected Supabase (Management API). */
   supabase?: (tool: SupabaseToolName, args: Record<string, unknown>, ctx: ToolContext) => Promise<{ ok: boolean; output: string; data?: unknown }>;
 }
@@ -496,6 +502,33 @@ export const TOOLS: ToolDef[] = [
     core: false,
     sensitive: false,
     keywords: ["task", "board", "delegate", "kanban", "todo", "queue", "assign", "project", "plan"],
+  },
+  {
+    name: "setup_status",
+    description:
+      "Your setup in detail: the model you run on and what serves it, the user's model connections and their status, and each machine connected to shipwith with the agent CLIs it has (installed, signed in, versions). Use it before answering what you run on, why something isn't available, or what to set up.",
+    parameters: { type: "object", properties: {} },
+    core: false,
+    sensitive: false,
+    keywords: ["setup", "status", "which model", "what am i running", "runner", "machine", "mac", "installed", "signed in", "claude code", "codex", "connection", "why can't you"],
+  },
+  {
+    name: "suggest_setup",
+    description:
+      "Offer the user one setup step as a card with a button in the chat: connecting a computer to shipwith (step \"runner\"), or installing and signing in an agent CLI. In the Mac app the button sets it up for them after they confirm; elsewhere it shows the commands. You never install anything yourself. Use it when the user wants something that step would give them, at most once per step per conversation.",
+    parameters: {
+      type: "object",
+      properties: {
+        step: { type: "string", enum: ["runner", ...SETUP_RECIPES.map((r) => r.id)], description: "What to set up" },
+        machine: str("The machine's name, from setup_status, when the user has more than one (optional)"),
+        reason: str("One short sentence for the card: what it gives the user"),
+      },
+      required: ["step", "reason"],
+    },
+    core: false,
+    sensitive: false,
+    parentOnly: true,
+    keywords: ["setup", "install", "sign in", "log in", "connect", "runner", "mac app", "claude code", "codex", "gemini", "cli"],
   },
 ];
 

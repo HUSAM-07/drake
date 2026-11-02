@@ -7,6 +7,7 @@ import { api } from "../lib/api";
 import { declineRunner, desktop, runnerDeclined } from "../lib/desktop";
 import { toast } from "../lib/store";
 import { Modal } from "./controls";
+import { canSetUp, openMachineSetup } from "./MachineSetup";
 
 /** Registers this Mac as a runner and hands its credential to the app, which starts it. Says how it went. */
 export async function pairThisMac(): Promise<boolean> {
@@ -36,7 +37,11 @@ export function DesktopRunnerPrompt() {
 
   const pair = async () => {
     setBusy(true);
-    if (await pairThisMac()) setOpen(false);
+    if (await pairThisMac()) {
+      setOpen(false);
+      // Next: the agent CLIs it'll run.
+      if (canSetUp) openMachineSetup();
+    }
     setBusy(false);
   };
   const later = () => {

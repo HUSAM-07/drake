@@ -49,6 +49,12 @@ const bridge: ShipwithDesktop = {
   openExternal: (url) => ipcRenderer.invoke(CH.openExternal, url),
   setBadge: (n) => ipcRenderer.send(CH.setBadge, n),
   openTerminal: (command) => ipcRenderer.invoke(CH.openTerminal, command),
+  setup: {
+    state: () => ipcRenderer.invoke(CH.setupState),
+    onState: (cb) => listen(CH.setupOnState, cb),
+    start: (ids) => ipcRenderer.invoke(CH.setupStart, ids),
+    cancel: (id) => ipcRenderer.invoke(CH.setupCancel, id),
+  },
 };
 
 contextBridge.exposeInMainWorld("shipwithDesktop", bridge);

@@ -1,6 +1,8 @@
 // The Mac app's bridge: what its preload puts on `window.shipwithDesktop` for app.shipwith.si, and
 // the contract between the app and the runner child it supervises. Typed here so the web app, the
 // Mac app and the CLI's runner entry agree without importing each other.
+import type { SetupState } from "./setup/engine";
+import type { SetupRecipeId } from "./setup/recipes";
 
 export interface DesktopRect {
   x: number;
@@ -82,6 +84,20 @@ export interface ShipwithDesktop {
   setBadge(n: number): void;
   /** Opens Terminal.app running a sign-in command for an agent CLI (`claude`, `codex`…). */
   openTerminal(command: string): Promise<void>;
+  /**
+   * Sets agent CLIs up on this Mac (setup/engine.ts), in the main process, so it carries on with
+   * the window closed and resumes after a restart. Missing in app versions before 0.1.3.
+   */
+  setup?: {
+    state(): Promise<SetupState>;
+    onState(cb: (s: SetupState) => void): () => void;
+    /**
+     * The app asks first in a native dialog (what installs, and from where), so a page can't
+     * install anything without the person's click. Resolves false when they said no.
+     */
+    start(ids: SetupRecipeId[]): Promise<boolean>;
+    cancel(id: SetupRecipeId): Promise<void>;
+  };
 }
 
 /** What the Mac app writes to the runner child's fd 3 (never argv or env, which other processes can read). */

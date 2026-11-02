@@ -70,6 +70,16 @@ export class RunnerSupervisor {
     }
   }
 
+  /**
+   * Starts the runner again with the same credential once it holds no jobs, so it picks up a new
+   * environment (a CLI just installed) without cutting a job short. A paused runner stays paused.
+   */
+  async restartWhenIdle(pollMs = 5000, maxWaitMs = 30 * 60_000): Promise<void> {
+    const until = Date.now() + maxWaitMs;
+    while (this.current.active > 0 && Date.now() < until) await new Promise((r) => setTimeout(r, pollMs));
+    if (this.config && !this.paused) await this.start(this.config);
+  }
+
   get isPaused(): boolean {
     return this.paused;
   }

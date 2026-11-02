@@ -5,6 +5,7 @@
 //   tools (core + loaded deferred, append-only)
 //   history (compaction summary + verbatim tail)                   ← breakpoint 2
 //   newest user/wake message (time, surface, events)               ← volatile
+import { AGENT_MCP_SERVER } from "./adapters/agent";
 import type { LLM } from "./llm/openrouter";
 import { isWidgetData } from "./widgets";
 import type { BotConfig, ChatMessage, MemoryItem, TranscriptEntry } from "./types";
@@ -19,11 +20,24 @@ export interface PromptInputs {
   connections?: string[];
   /** The project this bot works in, if any (it owns a Delegate board of tasks). */
   project?: { name: string; description: string } | null;
+  /** "Your setup": the bot's model and what runs it, the account's connections and machines (setup/facts.ts). */
+  setup?: string[];
+  /** The turn runs inside the user's own agent CLI on their machine, not on shipwith's servers. */
+  delegated?: boolean;
   subagent?: boolean;
 }
 
-const OPERATING_RULES = `# How you operate
-- You are an always-on agent. You have your own persistent Linux computer (shared with your teammate bots on this account), memory that survives across conversations, and tools.
+const COMPUTER_INTRO = "- You are an always-on agent. You have your own persistent Linux computer (shared with your teammate bots on this account), memory that survives across conversations, and tools.";
+
+/** In a delegated turn there are two computers, and the agent must know which tools reach which. */
+const DELEGATED_INTRO = (server: string) =>
+  `- You are an always-on agent, and this turn runs inside the user's own Claude Code on their machine. Two computers are within reach:
+  - The user's machine, where you're running: your own shell and file tools (Bash, Read, Edit…) work there, on their files, and ask the user before changing anything.
+  - Your shipwith Linux computer (shared with your teammate bots on this account): the MCP tools mcp__${server}__shell, mcp__${server}__read_file, mcp__${server}__write_file and mcp__${server}__list_files. "Your computer" below is about this one.
+  Say which one you mean whenever it matters. Your other shipwith tools (memory, routines, connected apps, messages to the user) are the MCP tools named mcp__${server}__<tool>.`;
+
+const OPERATING_RULES = (intro: string) => `# How you operate
+${intro}
 - Your computer: only /workspace persists. It's backed up and restored for you, except dependency and build folders (node_modules, .venv, .next and similar), which you reinstall. /tmp, your home folder and running processes (dev servers included) are reset whenever the computer restarts, which can happen at any time. So:
   - Put every project in its own folder, /workspace/<project>, as a git repository: git init when you create it, and commit after each change that works. Never build anything you want to keep outside /workspace.
   - Never tell the user files are safe, saved or untouched without checking first (ls, git status, git log).
@@ -59,7 +73,7 @@ export function buildSystemPrompt(p: PromptInputs): string {
     "",
     `# Your role\n${p.bot.role.trim() || "A helpful, proactive generalist assistant."}`,
     "",
-    p.subagent ? SUBAGENT_RULES : OPERATING_RULES,
+    p.subagent ? SUBAGENT_RULES : OPERATING_RULES(p.delegated ? DELEGATED_INTRO(AGENT_MCP_SERVER) : COMPUTER_INTRO),
   );
   const lang = p.bot.language && p.bot.language !== "auto" ? languageName(p.bot.language) : null;
   if (lang) parts.push("", `# Language\nReply in ${lang} unless the human writes to you in another language.`);
@@ -84,6 +98,7 @@ export function buildSystemPrompt(p: PromptInputs): string {
   if (!p.subagent && p.connections?.length) {
     parts.push("", "# Connected accounts (load their tools with tool_search)", ...p.connections.map((c) => `- ${c}`));
   }
+  if (!p.subagent && p.setup?.length) parts.push("", "# Your setup (shipwith, refreshed when it changes)", ...p.setup);
   if (p.coreMemory.length > 0) {
     // Stable ordering by creation keeps the prefix identical between turns.
     const items = [...p.coreMemory].sort((a, b) => a.createdAt - b.createdAt);

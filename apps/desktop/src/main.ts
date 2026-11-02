@@ -1,19 +1,20 @@
 // The shipwith Mac app: a window on app.shipwith.si, this Mac as an always-on runner, and a menu
 // bar item. Closing the window keeps the runner online; Quit stops it. Design:
 // docs/plans/next-phase/05-desktop.md.
-import { app, type BrowserWindow, Menu } from "electron";
+import { app, type BrowserWindow, dialog, Menu } from "electron";
 import { execFile, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
-import type { DesktopRunnerStatus, RunnerFdConfig } from "@shipwith/core";
+import { confirmLines, SetupEngine, setupRecipe, type DesktopRunnerStatus, type RunnerFdConfig, type SetupRecipeId, type SetupState } from "@shipwith/core";
 import { CH } from "./channels";
 import { API_URL, APP_URL, isDev, SCHEME, SMOKE_TEST } from "./config";
-import { registerIpc } from "./ipc";
+import { openInTerminal, registerIpc } from "./ipc";
 import { deepLinkTarget } from "./origin";
 import { forgetRunner, loadPrefs, loadRunner, savePrefs, saveRunner } from "./pairing";
 import { PreviewManager } from "./preview";
 import { type RunnerChild, RunnerSupervisor } from "./runner";
+import { debouncedSave, loadSetupState, macSetupHost } from "./setup";
 import { hydrateEnv } from "./shell-env";
 import { MenuBar } from "./tray";
 import { Updater } from "./updates";
@@ -159,6 +160,65 @@ const runnerApi = {
   },
 };
 
+// ------------------------------------------------------------------ setting this Mac up
+
+const loginShell = () => (process.env.SHELL?.startsWith("/") ? process.env.SHELL : userInfo().shell || "/bin/zsh");
+
+/** Reads the login shell's PATH again, for the runner and for setup's next probe. */
+async function refreshEnv(): Promise<void> {
+  const hydrated = await hydrateEnv({ env: process.env, exec: shellExec, shell: loginShell() });
+  runnerEnv = hydrated.env;
+  log(`PATH re-read from ${hydrated.source}`);
+}
+
+const setupFile = join(app.getPath("userData"), "setup.json");
+let restartQueued = false;
+const setupHost = macSetupHost({
+  env: () => runnerEnv,
+  shell: loginShell(),
+  refreshEnv,
+  openTerminal: openInTerminal,
+  save: debouncedSave(setupFile),
+  onChange: (s: SetupState) => {
+    menuBar?.setSetup(s);
+    win?.webContents.send(CH.setupOnState, s);
+  },
+  // A CLI was installed or signed in: the runner starts again (once it's idle) to report it.
+  onDone(id: SetupRecipeId) {
+    log(`setup: ${id} ready`);
+    if (restartQueued) return;
+    restartQueued = true;
+    void supervisor.restartWhenIdle().finally(() => (restartQueued = false));
+  },
+});
+const setup = new SetupEngine(setupHost, loadSetupState(setupFile));
+
+const setupApi = {
+  state: () => setup.snapshot,
+  /** Asks in a native dialog (a page can't click it), then queues the steps. */
+  async start(ids: SetupRecipeId[]): Promise<boolean> {
+    await envReady;
+    const lines = await confirmLines(ids, setupHost);
+    const labels = ids.map((id) => setupRecipe(id)!.label);
+    const opts = {
+      type: "question" as const,
+      buttons: ["Set up", "Cancel"],
+      defaultId: 0,
+      cancelId: 1,
+      message: `Set up ${labels.join(", ")} on this Mac?`,
+      detail: `${lines.join("\n\n")}\n\nIt runs on this Mac as you, and carries on with the window closed.`,
+    };
+    // Dev builds only (never a packaged app): SHIPWITH_DEV_SETUP_CONFIRM=yes answers for scripted tests.
+    const auto = isDev && process.env.SHIPWITH_DEV_SETUP_CONFIRM === "yes";
+    const r = auto ? { response: 0 } : win && !win.isDestroyed() ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
+    if (r.response !== 0) return false;
+    log(`setup: starting ${ids.join(", ")}${auto ? " (confirmed by SHIPWITH_DEV_SETUP_CONFIRM)" : ""}\n${lines.join("\n")}`);
+    setup.start(ids);
+    return true;
+  },
+  cancel: (id: SetupRecipeId) => setup.cancel(id),
+};
+
 // ------------------------------------------------------------------ boot
 
 let menuBar: MenuBar | null = null;
@@ -189,7 +249,7 @@ function shellExec(file: string, args: string[], timeoutMs: number): Promise<str
 
 async function boot() {
   // The login shell can take seconds (a slow rc file): read it while the window loads.
-  envReady = hydrateEnv({ env: process.env, exec: shellExec, shell: process.env.SHELL || userInfo().shell || undefined }).then((hydrated) => {
+  envReady = hydrateEnv({ env: process.env, exec: shellExec, shell: loginShell() }).then((hydrated) => {
     runnerEnv = hydrated.env;
     log(`PATH from ${hydrated.source}`);
   });
@@ -212,6 +272,7 @@ async function boot() {
     },
     updater,
     runner: runnerApi,
+    setup: setupApi,
   });
   menuBar = new MenuBar({
     open: showWindow,
@@ -228,6 +289,8 @@ async function boot() {
   const saved = loadRunner(API_URL);
   if (loadPrefs().paused) await supervisor.pause(true);
   await envReady;
+  // Setup that was under way when the app quit carries on (each step checks first).
+  setup.resume();
   if (saved) await supervisor.start({ apiUrl: API_URL, runnerId: saved.runnerId, secret: saved.secret, name: machineName });
   else broadcastRunner(supervisor.status);
 }

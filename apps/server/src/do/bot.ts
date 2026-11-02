@@ -3,6 +3,12 @@
 import { DurableObject } from "cloudflare:workers";
 import {
   EMPTY_USAGE,
+  SETUP_SKILL,
+  setupPromptLines,
+  setupReport,
+  setupStepTitle,
+  type SetupFacts,
+  type RunnerInfo,
   Harness,
   WAKE_PRIORITY,
   approvalEventName,
@@ -71,6 +77,7 @@ import { googleAvailable, googleTool } from "../connectors/google";
 import { backgroundProvider, noBackgroundKeyMessage, noProviderKeyMessage, providerModels, resolveLLM } from "../connectors/llm";
 import { activeCooldowns, defaultModel, linkState, recordCooldowns, resolveLLM as resolveSelection, resolveRole } from "../connections/resolve";
 import { listConnections } from "../connections/store";
+import { setupFacts } from "../setup-facts";
 import { issueRunToken, type RunClaims } from "../mcp";
 import { makeEngine } from "../engine";
 import { randomCode } from "../crypto";
@@ -196,6 +203,7 @@ export class BotAgent extends DurableObject<Env> {
     team: { handle: string; name: string; role: string }[];
     connections: string[];
     project: { name: string; description: string } | null;
+    setup: SetupFacts;
     at: number;
   } | null = null;
   /** A client for the bot's provider on the account's key, cached briefly. A missing key is never
@@ -852,7 +860,7 @@ export class BotAgent extends DurableObject<Env> {
     // The tools the next call sends: core, plus whatever the active (or latest) run on this thread loaded.
     const run = this.sql.exec<{ data: string }>(`SELECT data FROM runs ORDER BY started_at DESC LIMIT 20`).toArray().map((r) => JSON.parse(r.data) as RunRecord).find((r) => r.thread === thread);
     return contextMap({
-      prompt: { bot, coreMemory: store.coreMemory(), skills: store.skillsIndex(), team: store.team(), connections: store.connections?.() ?? [], project: store.project?.() ?? null },
+      prompt: { bot, coreMemory: store.coreMemory(), skills: store.skillsIndex(), team: store.team(), connections: store.connections?.() ?? [], project: store.project?.() ?? null, setup: store.setup?.() ?? [] },
       model: bot.model || this.models().main,
       tools: [...CORE_TOOL_NAMES, ...(run && ACTIVE.has(run.status) ? run.loadedTools : [])],
       summary: store.compaction(thread)?.summary ?? null,
@@ -1282,16 +1290,23 @@ export class BotAgent extends DurableObject<Env> {
   private async loadAccountContext(): Promise<void> {
     if (this.accountCache && Date.now() - this.accountCache.at < 30_000) return;
     const cfg = this.config();
-    const [skills, team, connectors, project] = await Promise.all([
+    const [skills, team, connectors, project, rows, runners, background] = await Promise.all([
       this.env.DB.prepare(`SELECT name, description FROM skills WHERE account_id = ? ORDER BY name`).bind(cfg.accountId).all<{ name: string; description: string }>(),
       this.env.DB.prepare(`SELECT handle, name, role FROM bots WHERE account_id = ? AND id != ? ORDER BY created_at`).bind(cfg.accountId, cfg.id).all<{ handle: string; name: string; role: string }>(),
       this.env.DB.prepare(`SELECT kind, public FROM connectors WHERE account_id = ? AND kind IN ('google', 'telegram', 'slack', 'supabase') ORDER BY kind`).bind(cfg.accountId).all<{ kind: string; public: string }>(),
       this.env.DB.prepare(`SELECT p.name, p.description, p.supabase_ref FROM projects p JOIN bots b ON b.project_id = p.id WHERE b.id = ? AND p.archived_at IS NULL`)
         .bind(cfg.id)
         .first<{ name: string; description: string; supabase_ref: string | null }>(),
+      listConnections(this.env, cfg.accountId).catch(() => []),
+      this.hub()
+        .runners(cfg.accountId)
+        .catch(() => [] as RunnerInfo[]),
+      this.onPlan() ? this.apiProvider().then((p) => (p ? { provider: p, model: this.models(p).main } : null)).catch(() => null) : Promise.resolve(null),
     ]);
+    const own = skills.results ?? [];
     this.accountCache = {
-      skills: skills.results ?? [],
+      // The built-in setup skill is in every index, unless the account saved its own by that name.
+      skills: own.some((s) => s.name === SETUP_SKILL.name) ? own : [...own, { name: SETUP_SKILL.name, description: SETUP_SKILL.description }],
       team: team.results ?? [],
       connections: describeConnections(this.env, connectors.results ?? []),
       project: project
@@ -1301,8 +1316,17 @@ export class BotAgent extends DurableObject<Env> {
             description: [project.description, project.supabase_ref ? `Its database is the Supabase project with ref ${project.supabase_ref}; supabase_* tools use it by default.` : ""].filter(Boolean).join("\n"),
           }
         : null,
+      setup: setupFacts({ bot: cfg, model: this.selfModel(), background, chatRunnerId: null }, rows, runners),
       at: Date.now(),
     };
+  }
+
+  /** The model this bot's chat turns ask for (null: its connection's or Claude Code's default). */
+  private selfModel(): string | null {
+    const sel = this.apiSelection();
+    if (sel) return sel.model;
+    if (this.onPlan()) return this.config().model || null;
+    return this.models().main || null;
   }
 
   private store(): HarnessStore {
@@ -1350,6 +1374,7 @@ export class BotAgent extends DurableObject<Env> {
       team: () => self.accountCache?.team ?? [],
       connections: () => self.accountCache?.connections ?? [],
       project: () => self.accountCache?.project ?? null,
+      setup: () => (self.accountCache ? setupPromptLines(self.accountCache.setup) : []),
       runEvents: (runId) =>
         self.sql
           .exec<InboxRow>(`SELECT * FROM inbox WHERE run_id = ? ORDER BY received_at`, runId)
@@ -1480,7 +1505,19 @@ export class BotAgent extends DurableObject<Env> {
       },
       async loadSkill(name) {
         const r = await self.env.DB.prepare(`SELECT * FROM skills WHERE account_id = ? AND name = ?`).bind(cfg.accountId, name).first<any>();
-        return r ? { id: r.id, name: r.name, description: r.description, body: r.body, createdBy: r.created_by, createdAt: r.created_at } : null;
+        if (!r) return name === SETUP_SKILL.name ? SETUP_SKILL : null;
+        return { id: r.id, name: r.name, description: r.description, body: r.body, createdBy: r.created_by, createdAt: r.created_at };
+      },
+      async setupStatus() {
+        self.accountCache = null;
+        await self.loadAccountContext();
+        return setupReport(self.accountCache!.setup);
+      },
+      async suggestSetup(i) {
+        const title = setupStepTitle(i.step);
+        const machines = self.accountCache?.setup.machines ?? [];
+        const machine = i.machine && machines.some((m) => m.name === i.machine) ? i.machine : null;
+        return { output: `Showed the user a "${title}" card with a button. They start it; don't run any setup commands yourself.`, data: { kind: "setup", step: i.step, machine, reason: i.reason } };
       },
       async sendToBot(handle, text) {
         const target = await self.env.DB.prepare(`SELECT id FROM bots WHERE account_id = ? AND handle = ?`).bind(cfg.accountId, handle).first<{ id: string }>();
