@@ -16,16 +16,20 @@ export { AgentRunWorkflow } from "./engine/workflows";
  * Build output under /assets/ is content-hashed, so browsers may keep it for a year without
  * asking again. Everything else (the page, sw.js, the manifest) keeps the default revalidation.
  *
- * A missing /assets/ file is a 404. The asset binding's single-page fallback would otherwise
- * answer it with index.html (200), which the year-long header would then pin in the browser under
- * a script's URL. Nothing the build emits there is HTML, so an HTML answer is always the fallback.
- * The 404 isn't cached: a file missing mid-deploy can exist a moment later.
+ * A missing file (anything under /assets/, or a path ending in an extension like /og.png) is a
+ * 404. The asset binding's single-page fallback would otherwise answer it with index.html (200):
+ * the year-long header would pin that in the browser under a script's URL, and link-preview
+ * crawlers (X, Slack) take an HTML 200 for a broken image or robots.txt. App routes never end in
+ * an extension and no file the build emits is HTML apart from index.html, so an HTML answer there
+ * is always the fallback. The 404 isn't cached: a file missing mid-deploy can exist a moment later.
  */
 function withCacheHeaders(path: string, res: Response): Response {
-  if (!path.startsWith("/assets/") || !res.ok) return res;
-  if (res.headers.get("content-type")?.includes("text/html")) {
+  const isFile = path.startsWith("/assets/") || /\.[a-z0-9]+$/i.test(path);
+  if (!isFile || !res.ok) return res;
+  if (res.headers.get("content-type")?.includes("text/html") && !path.endsWith(".html")) {
     return new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
   }
+  if (!path.startsWith("/assets/")) return res;
   const out = new Response(res.body, res);
   out.headers.set("cache-control", "public, max-age=31536000, immutable");
   return out;
