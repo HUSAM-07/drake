@@ -1062,6 +1062,15 @@ export class CodingPipeline {
     this.sql.exec(`UPDATE chat_jobs SET status = 'done', lease_until = NULL WHERE id = ?`, jobId);
   }
 
+  /**
+   * Stops a chat turn the user steered (a new message mid-reply). Unlike cancelChat the job stays
+   * out, so the runner's result, with what the agent had written so far, still reaches the bot.
+   */
+  interruptChat(jobId: string): void {
+    const j = this.sql.exec<ChatJobRow>(`SELECT * FROM chat_jobs WHERE id = ? AND status = 'sent'`, jobId).toArray()[0];
+    if (j) this.runnerSocket(j.runner_id)?.send(JSON.stringify({ type: "cancel", jobId }));
+  }
+
   /** The chat job, if it's out with this runner now. */
   private chatJob(jobId: string, runnerId: string): ChatJobRow | null {
     const j = this.sql.exec<ChatJobRow>(`SELECT * FROM chat_jobs WHERE id = ?`, jobId).toArray()[0];

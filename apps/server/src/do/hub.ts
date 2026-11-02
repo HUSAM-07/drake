@@ -186,6 +186,9 @@ export class AccountHub extends DurableObject<Env> {
   chatCancel(accountId: string, jobId: string): void {
     this.forAccount(accountId).cancelChat(jobId);
   }
+  chatInterrupt(accountId: string, jobId: string): void {
+    this.forAccount(accountId).interruptChat(jobId);
+  }
   jobSentTo(jobId: string, runnerId: string): boolean {
     return this.coding.jobSentTo(jobId, runnerId);
   }

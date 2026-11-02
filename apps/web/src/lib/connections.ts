@@ -8,7 +8,7 @@ import { api, type ConnectionView, type EffectiveRole, type Me } from "./api";
 import { SHARED_OPENROUTER } from "./connections.logic";
 import { desktop } from "./desktop";
 import { liveModels, RECOMMENDED } from "./models";
-import { useStore } from "./store";
+import { onCodingEvent, useStore } from "./store";
 
 // ---------------------------------------------------------------- a shared resource
 
@@ -102,15 +102,23 @@ export function useConnections() {
 
 export const connectionById = (id: string) => connectionsRes.get().data?.connections.find((c) => c.id === id) ?? null;
 
-/** The runner inside this Mac app, if this page runs in it ("This Mac"). */
+// A runner connecting or going (this Mac just paired, a laptop slept) changes which connections
+// can run and where: reload the list once it's been loaded, so open views never show it stale.
+onCodingEvent((e) => {
+  if (e.type === "runners.updated" && connectionsRes.get().at !== null) void connectionsRes.refresh();
+});
+
+/** The runner inside this Mac app, if this page runs in it ("This Mac"); it changes when the Mac pairs. */
 export function useThisRunnerId(): string | null {
   const [id, setId] = useState<string | null>(null);
   useEffect(() => {
     if (!desktop) return;
     let live = true;
     desktop.runner.status().then((s) => live && setId(s.runnerId ?? null), () => {});
+    const off = desktop.runner.onStatus((s) => live && setId(s.runnerId ?? null));
     return () => {
       live = false;
+      off();
     };
   }, []);
   return id;
