@@ -327,6 +327,10 @@ Rules:
   - the favicon;
   - `apps/web/src/components/logo-paths.ts`, the paths `<Logo />` draws.
 - Edit the geometry there and run `node scripts/brand-assets.mjs`; never hand-copy the paths.
+- **The link preview** (`og:image`, 1200×630) is `apps/web/public/og.jpg`: a working sheet with a
+  layout grid, the line in soft brand blue, the black mark and a dawn still from the launch film.
+  Its source is `scripts/og/og.html`, which uses the generated mark; run `node scripts/og-image.mjs`
+  after changing either.
 
 ## 9. Voice
 

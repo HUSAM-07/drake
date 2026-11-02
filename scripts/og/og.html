@@ -1,0 +1,140 @@
+<!doctype html>
+<!-- The Open Graph card (1200×630), rendered to apps/web/public/og.png by scripts/og-image.mjs.
+     A designer's working sheet: paper, a layout grid with its measurements, the line split across
+     it in a soft brand blue, the mark, and a still from the launch film (dawn after the night shift). -->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      @font-face {
+        font-family: "Hanken Grotesk";
+        src: url("../../apps/web/src/assets/fonts/HankenGrotesk-latin-normal.woff2") format("woff2");
+        font-weight: 100 900;
+      }
+      @font-face {
+        font-family: "Fragment Mono";
+        src: url("../../apps/web/src/assets/fonts/FragmentMono-latin-normal.woff2") format("woff2");
+      }
+      :root {
+        --paper: #f5f4f0;
+        --blue: #0297de;
+        --grid: rgb(2 151 222 / 0.22);
+        --tick: rgb(2 151 222 / 0.55);
+      }
+      * {
+        margin: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+        background: var(--paper);
+      }
+      .sheet {
+        position: relative;
+        width: 1200px;
+        height: 630px;
+      }
+      /* The still, washed into the paper like a print. */
+      .photo {
+        position: absolute;
+        left: 0;
+        top: 300px;
+        width: 600px;
+        height: 330px;
+        background: url("dawn.jpg") 38% 60% / 760px auto no-repeat;
+        filter: blur(3px) saturate(0.8) contrast(0.78) brightness(1.32) sepia(0.12);
+        opacity: 0.8;
+        mix-blend-mode: multiply;
+      }
+      .grid {
+        position: absolute;
+        inset: 0;
+      }
+      .grid i {
+        position: absolute;
+        background: var(--grid);
+      }
+      .v {
+        top: 0;
+        bottom: 0;
+        width: 1px;
+      }
+      .h {
+        left: 0;
+        right: 0;
+        height: 1px;
+      }
+      .tick {
+        position: absolute;
+        width: 2px;
+        background: var(--tick);
+      }
+      .label {
+        position: absolute;
+        font: 10px/1 "Fragment Mono", monospace;
+        color: rgb(20 22 28 / 0.32);
+        letter-spacing: 0.02em;
+      }
+      .line {
+        position: absolute;
+        font: 380 84px/0.98 "Hanken Grotesk", sans-serif;
+        letter-spacing: -0.035em;
+        color: rgb(64 160 232 / 0.5);
+        text-shadow:
+          0 0 3px rgb(64 160 232 / 0.45),
+          0 0 18px rgb(64 160 232 / 0.3);
+        filter: blur(0.9px);
+        white-space: nowrap;
+      }
+      .mark {
+        position: absolute;
+        right: 32px;
+        top: 32px;
+        width: 150px;
+        filter: blur(0.35px);
+      }
+      /* Paper grain over everything, so the ink and the photo sit in it. */
+      .grain {
+        position: absolute;
+        inset: 0;
+        mix-blend-mode: multiply;
+        opacity: 0.32;
+        background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.45  0 0 0 0 0.43  0 0 0 0 0.4  0 0 0 -1.2 1.05'/></filter><rect width='300' height='300' filter='url(%23n)'/></svg>");
+      }
+    </style>
+  </head>
+  <body>
+    <div class="sheet">
+      <div class="photo"></div>
+      <div class="grid">
+        <i class="v" style="left: 30px"></i>
+        <i class="v" style="left: 290px"></i>
+        <i class="v" style="left: 690px"></i>
+        <i class="v" style="left: 1020px"></i>
+        <i class="v" style="left: 1170px"></i>
+        <i class="h" style="top: 28px"></i>
+        <i class="h" style="top: 198px"></i>
+        <i class="h" style="top: 218px"></i>
+        <i class="h" style="top: 410px"></i>
+        <i class="h" style="top: 430px"></i>
+        <i class="h" style="top: 600px"></i>
+      </div>
+      <span class="tick" style="left: 29px; top: 196px; height: 22px"></span>
+      <span class="tick" style="left: 289px; top: 196px; height: 22px"></span>
+      <span class="tick" style="left: 689px; top: 410px; height: 22px"></span>
+      <span class="tick" style="left: 1169px; top: 410px; height: 22px"></span>
+      <span class="label" style="left: 36px; top: 233px">[260px]</span>
+      <span class="label" style="left: 296px; top: 233px">[400px]</span>
+      <span class="label" style="left: 696px; top: 233px">[330px]</span>
+
+      <div class="line" style="left: 26px; top: 30px">Agents that work<br />the night shift</div>
+      <div class="line" style="right: 28px; top: 432px; text-align: right">so your team<br />ships by dawn</div>
+
+      <img class="mark" src="../../apps/web/public/brand/shipwith-mark-black.svg" alt="shipwith" />
+      <div class="grain"></div>
+    </div>
+  </body>
+</html>
