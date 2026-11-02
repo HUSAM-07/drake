@@ -49,7 +49,8 @@ it("checks a key, keeps a rejected one in place, and says when it's connected", 
   expect((await done).body).toEqual({ action: "complete", payload: { apiKey: "gsk_good" } });
   await expect.element(screen.getByText("Connected: 12 models.")).toBeInTheDocument();
   await expect.element(screen.getByRole("button", { name: "Replace key" })).toBeInTheDocument();
-  expect(onSucceeded).toHaveBeenCalledOnce();
+  // onSucceeded runs in an effect after the success line paints, so wait for it.
+  await vi.waitFor(() => expect(onSucceeded).toHaveBeenCalledOnce());
 });
 
 it("shows the vendor's login command for a runner, and cancels", async () => {
