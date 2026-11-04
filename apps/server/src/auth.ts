@@ -1,5 +1,5 @@
 import type { Context, Next } from "hono";
-import { decryptJson, encryptJson, hashPassword, randomCode, randomToken, sha256, timingSafeEqual, verifyPassword } from "./crypto";
+import { b64url, decryptJson, encryptJson, hashPassword, randomCode, randomToken, sha256, timingSafeEqual, verifyPassword } from "./crypto";
 import type { AccountRow, Env } from "./env";
 import { id as newId } from "@shipwith/core";
 
@@ -232,18 +232,28 @@ export async function unlinkIdentity(env: Env, accountId: string, provider: stri
  * Hands a finished provider sign-in to the web app without putting a session token in a URL:
  * the callback redirects with this code in the fragment and the SPA redeems it once.
  */
-export async function createLoginCode(env: Env, accountId: string, created: boolean): Promise<string> {
+export async function createLoginCode(env: Env, accountId: string, created: boolean, challenge: string | null = null): Promise<string> {
   const code = randomToken(24);
-  await env.DB.prepare(`INSERT INTO login_codes (hash, account_id, created, created_at, expires_at) VALUES (?, ?, ?, ?, ?)`)
-    .bind(await sha256(code), accountId, created ? 1 : 0, Date.now(), Date.now() + 2 * 60_000)
+  await env.DB.prepare(`INSERT INTO login_codes (hash, account_id, created, created_at, expires_at, challenge) VALUES (?, ?, ?, ?, ?, ?)`)
+    .bind(await sha256(code), accountId, created ? 1 : 0, Date.now(), Date.now() + 2 * 60_000, challenge)
     .run();
   return code;
 }
 
-/** One-shot: the row is deleted as it's read, so a code works at most once. */
-export async function redeemLoginCode(env: Env, code: string): Promise<{ accountId: string; created: boolean } | null> {
-  const row = await env.DB.prepare(`DELETE FROM login_codes WHERE hash = ? RETURNING account_id, created, expires_at`).bind(await sha256(code)).first<{ account_id: string; created: number; expires_at: number }>();
+/** The S256 PKCE challenge for a verifier: base64url(SHA-256(verifier)). */
+export async function pkceChallenge(verifier: string): Promise<string> {
+  return b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+}
+
+/**
+ * One-shot: the row is deleted as it's read, so a code works at most once. A code from a Mac app
+ * sign-in (one with a challenge) also needs the app's verifier, so a code intercepted on its way
+ * back through the URL scheme is useless on its own.
+ */
+export async function redeemLoginCode(env: Env, code: string, verifier?: string): Promise<{ accountId: string; created: boolean } | null> {
+  const row = await env.DB.prepare(`DELETE FROM login_codes WHERE hash = ? RETURNING account_id, created, expires_at, challenge`).bind(await sha256(code)).first<{ account_id: string; created: number; expires_at: number; challenge: string | null }>();
   await env.DB.prepare(`DELETE FROM login_codes WHERE expires_at < ?`).bind(Date.now()).run();
   if (!row || row.expires_at < Date.now()) return null;
+  if (row.challenge && !(verifier && timingSafeEqual(await pkceChallenge(verifier), row.challenge))) return null;
   return { accountId: row.account_id, created: !!row.created };
 }

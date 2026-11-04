@@ -63,11 +63,34 @@ export interface LoginState {
    * `move` is their confirmation that an identity which is another account's only way in may move here.
    */
   link: { accountId: string; move: boolean } | null;
+  /**
+   * Set when the Mac app started this in the user's browser (Google refuses sign-in inside an app's
+   * own window). The result goes back through the app's URL scheme, and its login code only
+   * redeems with the verifier behind `challenge`, which never leaves the app (PKCE, RFC 8252).
+   */
+  app: AppHandoff | null;
 }
+
+/** The Mac app's URL schemes: the release build's, and the dev build's. */
+export const APP_SCHEMES = ["shipwith", "shipwith-dev"] as const;
+export interface AppHandoff {
+  scheme: (typeof APP_SCHEMES)[number];
+  /** base64url(SHA-256(verifier)), the S256 PKCE challenge. */
+  challenge: string;
+}
+
+/** A Mac app sign-in's scheme and challenge from the start URL, or null when either is missing or malformed. */
+export function appHandoff(scheme: unknown, challenge: unknown): AppHandoff | null {
+  if (!APP_SCHEMES.includes(scheme as AppHandoff["scheme"]) || typeof challenge !== "string" || !/^[\w-]{43}$/.test(challenge)) return null;
+  return { scheme: scheme as AppHandoff["scheme"], challenge };
+}
+
+/** The app's address for a finished sign-in: its window opens /app/auth with this fragment. */
+export const appReturn = (app: AppHandoff, fragment: Record<string, string>) => `${app.scheme}://app/auth#${new URLSearchParams(fragment)}`;
 
 // ---------------------------------------------------------------- start
 
-export async function startLogin(env: Env, provider: Provider, opts: { next?: string; from?: string; tz?: string; link?: { accountId: string; move: boolean } }): Promise<{ url: string; cookieNonce: string }> {
+export async function startLogin(env: Env, provider: Provider, opts: { next?: string; from?: string; tz?: string; link?: { accountId: string; move: boolean }; app?: AppHandoff | null }): Promise<{ url: string; cookieNonce: string }> {
   const cookieNonce = randomToken(16);
   const s = {
     p: provider,
@@ -78,6 +101,7 @@ export async function startLogin(env: Env, provider: Provider, opts: { next?: st
     z: opts.tz && /^[\w+\-/]{1,64}$/.test(opts.tz) ? opts.tz : null,
     l: opts.link?.accountId ?? null,
     m: !!opts.link?.move,
+    ...(opts.app ? { a: opts.app.scheme, c: opts.app.challenge } : {}),
   };
   const payload = b64url(enc.encode(JSON.stringify(s)));
   const state = `${payload}.${await hmacSha256Hex(stateKey(env), payload)}`;
@@ -97,9 +121,9 @@ export async function startLogin(env: Env, provider: Provider, opts: { next?: st
  * Validates state + cookie nonce for the provider. Failures still say where to send the browser
  * (the page that started it, or Settings for a link), read only from a correctly signed state.
  */
-export async function readLoginState(env: Env, provider: Provider, state: string | undefined, cookieNonce: string | undefined): Promise<{ ok: true; state: LoginState } | { ok: false; from: LoginState["from"] | "/app/settings" }> {
+export async function readLoginState(env: Env, provider: Provider, state: string | undefined, cookieNonce: string | undefined): Promise<{ ok: true; state: LoginState } | { ok: false; from: LoginState["from"] | "/app/settings"; app: AppHandoff | null }> {
   const [payload, sig] = (state ?? "").split(".");
-  let s: { p: Provider; n: string; e: number; x: string | null; f: LoginState["from"]; z: string | null; l?: string | null; m?: boolean } | null = null;
+  let s: { p: Provider; n: string; e: number; x: string | null; f: LoginState["from"]; z: string | null; l?: string | null; m?: boolean; a?: string; c?: string } | null = null;
   if (payload && sig && timingSafeEqual(await hmacSha256Hex(stateKey(env), payload), sig)) {
     try {
       s = JSON.parse(dec.decode(fromB64url(payload)));
@@ -108,8 +132,9 @@ export async function readLoginState(env: Env, provider: Provider, state: string
     }
   }
   const from = s?.f === "/signup" ? "/signup" : "/login";
-  if (!s || s.p !== provider || s.e < Date.now() || !cookieNonce || !timingSafeEqual(s.n, cookieNonce)) return { ok: false, from: s?.l ? "/app/settings" : from };
-  return { ok: true, state: { next: safeNext(s.x), from, tz: s.z, oidcNonce: await sha256(cookieNonce), link: s.l ? { accountId: s.l, move: !!s.m } : null } };
+  const app = appHandoff(s?.a, s?.c);
+  if (!s || s.p !== provider || s.e < Date.now() || !cookieNonce || !timingSafeEqual(s.n, cookieNonce)) return { ok: false, from: s?.l ? "/app/settings" : from, app };
+  return { ok: true, state: { next: safeNext(s.x), from, tz: s.z, oidcNonce: await sha256(cookieNonce), link: s.l ? { accountId: s.l, move: !!s.m } : null, app } };
 }
 
 // ---------------------------------------------------------------- callbacks, settled once

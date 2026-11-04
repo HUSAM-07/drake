@@ -65,6 +65,8 @@ createRoot(document.getElementById("root")!).render(
           <Route path="/brand" element={<BrandPage />} />
           <Route path="/trace-demo" element={<TraceDemoPage />} />
           <Route path="/context-demo" element={<ContextDemoPage />} />
+          {/* The Mac app's Google / Apple sign-in comes back here from the browser (shipwith://app/auth). */}
+          <Route path="/app/auth" element={<AuthPage mode="login" />} />
           <Route path="/app/*" element={<AppShell />} />
           <Route path="*" element={<Landing />} />
         </Routes>
