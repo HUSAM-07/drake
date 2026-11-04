@@ -210,6 +210,8 @@
   --flare-subtle: color-mix(in oklab, var(--orange) 14%, transparent);
   /* The night sky at the top of the hero blocks, the same in both themes. */
   --night: #05070d;
+  /* The core of the rising sun in the hero's pixel dawn (components/marketing/PixelDawn.tsx). */
+  --dawn-sun: #ffe6b8;
   /* The logo (Night palette): its tile, mark and flare pennant (the brand colour). Inverts in dark mode so the tile never
      disappears into the page. Generated assets use the same colours (scripts/brand-assets.mjs). */
   --logo-tile: #14161c;
@@ -1091,6 +1093,10 @@
     -webkit-mask-image: radial-gradient(ellipse 55% 110% at 50% 100%, #000, transparent 85%);
     mask-image: radial-gradient(ellipse 55% 110% at 50% 100%, #000, transparent 85%);
     mix-blend-mode: screen;
+  }
+  /* With the pixel dawn drawn over it, the CSS light rays would smear its pixels: drop them. */
+  .cf-flare-pixel::after {
+    content: none;
   }
   .cf-sun {
     position: absolute;

@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { Link } from "react-router-dom";
 import { GithubIcon, ServiceIcon, SlackIcon, Sparkle } from "@/components/Brand";
 import { PhoneScenes } from "@/components/marketing/PhoneScenes";
+import { PixelDawn } from "@/components/marketing/PixelDawn";
 import { BlurFade } from "@/components/ui/blur-fade";
 import { Marquee } from "@/components/ui/marquee";
 import { NumberTicker } from "@/components/ui/number-ticker";
@@ -462,6 +463,8 @@ export function Landing() {
   // sentinel at the top flips it, so nothing runs per scroll event. Folded items are inert: hidden
   // things can't keep the keyboard's focus.
   const top = useRef<HTMLDivElement>(null);
+  const heroRef = useRef<HTMLDivElement>(null);
+  const heroContentRef = useRef<HTMLDivElement>(null);
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
     const io = new IntersectionObserver(([e]) => setScrolled(!e.isIntersecting));
@@ -508,9 +511,10 @@ export function Landing() {
           {/* hero: the dawn block, inset from the page edge */}
           <section className="bg-background px-1 pt-[72px] md:px-2">
             <div className="mx-auto max-w-[1480px] md:pt-2 md:pb-3">
-              <div className="cf-flare flex min-h-[560px] items-center justify-center md:h-[720px]">
+              <div ref={heroRef} className="cf-flare cf-flare-pixel flex min-h-[560px] items-center justify-center md:h-[720px]">
                 <span aria-hidden className="cf-sun" />
-                <div className="flex max-w-[1080px] flex-col items-start gap-10 px-6 py-16 text-left md:items-center md:text-center">
+                <PixelDawn hoverTarget={heroRef} clearTarget={heroContentRef} />
+                <div ref={heroContentRef} className="flex max-w-[1080px] flex-col items-start gap-10 px-6 pt-16 pb-44 text-left md:items-center md:pt-8 md:pb-48 md:text-center">
                   <BlurFade delay={0.05}>
                     <a href="#product" className="cf-pill cf-pill-glass h-auto! py-1.5 pr-3 pl-2.5 text-[14px]">
                       <span className="h-2 w-2 rounded-full bg-background" />
