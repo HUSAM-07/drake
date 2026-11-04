@@ -1,0 +1,46 @@
+[
+ {
+  "id": "s02",
+  "endpoint": "fal-ai/nano-banana-pro",
+  "input": {
+   "prompt": "2 AM in a quiet loft office in San Francisco. A software engineer in their thirties, dark hoodie, sits alone at a wooden desk, face lit softly by a laptop screen, city lights out of focus through tall windows behind. Over-the-shoulder medium shot, the screen glow is out of focus. Cinematic 35mm film still, anamorphic, shallow depth of field, soft halation, fine film grain, teal shadows and warm tungsten practicals, muted desaturated grade, shot on ARRI Alexa with vintage lenses, natural candid moment, no text, no logos.",
+   "aspect_ratio": "16:9",
+   "resolution": "2K",
+   "num_images": 1,
+   "output_format": "jpeg"
+  }
+ },
+ {
+  "id": "s07",
+  "endpoint": "fal-ai/nano-banana-pro",
+  "input": {
+   "prompt": "Wide shot of an empty modern startup office at night, rows of desks with monitors still glowing electric blue, chairs pushed in, exposed brick, plants, a single desk lamp on. Feels like work is happening with nobody there. Cinematic 35mm film still, anamorphic, shallow depth of field, soft halation, fine film grain, teal shadows and warm tungsten practicals, muted desaturated grade, shot on ARRI Alexa with vintage lenses, natural candid moment, no text, no logos.",
+   "aspect_ratio": "16:9",
+   "resolution": "2K",
+   "num_images": 1,
+   "output_format": "jpeg"
+  }
+ },
+ {
+  "id": "s10",
+  "endpoint": "fal-ai/nano-banana-pro",
+  "input": {
+   "prompt": "Close-up of a dark server rack in a data center at night, rows of tiny electric blue status LEDs blinking, cool haze in the air, a single orange warning light among the blue, deep shadows, macro lens. Cinematic 35mm film still, anamorphic, shallow depth of field, soft halation, fine film grain, teal shadows and warm tungsten practicals, muted desaturated grade, shot on ARRI Alexa with vintage lenses, natural candid moment, no text, no logos.",
+   "aspect_ratio": "16:9",
+   "resolution": "2K",
+   "num_images": 1,
+   "output_format": "jpeg"
+  }
+ },
+ {
+  "id": "s12",
+  "endpoint": "fal-ai/nano-banana-pro",
+  "input": {
+   "prompt": "Dawn breaking over San Francisco seen through a large office window, deep navy night sky fading to electric blue at the top and a thin orange sunrise flare on the horizon, silhouette of a person holding a coffee mug looking out, laptop open on the desk in the foreground out of focus. Cinematic 35mm film still, anamorphic, shallow depth of field, soft halation, fine film grain, teal shadows and warm tungsten practicals, muted desaturated grade, shot on ARRI Alexa with vintage lenses, natural candid moment, no text, no logos.",
+   "aspect_ratio": "16:9",
+   "resolution": "2K",
+   "num_images": 1,
+   "output_format": "jpeg"
+  }
+ }
+]

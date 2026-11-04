@@ -1,0 +1,46 @@
+[
+ {
+  "id": "c1",
+  "endpoint": "fal-ai/nano-banana-pro",
+  "style": true,
+  "input": {
+   "prompt": "Portrait of a software engineer in their early thirties, South Asian, short dark hair, round tortoiseshell glasses, olive green overshirt over a grey t-shirt, sitting at a desk in a dim loft office at night, three-quarter view, soft laptop light on the face, calm focused expression.",
+   "aspect_ratio": "16:9",
+   "resolution": "2K",
+   "output_format": "jpeg"
+  }
+ },
+ {
+  "id": "c2",
+  "endpoint": "fal-ai/nano-banana-pro",
+  "style": true,
+  "input": {
+   "prompt": "Portrait of a product designer in their late twenties, curly light brown hair, light stubble, cream chunky knit sweater, sitting in a dim loft office at night, three-quarter view, warm desk lamp light, relaxed half smile.",
+   "aspect_ratio": "16:9",
+   "resolution": "2K",
+   "output_format": "jpeg"
+  }
+ },
+ {
+  "id": "s03",
+  "endpoint": "fal-ai/nano-banana-pro",
+  "style": true,
+  "input": {
+   "prompt": "Extreme close-up macro of hands typing on a laptop keyboard at night, the cold blue light of many browser tabs reflected softly in the screen edge, a half-empty cold coffee mug out of focus in the foreground, warm lamp in the background bokeh.",
+   "aspect_ratio": "16:9",
+   "resolution": "2K",
+   "output_format": "jpeg"
+  }
+ },
+ {
+  "id": "s05",
+  "endpoint": "fal-ai/nano-banana-pro",
+  "style": true,
+  "input": {
+   "prompt": "Aerial drone shot of San Francisco at night from high above, downtown towers and grid of streets glowing, the Bay Bridge lights in the distance, thin fog, deep navy sky. No people.",
+   "aspect_ratio": "16:9",
+   "resolution": "2K",
+   "output_format": "jpeg"
+  }
+ }
+]

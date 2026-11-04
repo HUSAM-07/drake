@@ -1,0 +1,122 @@
+[
+ {
+  "id": "s04",
+  "endpoint": "kling/v4/image-to-video",
+  "files": {
+   "start_image_url": "film/storyboard/s04.jpg"
+  },
+  "input": {
+   "prompt": "The exhausted hooded engineer slowly drags both hands down their face and exhales, then stares at the laptop. Very slight camera drift. Quiet late night mood, 35mm film look.",
+   "duration": 4,
+   "resolution": "1080p"
+  }
+ },
+ {
+  "id": "s08",
+  "endpoint": "kling/v4/image-to-video",
+  "files": {
+   "start_image_url": "film/storyboard/c1.jpg"
+  },
+  "input": {
+   "prompt": "The engineer finishes typing, reads the screen for a beat, gives a small satisfied nod, then gently closes the laptop lid. Slow subtle push-in. Calm late night office, lamps glowing, 35mm film look.",
+   "duration": 5,
+   "resolution": "1080p"
+  }
+ },
+ {
+  "id": "s09",
+  "endpoint": "kling/v4/image-to-video",
+  "files": {
+   "start_image_url": "film/storyboard/c2.jpg"
+  },
+  "input": {
+   "prompt": "The designer leans back in the chair, watching something off-screen with interest, then breaks into a small amused smile and shakes their head slightly. Static camera with very slow push. Warm lamp light, 35mm film look.",
+   "duration": 5,
+   "resolution": "1080p"
+  }
+ },
+ {
+  "id": "s11",
+  "endpoint": "kling/v4/image-to-video",
+  "files": {
+   "start_image_url": "film/storyboard/s11.jpg"
+  },
+  "input": {
+   "prompt": "The engineer points at the laptop screen and explains something, the designer laughs and leans in closer to look. Natural candid teamwork moment. Slow lateral camera drift. Warm night office, 35mm film look.",
+   "duration": 5,
+   "resolution": "1080p"
+  }
+ },
+ {
+  "id": "s14",
+  "endpoint": "kling/v4/image-to-video",
+  "files": {
+   "start_image_url": "film/storyboard/s14.jpg"
+  },
+  "input": {
+   "prompt": "The engineer walks slowly into the sunlit office toward camera holding the coffee, smiling, golden sunrise light flaring through the window. Camera tracks slowly backwards. 35mm film look.",
+   "duration": 4,
+   "resolution": "1080p"
+  }
+ },
+ {
+  "id": "s03",
+  "endpoint": "fal-ai/kling-video/v2.5-turbo/pro/image-to-video",
+  "files": {
+   "image_url": "film/storyboard/s03.jpg"
+  },
+  "input": {
+   "prompt": "Hands type quickly on the laptop keyboard, screen light flickers as tabs change, steam-free cold coffee in the foreground. Slow macro slide to the right, shallow focus.",
+   "duration": "5",
+   "negative_prompt": "blur, distort, warping, morphing faces, extra fingers, text, watermark, low quality, fast motion"
+  }
+ },
+ {
+  "id": "s05",
+  "endpoint": "fal-ai/kling-video/v2.5-turbo/pro/image-to-video",
+  "files": {
+   "image_url": "film/storyboard/s05.jpg"
+  },
+  "input": {
+   "prompt": "Smooth aerial drone flight forward over the glowing San Francisco downtown at night, fog drifting between towers, city lights twinkling. Steady cinematic motion.",
+   "duration": "5",
+   "negative_prompt": "blur, distort, warping, morphing faces, extra fingers, text, watermark, low quality, fast motion"
+  }
+ },
+ {
+  "id": "s10",
+  "endpoint": "fal-ai/kling-video/v2.5-turbo/pro/image-to-video",
+  "files": {
+   "image_url": "film/storyboard/s10.jpg"
+  },
+  "input": {
+   "prompt": "Slow sideways camera slide along the dark server rack, rows of tiny blue status LEDs blink rapidly, the single orange light pulses, cool haze drifts. No people.",
+   "duration": "5",
+   "negative_prompt": "blur, distort, warping, morphing faces, extra fingers, text, watermark, low quality, fast motion, people"
+  }
+ },
+ {
+  "id": "s12",
+  "endpoint": "fal-ai/kling-video/v2.5-turbo/pro/image-to-video",
+  "files": {
+   "image_url": "film/storyboard/s12.jpg"
+  },
+  "input": {
+   "prompt": "Dawn breaks: the sky slowly brightens from navy to electric blue, the thin orange sunrise line glows stronger on the horizon. The silhouetted person lifts the mug and sips. Very slow push-in.",
+   "duration": "5",
+   "negative_prompt": "blur, distort, warping, morphing faces, extra fingers, text, watermark, low quality, fast motion"
+  }
+ },
+ {
+  "id": "s13",
+  "endpoint": "fal-ai/kling-video/v2.5-turbo/pro/image-to-video",
+  "files": {
+   "image_url": "film/storyboard/s13.jpg"
+  },
+  "input": {
+   "prompt": "The thumb lowers and taps the phone screen once, decisively, then lifts away. The screen glow brightens slightly. Static close-up, dawn light, shallow focus.",
+   "duration": "5",
+   "negative_prompt": "blur, distort, warping, morphing faces, extra fingers, text, watermark, low quality, fast motion"
+  }
+ }
+]

@@ -1,0 +1,214 @@
+[
+ {
+  "id": "f01",
+  "endpoint": "fal-ai/elevenlabs/tts/multilingual-v2",
+  "input": {
+   "text": "Software used to be written one line at a time.",
+   "voice": "Eric",
+   "stability": 0.45,
+   "similarity_boost": 0.75,
+   "style": 0.15,
+   "speed": 0.92,
+   "next_text": "Then the models got good."
+  }
+ },
+ {
+  "id": "f02",
+  "endpoint": "fal-ai/elevenlabs/tts/multilingual-v2",
+  "input": {
+   "text": "Then the models got good.",
+   "voice": "Eric",
+   "stability": 0.45,
+   "similarity_boost": 0.75,
+   "style": 0.15,
+   "speed": 0.92,
+   "previous_text": "Software used to be written one line at a time.",
+   "next_text": "Now there's a model in every tab. A chat for every task."
+  }
+ },
+ {
+  "id": "f03",
+  "endpoint": "fal-ai/elevenlabs/tts/multilingual-v2",
+  "input": {
+   "text": "Now there's a model in every tab. A chat for every task.",
+   "voice": "Eric",
+   "stability": 0.45,
+   "similarity_boost": 0.75,
+   "style": 0.15,
+   "speed": 0.92,
+   "previous_text": "Then the models got good.",
+   "next_text": "And you're the one copy-pasting between them."
+  }
+ },
+ {
+  "id": "f04",
+  "endpoint": "fal-ai/elevenlabs/tts/multilingual-v2",
+  "input": {
+   "text": "And you're the one copy-pasting between them.",
+   "voice": "Eric",
+   "stability": 0.45,
+   "similarity_boost": 0.75,
+   "style": 0.15,
+   "speed": 0.92,
+   "previous_text": "Now there's a model in every tab. A chat for every task.",
+   "next_text": "The code got cheap. Everything around it didn't."
+  }
+ },
+ {
+  "id": "f05",
+  "endpoint": "fal-ai/elevenlabs/tts/multilingual-v2",
+  "input": {
+   "text": "The code got cheap. Everything around it didn't.",
+   "voice": "Eric",
+   "stability": 0.45,
+   "similarity_boost": 0.75,
+   "style": 0.15,
+   "speed": 0.92,
+   "previous_text": "And you're the one copy-pasting between them.",
+   "next_text": "Software is moving from writing code, to writing specs. Good specs make good code. So we built the harness that makes it."
+  }
+ },
+ {
+  "id": "f06",
+  "endpoint": "fal-ai/elevenlabs/tts/multilingual-v2",
+  "input": {
+   "text": "Software is moving from writing code, to writing specs. Good specs make good code. So we built the harness that makes it.",
+   "voice": "Eric",
+   "stability": 0.45,
+   "similarity_boost": 0.75,
+   "style": 0.15,
+   "speed": 0.92,
+   "previous_text": "The code got cheap. Everything around it didn't.",
+   "next_text": "Bring any model, from any provider. Your keys, your subscriptions. One harness."
+  }
+ },
+ {
+  "id": "n01",
+  "endpoint": "fal-ai/elevenlabs/tts/multilingual-v2",
+  "input": {
+   "text": "I write down what I want before I leave. The pull request is waiting when I'm back.",
+   "voice": "Sarah",
+   "stability": 0.35,
+   "similarity_boost": 0.75,
+   "style": 0.35,
+   "speed": 1.0
+  }
+ },
+ {
+  "id": "f07",
+  "endpoint": "fal-ai/elevenlabs/tts/multilingual-v2",
+  "input": {
+   "text": "Bring any model, from any provider. Your keys, your subscriptions. One harness.",
+   "voice": "Eric",
+   "stability": 0.45,
+   "similarity_boost": 0.75,
+   "style": 0.15,
+   "speed": 0.92,
+   "previous_text": "Software is moving from writing code, to writing specs. Good specs make good code. So we built the harness that makes it.",
+   "next_text": "Every agent gets its own computer, in the cloud. Close your laptop. The work keeps going."
+  }
+ },
+ {
+  "id": "f08",
+  "endpoint": "fal-ai/elevenlabs/tts/multilingual-v2",
+  "input": {
+   "text": "Every agent gets its own computer, in the cloud. Close your laptop. The work keeps going.",
+   "voice": "Eric",
+   "stability": 0.45,
+   "similarity_boost": 0.75,
+   "style": 0.15,
+   "speed": 0.92,
+   "previous_text": "Bring any model, from any provider. Your keys, your subscriptions. One harness.",
+   "next_text": "And when one needs you... it asks."
+  }
+ },
+ {
+  "id": "t01",
+  "endpoint": "fal-ai/elevenlabs/tts/multilingual-v2",
+  "input": {
+   "text": "It's weird at first. Then it's just the team. People and agents, in the same thread, arguing about the same PR.",
+   "voice": "Chris",
+   "stability": 0.35,
+   "similarity_boost": 0.75,
+   "style": 0.35,
+   "speed": 1.0
+  }
+ },
+ {
+  "id": "f09",
+  "endpoint": "fal-ai/elevenlabs/tts/multilingual-v2",
+  "input": {
+   "text": "And when one needs you... it asks.",
+   "voice": "Eric",
+   "stability": 0.45,
+   "similarity_boost": 0.75,
+   "style": 0.15,
+   "speed": 0.92,
+   "previous_text": "Every agent gets its own computer, in the cloud. Close your laptop. The work keeps going.",
+   "next_text": "Merge it, and it keeps it running. The tests. The upgrades. The bug report at three in the morning."
+  }
+ },
+ {
+  "id": "f10",
+  "endpoint": "fal-ai/elevenlabs/tts/multilingual-v2",
+  "input": {
+   "text": "Merge it, and it keeps it running. The tests. The upgrades. The bug report at three in the morning.",
+   "voice": "Eric",
+   "stability": 0.45,
+   "similarity_boost": 0.75,
+   "style": 0.15,
+   "speed": 0.92,
+   "previous_text": "And when one needs you... it asks.",
+   "next_text": "On your Mac. Or in the cloud."
+  }
+ },
+ {
+  "id": "f11",
+  "endpoint": "fal-ai/elevenlabs/tts/multilingual-v2",
+  "input": {
+   "text": "On your Mac. Or in the cloud.",
+   "voice": "Eric",
+   "stability": 0.45,
+   "similarity_boost": 0.75,
+   "style": 0.15,
+   "speed": 0.92,
+   "previous_text": "Merge it, and it keeps it running. The tests. The upgrades. The bug report at three in the morning.",
+   "next_text": "Write the spec. Wake up to the PR."
+  }
+ },
+ {
+  "id": "f12",
+  "endpoint": "fal-ai/elevenlabs/tts/multilingual-v2",
+  "input": {
+   "text": "Write the spec. Wake up to the PR.",
+   "voice": "Eric",
+   "stability": 0.45,
+   "similarity_boost": 0.75,
+   "style": 0.15,
+   "speed": 0.92,
+   "previous_text": "On your Mac. Or in the cloud."
+  }
+ },
+ {
+  "id": "t02",
+  "endpoint": "fal-ai/elevenlabs/tts/multilingual-v2",
+  "input": {
+   "text": "Ship... with. Oh. Shipwith. Okay. I get it.",
+   "voice": "Chris",
+   "stability": 0.35,
+   "similarity_boost": 0.75,
+   "style": 0.35,
+   "speed": 1.0
+  }
+ },
+ {
+  "id": "music",
+  "endpoint": "fal-ai/elevenlabs/music",
+  "input": {
+   "prompt": "Instrumental score for a cinematic tech launch film, 92 BPM. 0-25s: sparse nocturnal opening, soft felt piano, low warm pad, a quiet ticking pulse, a little tension. 25-60s: gentle build, warm analog synth arpeggio and soft kick, hopeful and curious. 60-80s: lift into a bright uplifting dawn feel, fuller drums, shimmering synths, optimistic. 80-95s: resolve and settle into a soft warm ending with a final sustained chord. Modern, tasteful, understated, like an Apple or Linear launch video. No vocals.",
+   "music_length_ms": 95000,
+   "force_instrumental": true,
+   "output_format": "mp3_44100_192"
+  }
+ }
+]

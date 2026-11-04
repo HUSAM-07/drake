@@ -1,0 +1,26 @@
+[
+ {
+  "id": "s02",
+  "endpoint": "kling/v4/image-to-video",
+  "files": {
+   "start_image_url": "film/storyboard/s02.jpg"
+  },
+  "input": {
+   "prompt": "Slow cinematic push-in from behind the hooded engineer. They type steadily on the laptop, shoulders hunched. City lights twinkle softly through the windows, lamp light flickers gently. Calm, handheld-steady camera, 35mm film look.",
+   "duration": 5,
+   "resolution": "1080p"
+  }
+ },
+ {
+  "id": "s07",
+  "endpoint": "fal-ai/kling-video/v2.5-turbo/pro/image-to-video",
+  "files": {
+   "image_url": "film/storyboard/s07.jpg"
+  },
+  "input": {
+   "prompt": "Very slow steady dolly forward down the row of empty desks in the night office. Monitors glow, nobody is there. Subtle dust in the lamp light. Smooth and calm, no people appear.",
+   "duration": "5",
+   "negative_prompt": "blur, distort, warping, morphing faces, extra fingers, text, watermark, low quality, fast motion, people walking"
+  }
+ }
+]

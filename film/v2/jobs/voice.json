@@ -1,0 +1,43 @@
+[
+ {
+  "id": "sample-jessica",
+  "endpoint": "fal-ai/elevenlabs/tts/eleven-v3",
+  "input": {
+   "text": "[warm] Today's AI coding tools hand you code in a chat. Your team needs something it can ship. [confident] Meet shipwith.",
+   "voice": "Jessica",
+   "stability": 0.5
+  }
+ },
+ {
+  "id": "sample-alice",
+  "endpoint": "fal-ai/elevenlabs/tts/eleven-v3",
+  "input": {
+   "text": "[warm] Today's AI coding tools hand you code in a chat. Your team needs something it can ship. [confident] Meet shipwith.",
+   "voice": "Alice",
+   "stability": 0.5
+  }
+ },
+ {
+  "id": "sample-matilda",
+  "endpoint": "fal-ai/elevenlabs/tts/eleven-v3",
+  "input": {
+   "text": "[warm] Today's AI coding tools hand you code in a chat. Your team needs something it can ship. [confident] Meet shipwith.",
+   "voice": "Matilda",
+   "stability": 0.5
+  }
+ },
+ {
+  "id": "sample-minimax-calm",
+  "endpoint": "fal-ai/minimax/speech-2.8-hd",
+  "input": {
+   "prompt": "Today's AI coding tools hand you code in a chat. <#0.4#> Your team needs something it can ship. <#0.6#> Meet shipwith.",
+   "voice_setting": {
+    "voice_id": "Calm_Woman",
+    "speed": 1,
+    "vol": 1,
+    "pitch": 0
+   },
+   "output_format": "url"
+  }
+ }
+]

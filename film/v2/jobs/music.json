@@ -1,0 +1,22 @@
+[
+ {
+  "id": "music-1",
+  "endpoint": "fal-ai/elevenlabs/music",
+  "input": {
+   "prompt": "Instrumental score for a minimal, premium software launch film, 104 BPM, modern clean electronic. 0-12 s: sparse and nocturnal, a soft pulsing synth, felt piano notes, a little anticipation. At 12.8 s it lifts: warm wide chords and a gentle kick open up, the reveal. 16-40 s: steady, optimistic, clean groove with soft plucked synths and light hand percussion, never busy. 40 s: a one-bar breath. 44-50 s: warm resolve, the final chord rings out and fades. Like an Apple or Linear product film. No vocals.",
+   "music_length_ms": 51000,
+   "force_instrumental": true,
+   "output_format": "mp3_44100_192"
+  }
+ },
+ {
+  "id": "music-2",
+  "endpoint": "fal-ai/elevenlabs/music",
+  "input": {
+   "prompt": "Instrumental score for a minimal, premium software launch film, 104 BPM, modern clean electronic. 0-12 s: sparse and nocturnal, a soft pulsing synth, felt piano notes, a little anticipation. At 12.8 s it lifts: warm wide chords and a gentle kick open up, the reveal. 16-40 s: steady, optimistic, clean groove with soft plucked synths and light hand percussion, never busy. 40 s: a one-bar breath. 44-50 s: warm resolve, the final chord rings out and fades. Like an Apple or Linear product film. No vocals.",
+   "music_length_ms": 51000,
+   "force_instrumental": true,
+   "output_format": "mp3_44100_192"
+  }
+ }
+]

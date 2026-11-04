@@ -1,0 +1,216 @@
+<template>
+  <style>
+    @font-face { font-family: "Hanken Grotesk"; src: url("assets/fonts/HankenGrotesk-latin-normal.woff2") format("woff2"); font-weight: 100 900; }
+    @font-face { font-family: "Fragment Mono"; src: url("assets/fonts/FragmentMono-latin-normal.woff2") format("woff2"); font-weight: 400; }
+    #root { position: absolute; inset: 0; overflow: hidden; background: #fff; font-family: "Hanken Grotesk", sans-serif; color: #262626; }
+    .f-words { position: absolute; top: 498px; font-size: 76px; font-weight: 500; letter-spacing: -0.035em; line-height: 1; opacity: 0; }
+    #f-describe { right: 1390px; text-align: right; }
+    #f-achange { left: 1390px; }
+
+    /* The composer, then the spec it becomes: one panel, revealed by a morphing clip. */
+    #f-panel { position: absolute; left: 340px; top: 180px; width: 1240px; height: 760px; border-radius: 30px; background: #fff; box-shadow: 0 0 0 1.5px rgba(38,38,38,.1), 0 30px 80px rgba(0,0,0,.08), 0 6px 18px rgba(0,0,0,.05); overflow: hidden; }
+    #f-composer { position: absolute; left: 240px; right: 240px; top: 334px; height: 92px; display: flex; align-items: center; gap: 18px; padding: 0 18px 0 30px; font-size: 30px; border-radius: 46px; background: #fff; box-shadow: inset 0 0 0 1.5px rgba(38,38,38,.14); }
+    #f-composer .f-ph { color: rgba(38,38,38,.42); }
+    #f-typed { color: #262626; white-space: pre; }
+    #f-send { margin-left: auto; width: 56px; height: 56px; border-radius: 28px; background: #262626; display: flex; align-items: center; justify-content: center; }
+    #f-spec { position: absolute; inset: 0; padding: 44px 56px; opacity: 0; }
+    .f-hd { display: flex; align-items: center; gap: 18px; }
+    .f-title { font-size: 40px; font-weight: 600; letter-spacing: -0.025em; }
+    .f-chip { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 18px; border-radius: 999px; background: #f5f5f5; box-shadow: inset 0 0 0 1.5px rgba(38,38,38,.1); font-size: 23px; font-weight: 500; color: rgba(38,38,38,.8); white-space: nowrap; }
+    .f-chip img { width: 20px; height: 20px; }
+    .f-spin { width: 18px; height: 18px; border-radius: 9px; border: 2.6px solid rgba(2,151,222,.25); border-top-color: #0297de; }
+    .f-check { width: 20px; height: 20px; }
+    #f-steps { display: flex; gap: 10px; margin-top: 26px; }
+    .f-step { flex: 1; display: flex; align-items: center; gap: 10px; font-size: 22px; color: rgba(38,38,38,.62); }
+    .f-step i { display: block; flex: 1; height: 7px; border-radius: 4px; background: #ebebeb; position: relative; overflow: hidden; }
+    .f-step i b { position: absolute; inset: 0; background: #262626; transform-origin: 0 50%; transform: scaleX(0); }
+    #f-doc { margin-top: 34px; padding: 30px 34px; border-radius: 20px; background: #f9f9f9; box-shadow: inset 0 0 0 1.5px rgba(38,38,38,.08); height: 430px; }
+    #f-doc h3 { font-size: 21px; font-weight: 600; color: rgba(38,38,38,.8); margin-bottom: 18px; display: flex; gap: 12px; align-items: center; }
+    #f-doc h3 span { font-family: "Fragment Mono", monospace; font-weight: 400; color: rgba(38,38,38,.5); }
+    .f-md { font-size: 26px; line-height: 1.55; color: rgba(38,38,38,.86); opacity: 0; }
+    .f-md.h { font-weight: 600; color: #262626; margin-top: 6px; }
+    #f-approve { position: absolute; right: 56px; bottom: 44px; height: 64px; padding: 0 30px; border-radius: 16px; background: #262626; color: #fff; display: flex; align-items: center; gap: 12px; font-size: 25px; font-weight: 600; }
+
+    /* The board: the real Ship tab. */
+    #f-board { position: absolute; left: 160px; top: 96px; width: 1600px; height: 900px; opacity: 0; transform-origin: 50% 40%; }
+    #f-board-hd { display: flex; align-items: center; gap: 18px; }
+    #f-board-hd .f-rocket { width: 66px; height: 66px; border-radius: 20px; background: #262626; display: flex; align-items: center; justify-content: center; }
+    #f-board-hd h2 { font-size: 40px; font-weight: 600; letter-spacing: -0.025em; }
+    #f-board-hd p { font-size: 25px; color: rgba(38,38,38,.62); margin-top: 4px; }
+    #f-setup { display: flex; gap: 12px; margin-top: 26px; }
+    .f-lane { position: absolute; top: 250px; width: 382px; height: 560px; border-radius: 26px; background: rgba(245,245,245,.85); box-shadow: inset 0 0 0 1.5px rgba(38,38,38,.08); padding: 18px 12px; }
+    .f-lane h4 { display: flex; align-items: center; gap: 10px; padding: 0 10px 14px; font-size: 25px; font-weight: 600; color: rgba(38,38,38,.8); }
+    .f-lane h4 em { margin-left: auto; font-style: normal; font-weight: 500; color: rgba(38,38,38,.55); }
+    .f-card { position: absolute; width: 358px; padding: 18px 20px; border-radius: 18px; background: #fff; box-shadow: 0 0 0 1.5px rgba(38,38,38,.07), 0 4px 14px rgba(0,0,0,.05); }
+    .f-card .t { font-size: 26px; font-weight: 500; line-height: 1.25; }
+    .f-card .c { display: flex; gap: 8px; margin-top: 12px; }
+    .f-card .f-chip { height: 38px; font-size: 21px; padding: 0 13px; }
+    .f-card .link { margin-top: 12px; font-family: "Fragment Mono", monospace; font-size: 19px; color: #0277b0; }
+    #f-task { left: 418px; top: 306px; opacity: 0; }
+    #f-task .f-stage { position: relative; display: inline-flex; }
+    #f-task .f-stage > span { position: absolute; left: 0; top: 0; opacity: 0; }
+    #f-task .f-stage > span:first-child { position: relative; }
+
+    /* GitHub's own merge box, where the merge actually happens. */
+    #f-gh { position: absolute; left: 600px; top: 330px; width: 720px; padding: 30px 32px; border-radius: 18px; background: #fff; box-shadow: 0 0 0 1.5px rgba(31,35,40,.15), 0 30px 80px rgba(0,0,0,.14); font-family: -apple-system, "Hanken Grotesk", sans-serif; opacity: 0; }
+    #f-gh .row { display: flex; align-items: center; gap: 14px; font-size: 24px; font-weight: 600; color: #1f2328; }
+    #f-gh .row img { width: 34px; height: 34px; }
+    #f-gh .sub { margin-top: 10px; font-size: 22px; color: #59636e; }
+    #f-gh-btn { position: relative; margin-top: 24px; height: 60px; width: 320px; border-radius: 12px; background: #1f883d; color: #fff; font-size: 23px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+    #f-gh-btn span { position: absolute; }
+    #f-gh-merged { opacity: 0; }
+    #f-cursor { position: absolute; left: 0; top: 0; width: 64px; height: 64px; opacity: 0; }
+  </style>
+  <div data-hf-id="hf-zbqi" id="root" data-composition-id="flow" data-width="1920" data-height="1080" data-layout-allow-overflow>
+    <div data-hf-id="hf-2y3n" id="f-cam" style="position: absolute; inset: 0">
+      <div data-hf-id="hf-ya1i" id="f-board">
+        <div data-hf-id="hf-aqcb" id="f-board-hd">
+          <span data-hf-id="hf-co26" class="f-rocket"><svg data-hf-id="hf-n4tz" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path data-hf-id="hf-f06n" d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z" /><path data-hf-id="hf-8n2w" d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z" /><path data-hf-id="hf-qtsu" d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0" /><path data-hf-id="hf-uiom" d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5" /></svg></span>
+          <div data-hf-id="hf-yeow"><h2 data-hf-id="hf-5bd9">Spec → PR → shipped</h2><p data-hf-id="hf-g51e">Describe a change. Your coding agent writes a spec, you approve it, it opens a PR, you merge, it ships.</p></div>
+        </div>
+        <div data-hf-id="hf-0c0d" id="f-setup">
+          <span data-hf-id="hf-4ezy" class="f-chip"><img data-hf-id="hf-p3fn" src="assets/brand/github.svg" alt="" />acme/webapp</span>
+          <span data-hf-id="hf-b70p" class="f-chip"><img data-hf-id="hf-41fs" src="assets/brand/claude.svg" alt="" />Claude Code · your cloud Computer</span>
+          <span data-hf-id="hf-3k1k" class="f-chip">shipwith (Cloudflare)</span>
+        </div>
+        <div data-hf-id="hf-7qsi" class="f-lane" style="left: 0"><h4 data-hf-id="hf-qjh6">Spec <em data-hf-id="hf-k3o2">1</em></h4></div>
+        <div data-hf-id="hf-5ksg" class="f-lane" style="left: 406px"><h4 data-hf-id="hf-m0lj">Build <em data-hf-id="hf-ojbq">1</em></h4></div>
+        <div data-hf-id="hf-hho7" class="f-lane" style="left: 812px"><h4 data-hf-id="hf-wz99">PR review <em data-hf-id="hf-oxmr">1</em></h4></div>
+        <div data-hf-id="hf-moww" class="f-lane" style="left: 1218px"><h4 data-hf-id="hf-26b4">Shipped <em data-hf-id="hf-pbxs">1</em></h4></div>
+        <div data-hf-id="hf-xxsy" class="f-card" style="left: 12px; top: 306px"><div data-hf-id="hf-nr4r" class="t">Dark mode for the dashboard</div><div data-hf-id="hf-kmmr" class="c"><span data-hf-id="hf-ptd7" class="f-chip"><span data-hf-id="hf-0ed2" class="f-spin"></span>Writing spec</span></div></div>
+        <div data-hf-id="hf-eyxc" class="f-card" style="left: 824px; top: 448px"><div data-hf-id="hf-76sd" class="t">Fix the flaky checkout test</div><div data-hf-id="hf-7mcz" class="c"><span data-hf-id="hf-sens" class="f-chip">PR review · you</span><span data-hf-id="hf-c3kz" class="f-chip">#127</span></div></div>
+        <div data-hf-id="hf-pane" class="f-card" style="left: 1230px; top: 488px"><div data-hf-id="hf-zhmi" class="t">Faster search on /docs</div><div data-hf-id="hf-781y" class="c"><span data-hf-id="hf-7zpj" class="f-chip" style="color: #1f8a65"><svg data-hf-id="hf-vpnn" class="f-check" viewBox="0 0 24 24" fill="none" stroke="#1f8a65" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path data-hf-id="hf-s5bw" d="M5 12.5l4.5 4.5L19 7.5" /></svg>Deployed</span></div></div>
+        <div data-hf-id="hf-atij" id="f-task" class="f-card">
+          <div data-hf-id="hf-4eof" class="t">Add yearly billing to the pricing page</div>
+          <div data-hf-id="hf-6tqx" class="c">
+            <span data-hf-id="hf-6kfg" class="f-stage">
+              <span data-hf-id="hf-wlm8" id="f-st-impl" class="f-chip"><span data-hf-id="hf-mtqy" class="f-spin"></span>Implementing</span>
+              <span data-hf-id="hf-9ssy" id="f-st-pr" class="f-chip" style="font-weight: 600; color: #262626">PR review · you</span>
+              <span data-hf-id="hf-f1lu" id="f-st-live" class="f-chip" style="color: #1f8a65"><svg data-hf-id="hf-fa1v" class="f-check" viewBox="0 0 24 24" fill="none" stroke="#1f8a65" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path data-hf-id="hf-ceb8" d="M5 12.5l4.5 4.5L19 7.5" /></svg>Deployed</span>
+            </span>
+            <span data-hf-id="hf-uoca" id="f-pr-no" class="f-chip" style="opacity: 0">#128</span>
+          </div>
+          <div data-hf-id="hf-74pu" id="f-link" class="link" style="opacity: 0">pr-128.acme-webapp.pages.dev ↗</div>
+        </div>
+      </div>
+    </div>
+
+    <div data-hf-id="hf-fh3h" id="f-describe" class="f-words">Describe</div>
+    <div data-hf-id="hf-ed6x" id="f-achange" class="f-words">a change</div>
+
+    <div data-hf-id="hf-a4dk" id="f-panel">
+      <div data-hf-id="hf-t3xs" id="f-composer">
+        <svg data-hf-id="hf-y4mm" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#0297de" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path data-hf-id="hf-eh5k" d="M12 3l1.9 5.8L20 10l-5.1 3.3L16.5 20 12 16.3 7.5 20l1.6-6.7L4 10l6.1-1.2z" /></svg>
+        <span data-hf-id="hf-bhvt" id="f-ph" class="f-ph">What should change? e.g. Add dark mode</span>
+        <span data-hf-id="hf-509t" id="f-typed" style="position: absolute; left: 80px"></span>
+        <span data-hf-id="hf-x5dr" id="f-send"><svg data-hf-id="hf-4pc2" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path data-hf-id="hf-436h" d="M12 19V5M5 12l7-7 7 7" /></svg></span>
+      </div>
+      <div data-hf-id="hf-6lef" id="f-spec">
+        <div data-hf-id="hf-hvqj" class="f-hd">
+          <div data-hf-id="hf-0cs8" class="f-title">Add yearly billing to the pricing page</div>
+          <span data-hf-id="hf-7o9o" id="f-chip-writing" class="f-chip" style="margin-left: auto"><span data-hf-id="hf-n81z" class="f-spin"></span>Writing spec</span>
+        </div>
+        <div data-hf-id="hf-bp6z" id="f-steps">
+          <div data-hf-id="hf-99km" class="f-step"><i data-hf-id="hf-wt6k"><b data-hf-id="hf-xujp"></b></i>Spec</div>
+          <div data-hf-id="hf-dkp5" class="f-step"><i data-hf-id="hf-zeb8"><b data-hf-id="hf-ey49"></b></i>Review</div>
+          <div data-hf-id="hf-vd57" class="f-step"><i data-hf-id="hf-y7e5"><b data-hf-id="hf-g51c"></b></i>Build</div>
+          <div data-hf-id="hf-ati7" class="f-step"><i data-hf-id="hf-ylp6"><b data-hf-id="hf-fqqb"></b></i>PR</div>
+          <div data-hf-id="hf-icav" class="f-step"><i data-hf-id="hf-0l8b"><b data-hf-id="hf-dr76"></b></i>Live</div>
+        </div>
+        <div data-hf-id="hf-8o1o" id="f-doc">
+          <h3 data-hf-id="hf-onj1">Spec for your review <span data-hf-id="hf-rsvx">SPEC.md</span></h3>
+          <div data-hf-id="hf-g5bz" class="f-md h">Goal</div>
+          <div data-hf-id="hf-l1qd" class="f-md">A monthly / yearly toggle on the pricing page. Yearly shows two months free.</div>
+          <div data-hf-id="hf-hh07" class="f-md h">Acceptance</div>
+          <div data-hf-id="hf-2kkd" class="f-md">· Prices switch without a reload</div>
+          <div data-hf-id="hf-ax0o" class="f-md">· Checkout uses the yearly Stripe price</div>
+          <div data-hf-id="hf-uhgj" class="f-md">· Existing monthly plans don't change</div>
+        </div>
+        <div data-hf-id="hf-i025" id="f-approve"><svg data-hf-id="hf-nxhs" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path data-hf-id="hf-b7e5" d="M5 12.5l4.5 4.5L19 7.5" /></svg>Approve spec</div>
+      </div>
+    </div>
+
+    <div data-hf-id="hf-3z6f" id="f-gh">
+      <div data-hf-id="hf-lfey" class="row"><img data-hf-id="hf-0ntv" src="assets/brand/github.svg" alt="" />feat: yearly billing on the pricing page #128</div>
+      <div data-hf-id="hf-sw8o" class="sub">All checks have passed · 1 approving review</div>
+      <div data-hf-id="hf-ylqg" id="f-gh-btn"><span data-hf-id="hf-8w59" id="f-gh-merge">Merge pull request</span><span data-hf-id="hf-yvop" id="f-gh-merged">Merged</span></div>
+    </div>
+
+    <svg data-hf-id="hf-vsq4" id="f-cursor" viewBox="0 0 32 32"><path data-hf-id="hf-gycy" d="M6 3l20 12.5-8.6 1.7 5 9.3-3.6 1.9-5-9.4L6 25.5z" fill="#262626" stroke="#fff" stroke-width="1.6" stroke-linejoin="round" /></svg>
+  </div>
+  <script>
+    // Film 16.4 → 29.2. Voice: "Describe a change." local 0.2; "Your coding agent writes the spec, you approve it,"
+    // local 3.4 ("approve" ≈ 5.6); "it opens a pull request, you merge, and it ships." local 7.8 ("pull" 8.5,
+    // "merge" 9.6, "ships" 10.6).
+    const T = { describe: 0.25, achange: 0.65, type: 1.0, send: 2.75, morph: 3.05, draft: 3.9, review: 5.15, approve: 5.7, carry: 6.3, pr: 7.94, gh: 8.45, merge: 9.06, ships: 10.1, punch: 10.7, whip: 12.45 };
+    const text = "Add yearly billing to the pricing page";
+    const tl = gsap.timeline({ paused: true });
+    const blurIn = { opacity: 1, filter: "blur(0px)", duration: 0.32, ease: "power3.out" };
+
+    // The composer between two words, the clip of the panel cut to a pill.
+    const pill = "inset(334px 240px 334px 240px round 46px)";
+    const full = "inset(-90px -90px -90px -90px round 120px)";
+    tl.set("#f-panel", { clipPath: pill }, 0);
+    tl.fromTo("#f-panel", { opacity: 0, y: 30, filter: "blur(10px)" }, { opacity: 1, y: 0, filter: "blur(0px)", duration: 0.5, ease: "expo.out" }, 0.05);
+    tl.fromTo("#f-describe", { opacity: 0, filter: "blur(10px)" }, blurIn, T.describe);
+    tl.fromTo("#f-achange", { opacity: 0, filter: "blur(10px)" }, blurIn, T.achange);
+    tl.to("#f-ph", { opacity: 0, duration: 0.1 }, T.type);
+    // Typed one character at a time on the clock.
+    const typed = { n: 0 };
+    tl.to(typed, { n: text.length, duration: 1.6, ease: "none", onUpdate: () => { document.querySelector("#f-typed").textContent = text.slice(0, Math.round(typed.n)); } }, T.type);
+    tl.fromTo("#f-cursor", { opacity: 0, x: 1560, y: 900 }, { opacity: 1, x: 1274, y: 556, duration: 0.55, ease: "power3.out" }, T.send - 0.6);
+    tl.to("#f-cursor", { scale: 0.86, duration: 0.07, yoyo: true, repeat: 1 }, T.send);
+    tl.to(["#f-describe", "#f-achange"], { opacity: 0, filter: "blur(10px)", duration: 0.18, ease: "power2.in", stagger: 0.04 }, T.send + 0.05);
+
+    // Morph: the pill opens into the spec the agent writes.
+    tl.to("#f-panel", { clipPath: full, duration: 0.6, ease: "power3.inOut" }, T.morph);
+    tl.to("#f-composer", { opacity: 0, duration: 0.18, ease: "power2.in" }, T.morph);
+    tl.fromTo("#f-spec", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.35, ease: "power3.out" }, T.morph + 0.3);
+    tl.to("#f-cursor", { x: 1500, y: 980, duration: 0.6, ease: "power2.inOut" }, T.morph);
+    tl.fromTo(".f-step:nth-child(1) b", { scaleX: 0 }, { scaleX: 1, duration: 1.2, ease: "power1.inOut" }, T.draft);
+    tl.fromTo(".f-md", { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.3, ease: "expo.out", stagger: 0.2 }, T.draft);
+    tl.to("#f-chip-writing", { opacity: 0, duration: 0.12 }, T.review);
+    tl.fromTo(".f-step:nth-child(2) b", { scaleX: 0 }, { scaleX: 1, duration: 0.3, ease: "power2.out" }, T.review);
+    tl.to("#f-cursor", { x: 1380, y: 858, duration: 0.55, ease: "power3.inOut" }, T.approve - 0.6);
+    tl.to("#f-cursor", { scale: 0.86, duration: 0.07, yoyo: true, repeat: 1 }, T.approve);
+    tl.to("#f-approve", { scale: 0.96, duration: 0.07, yoyo: true, repeat: 1 }, T.approve);
+    tl.fromTo(".f-step:nth-child(3) b", { scaleX: 0 }, { scaleX: 1, duration: 0.5, ease: "power2.out" }, T.approve + 0.1);
+
+    // Carry across: the approved spec shrinks into its card on the board as the camera pulls back.
+    tl.to("#f-panel", { x: -203, y: -100, scale: 0.29, opacity: 0, duration: 0.75, ease: "power3.inOut" }, T.carry);
+    tl.to("#f-cursor", { opacity: 0, duration: 0.2 }, T.carry);
+    tl.fromTo("#f-board", { opacity: 0, scale: 1.18 }, { opacity: 1, scale: 1, duration: 0.85, ease: "power3.inOut" }, T.carry);
+    tl.fromTo("#f-task", { opacity: 0 }, { opacity: 1, duration: 0.25, ease: "none" }, T.carry + 0.55);
+    tl.set("#f-st-impl", { opacity: 1 }, 0);
+    tl.fromTo("#f-st-impl .f-spin", { rotation: 0 }, { rotation: 360 * 6, duration: 6, ease: "none" }, T.carry);
+
+    // "It opens a pull request": the card moves to PR review.
+    tl.to("#f-task", { x: 406, duration: 0.55, ease: "power3.inOut" }, T.pr);
+    tl.to("#f-st-impl", { opacity: 0, duration: 0.15 }, T.pr + 0.35);
+    tl.fromTo("#f-st-pr", { opacity: 0 }, { opacity: 1, duration: 0.15 }, T.pr + 0.35);
+    tl.fromTo("#f-pr-no", { opacity: 0, scale: 0.7 }, { opacity: 1, scale: 1, duration: 0.35, ease: "back.out(1.8)" }, T.pr + 0.45);
+
+    // "You merge": on GitHub, where the merge really happens.
+    tl.fromTo("#f-gh", { opacity: 0, y: 30, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.45, ease: "expo.out" }, T.gh);
+    tl.fromTo("#f-cursor", { opacity: 0, x: 1100, y: 900 }, { opacity: 1, x: 780, y: 478, duration: 0.5, ease: "power3.out" }, T.gh + 0.05);
+    tl.to("#f-cursor", { scale: 0.86, duration: 0.07, yoyo: true, repeat: 1 }, T.merge);
+    tl.to("#f-gh-btn", { backgroundColor: "#8250df", duration: 0.15 }, T.merge + 0.05);
+    tl.to("#f-gh-merge", { opacity: 0, duration: 0.1 }, T.merge + 0.05);
+    tl.to("#f-gh-merged", { opacity: 1, duration: 0.12 }, T.merge + 0.08);
+    tl.to("#f-gh", { opacity: 0, y: -20, filter: "blur(8px)", duration: 0.3, ease: "power2.in" }, T.merge + 0.55);
+    tl.to("#f-cursor", { opacity: 0, x: 1200, y: 1000, duration: 0.4, ease: "power3.in" }, T.merge + 0.4);
+
+    // "And it ships": deployed, with its preview link.
+    tl.to("#f-task", { x: 812, duration: 0.55, ease: "power3.inOut" }, T.ships - 0.3);
+    tl.to("#f-st-pr", { opacity: 0, duration: 0.12 }, T.ships);
+    tl.to("#f-pr-no", { opacity: 0, duration: 0.12 }, T.ships);
+    tl.fromTo("#f-st-live", { opacity: 0 }, { opacity: 1, duration: 0.15 }, T.ships);
+    tl.fromTo("#f-link", { opacity: 0, y: 6 }, { opacity: 1, y: 0, duration: 0.3, ease: "expo.out" }, T.ships + 0.15);
+
+    // Punch in on the shipped card, hold, then whip out.
+    tl.to("#f-cam", { scale: 1.75, x: -1066, y: 128, duration: 0.6, ease: "power3.inOut", transformOrigin: "50% 50%" }, T.punch);
+    tl.to("#f-cam", { x: -2400, filter: "blur(18px)", duration: 0.28, ease: "power3.in" }, T.whip);
+
+    window.__timelines["flow"] = tl;
+  </script>
+</template>

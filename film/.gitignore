@@ -1,0 +1,15 @@
+node_modules/
+out/
+public/gen/
+public/ui/
+storyboard/*.jpg
+!storyboard/look-test.jpg
+
+# fal spend ledger
+tools/ledger.jsonl
+tools/node_modules/
+# HyperFrames: renders, caches, Studio state
+v2/hf/renders/
+v2/hf/.hyperframes/
+v2/hf/node_modules/
+v2/hf/.thumbnails/
