@@ -520,14 +520,14 @@ export function Landing() {
                   </BlurFade>
                   <BlurFade delay={0.1}>
                     <h1 className="cf-h1 text-on-brand">
-                      Agents that never clock out,
+                      Agents that never clock out
                       <br className="max-md:hidden" /> and only wake you when it matters
                     </h1>
                   </BlurFade>
                   <BlurFade delay={0.16}>
                     <p className="text-ink-on-brand max-w-[56ch] text-[17px] leading-[1.45] md:max-w-none">
-                      Named AI teammates with a shared cloud computer, memory and a schedule.
-                      <br className="max-md:hidden" /> Give one a job, close the laptop, and hear back wherever you are.
+                      They're named AI teammates with a shared cloud computer, memory and a schedule.
+                      <br className="max-md:hidden" /> Give one a job, close the laptop and hear back wherever you are.
                     </p>
                   </BlurFade>
                   <BlurFade delay={0.22} className="flex flex-wrap items-center gap-3">
