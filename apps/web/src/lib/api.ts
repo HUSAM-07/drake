@@ -1,7 +1,7 @@
 // Thin REST client for the shipwith app server.
 import type { AgentEvent, AgentHost, Autonomy, CodingEvent, CodingTask, CommandBody, DeployKind, DriverId, DriverStatus, ProjectCoding, Repo, RunnerInfo, SpecEditResult, SpecMessage, TaskState, TurnPurpose } from "@shipwith/core";
 import type { AuthFlow, Catalog, ConnectionStatus, DriverFamily, LinkView, Model, ModelSelection, ProviderId, RoleId, RolePolicy } from "@shipwith/core";
-import type { Approval, Attachment, BotSummary, ContextMapData, Group, MemoryItem, Notification, Project, Routine, RunRecord, Skill, Span, Task, TranscriptEntry } from "@shipwith/core";
+import type { Approval, Attachment, BotSummary, ContextMapData, Group, MemoryItem, Notification, NotificationCategory, Project, Routine, RunRecord, Skill, Span, Task, TranscriptEntry } from "@shipwith/core";
 import type { PreparedImage } from "./images";
 
 const TOKEN_KEY = "shipwith.token";
@@ -125,7 +125,13 @@ export interface Me {
   email: string;
   name: string;
   plan?: "free" | "starter" | "pro" | "max";
-  settings: { timezone?: string; quietHours?: { start: number; end: number } | null; proactive?: { telegram?: boolean; slack?: boolean } };
+  settings: {
+    timezone?: string;
+    quietHours?: { start: number; end: number } | null;
+    proactive?: { telegram?: boolean; slack?: boolean };
+    /** Email updates: categories emailed as they happen, and the local hour of a daily digest (null = off). */
+    email?: { instant: NotificationCategory[]; digestHour: number | null };
+  };
   openrouter: { connected: boolean; last4: string | null };
   /** Every model provider's connection (OpenRouter included). */
   providers?: Record<ProviderId, ProviderStatus>;
@@ -219,6 +225,7 @@ export const api = {
   logout: () => req("POST", "/api/auth/logout"),
   me: () => req<Me>("GET", "/api/me"),
   updateSettings: (b: Partial<Me["settings"]>) => req<Me["settings"]>("PATCH", "/api/settings", b),
+  testEmail: () => req<{ ok: true; to: string }>("POST", "/api/email/test"),
   approveCli: (code: string) => req("POST", "/api/auth/cli/approve", { code }),
   denyCli: (code: string) => req("POST", "/api/auth/cli/deny", { code }),
   cliRequest: (code: string) => req<{ host: string; platform: string; ip: string; location: string; createdAt: number }>("GET", `/api/auth/cli/request?code=${encodeURIComponent(code)}`),

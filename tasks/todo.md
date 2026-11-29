@@ -1,3 +1,40 @@
+# Email updates via Cloudflare Email Sending (2026-11-25)
+
+Changelog: Email Sending from Workers is now on the Free plan (verified recipients only); Workers Paid
+(we have it: Containers) can send to anyone. API: `send_email` binding, `env.EMAIL.send({ to, from, subject, html, text, headers })`.
+
+Hook: every agent notice already goes through `notify()` (apps/server/src/notifications.ts) into the bell.
+Email rides on that, opt-in, per category, so no producer changes.
+
+- [x] Binding `send_email: [{ name: "EMAIL" }]` (prod + dev), var `EMAIL_FROM` = `updates@shipwith.si` (display name "shipwith"); the prod binding may only send as that address; `EMAIL?` optional in Env so tests/dev without it no-op
+- [x] Settings (`accounts.settings` JSON): `email: { instant: NotificationCategory[]; digestHour: number | null }`, all off by default
+- [x] `src/email.ts`: render + send one notice (subject = title, body, "Open in shipwith" link), and a daily digest
+- [x] Instant: after `notify()` inserts, email if the category is opted in; quiet hours hold everything but "Needs you"; never throws
+- [x] Digest: maintenance cron (every 15 min) sends once a day at the chosen local hour: unread notices since the last digest, grouped by category; skipped when empty. Migration 0015 adds `accounts.email_digest_at`
+- [x] Unsubscribe: HMAC-signed one-click link + `List-Unsubscribe` / `List-Unsubscribe-Post` headers → `/api/email/unsubscribe` turns email off
+- [x] "Send a test email" button: POST `/api/email/test`
+- [x] Settings → Notifications: new "Email" group (3 category toggles, daily digest + hour, test button)
+- [x] Typecheck server + web; e2e (scripts/e2e.mjs) still passes; local `wrangler dev` send check
+
+You do (dashboard): Compute > Email Service > Email Sending > Onboard Domain → shipwith.si (adds DNS on `cf-bounce`).
+Caveat: Sign in with Apple "Hide my email" relay addresses drop mail unless shipwith.si is registered in Apple's
+Private Email Relay settings.
+
+### Review
+
+**Verified.** Server: 119 tests in workerd, 10 of them new (`test/email.test.ts`): category opt-in, one
+email per notice even on a retry, HTML escaping, quiet hours, digest at the chosen hour (once a day, only
+what's new, skipped when empty), forged unsubscribe links refused, GET changes nothing, POST turns email off,
+test email through the simulated binding. Web: typecheck, design check, 93 tests. In the browser against
+`wrangler dev`: toggles save, test email reaches the binding (logged by wrangler), unsubscribe page works.
+
+Found while testing: a notice arriving between a digest's claim and its query could appear in two
+digests. The digest window is now `(last digest, now]`.
+
+**Before deploy:** onboard shipwith.si for Email Sending, apply migration 0015 (`pnpm --filter @shipwith/server db:migrate`), deploy.
+
+---
+
 # Next phase: work items
 
 Specs: `docs/plans/next-phase/`. Each phase keeps its checklist and review notes here.

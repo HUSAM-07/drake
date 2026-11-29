@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { NotificationCategory } from "@shipwith/core";
 import { Toggle } from "../controls";
 import { CopyField, TerminalCard } from "../connect/cards";
-import { api } from "../../lib/api";
+import { api, ApiError, type Me } from "../../lib/api";
 import { actions, toast, useStore } from "../../lib/store";
 import { useTheme, type ThemePref } from "../../lib/theme";
 import { getToastCategories, setToastCategories } from "../../lib/notifyPrefs";
@@ -146,6 +146,7 @@ export function NotificationsSection() {
   const hours = Array.from({ length: 24 }, (_, h) => h);
   return (
     <div className="space-y-6">
+      <EmailGroup />
       <Group title="Pop-ups in this browser" footer="Everything still lands in the notification center (the bell). These only choose what also pops up while you're in the app.">
         {(Object.keys(CATEGORY_LABEL) as NotificationCategory[]).map((c) => (
           <Row key={c} label={CATEGORY_LABEL[c][0]} hint={CATEGORY_LABEL[c][1]}>
@@ -180,6 +181,76 @@ export function NotificationsSection() {
         )}
       </Group>
     </div>
+  );
+}
+
+const HOURS = Array.from({ length: 24 }, (_, h) => h);
+const hourLabel = (h: number) => `${String(h).padStart(2, "0")}:00`;
+type EmailPrefs = NonNullable<Me["settings"]["email"]>;
+
+/** Email updates: each category as it happens, and/or one digest a day. Off until turned on. */
+function EmailGroup() {
+  const me = useStore((s) => s.me);
+  const [prefs, setPrefs] = useState<EmailPrefs>(me?.settings.email ?? { instant: [], digestHour: null });
+  const [testing, setTesting] = useState(false);
+  const save = async (next: EmailPrefs) => {
+    const prev = prefs;
+    setPrefs(next);
+    try {
+      const settings = await api.updateSettings({ email: next });
+      if (me) actions.setMe({ ...me, settings });
+    } catch {
+      setPrefs(prev);
+      toast("Couldn't save email settings", "err");
+    }
+  };
+  const toggleCat = (c: NotificationCategory, on: boolean) =>
+    save({ ...prefs, instant: on ? (Object.keys(CATEGORY_LABEL) as NotificationCategory[]).filter((x) => x === c || prefs.instant.includes(x)) : prefs.instant.filter((x) => x !== c) });
+  const sendTest = async () => {
+    setTesting(true);
+    try {
+      const r = await api.testEmail();
+      toast(`Test email sent to ${r.to}`, "ok");
+    } catch (e) {
+      toast(e instanceof ApiError && e.detail ? e.detail : "Couldn't send the test email", "err");
+    } finally {
+      setTesting(false);
+    }
+  };
+  return (
+    <Group
+      title="Email"
+      footer={
+        <>
+          Sent to {me?.email ?? "your account's address"}. During quiet hours only Needs you is emailed. Every email has a one-click unsubscribe.
+        </>
+      }
+    >
+      {(Object.keys(CATEGORY_LABEL) as NotificationCategory[]).map((c) => (
+        <Row key={c} label={CATEGORY_LABEL[c][0]} hint={`${CATEGORY_LABEL[c][1]}, as they happen`}>
+          <Toggle checked={prefs.instant.includes(c)} onChange={(v) => toggleCat(c, v)} ariaLabel={`Email ${CATEGORY_LABEL[c][0]}`} />
+        </Row>
+      ))}
+      <Row label="Daily digest" hint="What you haven't read yet, once a day. Skipped when there's nothing new.">
+        <div className="flex items-center gap-3">
+          {prefs.digestHour !== null && (
+            <select className="input h-9 w-[84px] text-[13px]" aria-label="Digest time" value={prefs.digestHour} onChange={(e) => save({ ...prefs, digestHour: Number(e.target.value) })}>
+              {HOURS.map((h) => (
+                <option key={h} value={h}>
+                  {hourLabel(h)}
+                </option>
+              ))}
+            </select>
+          )}
+          <Toggle checked={prefs.digestHour !== null} onChange={(on) => save({ ...prefs, digestHour: on ? 8 : null })} ariaLabel="Daily digest" />
+        </div>
+      </Row>
+      <Row label="Test email" hint="Check that updates reach your inbox">
+        <button className="btn btn-outline h-8 text-[13px]" disabled={testing} onClick={sendTest}>
+          {testing ? "Sending…" : "Send test"}
+        </button>
+      </Row>
+    </Group>
   );
 }
 
