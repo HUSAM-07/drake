@@ -14,7 +14,9 @@
     "dev:web": "pnpm --filter @shipwith/web dev",
     "e2e": "node scripts/e2e.mjs",
     "e2e:ci": "node scripts/e2e-ci.mjs",
-    "deploy": "scripts/deploy.sh"
+    "deploy": "scripts/deploy.sh",
+    "ci:local": "scripts/ci-local.sh",
+    "release": "scripts/release.sh"
   },
   "devDependencies": {
     "pg": "8.16.3",

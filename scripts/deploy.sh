@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build the web app and deploy the app server (Worker + Computer container) to Cloudflare.
 # Production deploys run from GitHub Actions on every green push to main (.github/workflows/deploy.yml);
-# this is the manual fallback. It doesn't apply D1 migrations: run those first.
+# this is the manual fallback, and scripts/release.sh wraps it with deploy.yml's checks (prefer that).
+# It doesn't apply D1 migrations: run those first.
 # Uses Docker if its daemon is reachable, otherwise Podman through scripts/podman-docker.sh.
 #
 # Requires: pnpm deps installed, `wrangler login`, and Docker or Podman.
