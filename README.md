@@ -134,6 +134,18 @@ running. Otherwise it starts Podman and builds through `scripts/podman-docker.sh
 `docker` shim that drops wrangler's buildx-only flags and reports the digest the
 registry actually received (Podman recompresses layers on push).
 
+Production deploys normally run from GitHub Actions on every green push to main
+(`.github/workflows/deploy.yml`). When Actions can't run, do the same from your machine:
+
+```bash
+pnpm ci:local              # ci.yml's jobs, one log each; `--skip e2e` or name jobs to run fewer
+pnpm release --dry-run     # main = origin/main, checks passed, migrations only add, build: changes nothing
+pnpm release               # then applies migrations, deploys tagged with the commit, checks /api/health
+```
+
+A full `ci:local` pass on a clean checkout stamps the commit, so `release` doesn't run the
+checks twice.
+
 Set `PUBLIC_URL` to your deployed URL; Telegram and Slack webhooks are registered
 against it. Models are configurable with `DEFAULT_MODEL`, `FAST_MODEL` and
 `REVIEW_MODEL` (OpenRouter ids), or per bot in the UI.
