@@ -1,3 +1,52 @@
+# agentsUI components and the Cloudflare orange accent (2026-11-29)
+
+Branch `claude/components-orange`. Goal: use components from components.ihusam.tech (agentsUI; the
+same library is served as AffectUI's "-clean" style) where each one makes a specific job easier,
+and bring the brand back to Cloudflare orange.
+
+## Done in this branch
+- [x] Accent → Cloudflare orange `#ff5e1f` (measured on cloudflare.com: 121 uses). The flare becomes Cloudflare's amber
+      `#f99c00`. Warnings move to a darker amber `#c26a00` (4:1 on white). Before, warnings were orange, so a
+      running agent and "needs attention" would have looked the same.
+- [x] Logo pennant, favicon, PNG icons, Mac app icon and DMG background, OG card (`scripts/brand-assets.mjs`,
+      `scripts/og/og.html`), the server's preview pages, BrandPage copy and DESIGN.md.
+- [x] tree-view-clean in the Files tab (`files/FileTree.tsx`). One tab stop with arrow keys and type-ahead,
+      level guides so you can see where a deep file sits, and folders that open smoothly. The old BoardUI tree
+      and `react-aria-components` are removed, so there's one less dependency.
+- [x] hover-card-clean as the sidebar's bot peek (`Sidebar.tsx`, `BotPeek`). Resting on a bot shows its state,
+      its last message in full (the row cuts it to one line), what's waiting and its model, without leaving the
+      chat you're in. It replaces the name-only tooltip of the collapsed sidebar.
+- [x] `--aui-*` tokens mapped onto ours in `index.css`, so these components follow the theme.
+      check-design allows `components/ui/*-clean.tsx` raw colours, since they're only fallbacks.
+
+## Next: no server work needed
+- [ ] **Approval Card** (`r/approval-card.json`) replaces `ApprovalCard` in `Chat.tsx:199`. Arguments show as
+      key/value rows instead of raw JSON, ⌘↵ approves and Esc denies, there's a live expiry countdown, and the
+      card folds once decided. Turn off "allow always" (there's no per-bot allowlist).
+- [ ] **Agent Recap** (`r/agent-recap.json`) on `/app`, which today redirects to the first bot. After a night
+      away, the first screen shows what needs you, what failed and what's done across all agents, with approvals
+      decided on the card. The data is all in `/api/notifications`.
+
+## Later: needs server data
+- [ ] **Review Center** on the Inbox: one queue of approvals sorted by risk, decided one at a time with single
+      keys. Needs `Approval.risk`.
+- [ ] **Away Summary** at the start of a thread's unread messages. Needs `BotSummary.lastReadAt`.
+- [ ] **Memory Panel** in the bot's Memory tab, to correct a memory in place. Needs a memory PATCH and
+      `MemoryItem.source`.
+- [ ] **Agent Schedules**: a cross-agent routines page. Needs a `GET /api/routines` aggregate and run history.
+- [ ] **Autonomy Dial** for the bot's permission setting. Needs `BotConfig.alwaysAsk`.
+
+Not using: running-now, agent-inbox/lanes, mission-*, cost-waterfall, context-window, agent-ledger/checkpoints,
+decision-inbox, approval-gates, agent-plan/trail, toaster. They duplicate Queue, NotificationCenter,
+TraceWaterfall or ContextMap, or need undo/rewind or plan tools that the server doesn't have.
+
+## Review
+- Typecheck, the web tests (106) and the web build with its design check pass.
+- Checked in the browser against `wrangler dev`:
+  - dark mode: the peek opens on hover, and the tree lists, expands and loads folders (with a sample listing,
+    since local containers don't run);
+  - light mode: the landing page's dawn is orange with an amber sun.
+
 # Email updates via Cloudflare Email Sending (2026-11-25)
 
 Changelog: Email Sending from Workers is now on the Free plan (verified recipients only); Workers Paid

@@ -143,13 +143,14 @@
   --tone-3: #ebebeb;
   --tone-4: #e5e5e5;
   --tone-warm: #f9f7f6;
+  /* Cloudflare orange, measured from cloudflare.com: the brand accent. */
   --orange: #ff5e1f;
   --orange-hover: #ff7038;
   --orange-deep: #d63c01;
-  /* Electric blue: the brand accent (preview). */
-  --blue: #0297de;
-  --blue-hover: #1ba1e1;
-  --blue-deep: #0277b0;
+  /* Cloudflare's amber (cloudflare.com's second accent): the sunrise flare. */
+  --amber: #f99c00;
+  /* Warnings: a darker amber, so "needs attention" never reads as the brand or "running". */
+  --amber-deep: #c26a00;
   --green: #1f8a65;
   --red: #cf2d56;
   --white: #ffffff;
@@ -198,16 +199,16 @@
   --primary: var(--ink);
   --primary-hover: var(--ink-hover);
   --primary-foreground: var(--paper);
-  --brand: var(--blue);
-  --brand-hover: var(--blue-hover);
-  /* Brand as text on light grounds: #0297de is 3.2:1 on white, the deep one 4.9:1 (AA). */
-  --brand-deep: var(--blue-deep);
-  /* Text on the brand: near-black (5.1:1). White is only 3.2:1 on #0297de. */
+  --brand: var(--orange);
+  --brand-hover: var(--orange-hover);
+  /* Brand as text on light grounds: #ff5e1f is 3:1 on white, the deep one 4.7:1 (AA). */
+  --brand-deep: var(--orange-deep);
+  /* Text on the brand: near-black (5.2:1). White is only 3.06:1 on #ff5e1f. */
   --brand-foreground: #1f1f1f;
   --brand-subtle: color-mix(in oklab, var(--brand) 14%, transparent);
-  /* The flare: the secondary accent, orange. The sunrise under the blue; never the one action. */
-  --flare: var(--orange);
-  --flare-subtle: color-mix(in oklab, var(--orange) 14%, transparent);
+  /* The flare: the secondary accent, amber. The sunrise under the orange; never the one action. */
+  --flare: var(--amber);
+  --flare-subtle: color-mix(in oklab, var(--amber) 14%, transparent);
   /* The night sky at the top of the hero blocks, the same in both themes. */
   --night: #05070d;
   /* The core of the rising sun in the hero's pixel dawn (components/marketing/PixelDawn.tsx). */
@@ -223,8 +224,8 @@
   --running-subtle: color-mix(in oklab, var(--brand) 12%, transparent);
   --success: var(--green);
   --success-subtle: color-mix(in oklab, var(--green) 12%, transparent);
-  --warning: var(--orange);
-  --warning-subtle: color-mix(in oklab, var(--orange) 15%, transparent);
+  --warning: var(--amber-deep);
+  --warning-subtle: color-mix(in oklab, var(--amber-deep) 15%, transparent);
   --destructive: var(--red);
   --destructive-foreground: var(--white);
   --destructive-subtle: color-mix(in oklab, var(--red) 12%, transparent);
@@ -1037,7 +1038,7 @@
     color: var(--cf-ink-on-brand);
   }
 
-  /* The hero blocks: dawn. Night at the top, the electric blue rising, the orange flare breaking at
+  /* The hero blocks: dawn. Night at the top, the orange rising, the amber flare breaking at
      the bottom, under a fine dot screen and light rays. Dark in both themes, so text on it is white. */
   .cf-flare {
     --cf-ink-on-brand: rgb(255 255 255 / 0.82);
@@ -1692,4 +1693,28 @@
       transform: none;
     }
   }
+}
+
+/* ---------------------------------------------------------------- agentsUI components
+   The *-clean components in components/ui (agentsUI / AffectUI, one file each) read --aui-* tokens
+   and fall back to their own light greys. Point them at ours so they follow the theme and the brand. */
+:root {
+  --aui-ink: var(--foreground);
+  --aui-muted: var(--muted-foreground);
+  --aui-placeholder: var(--text-tertiary);
+  --aui-surface: var(--popover);
+  --aui-overlay: var(--elevated);
+  --aui-border-strong: var(--border-strong);
+  --aui-shadow-popover: var(--shadow-flyout);
+  --aui-focus: var(--ring);
+  --aui-ease: var(--ease-out);
+  --aui-font: var(--font-sans);
+}
+/* Tree View: its row washes and level guides are hard-coded black; use the app's tones (:root wins over
+   the component's own injected .ui-tvc rule). */
+:root .ui-tvc {
+  --ui-tvc-wash: var(--muted);
+  --ui-tvc-fill: var(--secondary);
+  --ui-tvc-guide: var(--border);
+  --ui-tvc-guide-on: var(--border-strong);
 }
