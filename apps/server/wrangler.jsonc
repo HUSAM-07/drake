@@ -36,7 +36,8 @@
     "REVIEW_MODEL": "anthropic/claude-haiku-4.5",
     "RUN_ENGINE": "workflows",
     "COMPUTER_SLEEP_AFTER_MINUTES": "15",
-    "MAX_ITERATIONS": "24"
+    "MAX_ITERATIONS": "24",
+    "EMAIL_FROM": "updates@shipwith.si"
     // Live previews stay off until *.preview.shipwith.si has its wildcard DNS record and route
     // (open question O3); then add "PREVIEW_DOMAIN": "preview.shipwith.si" and the route.
   },
@@ -58,6 +59,9 @@
   "workflows": [{ "name": "drake-agent-run", "binding": "RUN_WORKFLOW", "class_name": "AgentRunWorkflow" }],
   "containers": [{ "class_name": "Computer", "image": "./computer/Dockerfile", "instance_type": "standard-1", "max_instances": 50 }],
   "browser": { "binding": "BROWSER" },
+  // Email updates (src/email.ts): Cloudflare Email Sending. shipwith.si must be onboarded as a
+  // sending domain (Compute > Email Service > Email Sending). The binding may only send as EMAIL_FROM.
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["updates@shipwith.si"] }],
   "ratelimits": [
     // Per IP and route on sign-in endpoints; per account on the API; per source on webhooks.
     { "name": "AUTH_LIMIT", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } },
@@ -81,7 +85,8 @@
         "MAX_ITERATIONS": "24",
         // Previews at c-<key>-<port>.preview.localhost:8787, proxied to this machine's own ports.
         "PREVIEW_DOMAIN": "preview.localhost:8787",
-        "PREVIEW_DEV_HOST_PORTS": "true"
+        "PREVIEW_DEV_HOST_PORTS": "true",
+        "EMAIL_FROM": "updates@shipwith.si"
       },
       "d1_databases": [{ "binding": "DB", "database_name": "drake-dev", "database_id": "local-drake-dev", "migrations_dir": "migrations" }],
       "r2_buckets": [{ "binding": "FILES", "bucket_name": "drake-files-dev" }],
@@ -96,6 +101,8 @@
       "workflows": [{ "name": "drake-agent-run-dev", "binding": "RUN_WORKFLOW", "class_name": "AgentRunWorkflow" }],
       // Local Browser Rendering (a local Chromium): the browser tool and preview screenshots.
       "browser": { "binding": "BROWSER" },
+      // Simulated locally: wrangler dev logs each email and saves it to a file instead of sending.
+      "send_email": [{ "name": "EMAIL" }],
       "ratelimits": [
         { "name": "AUTH_LIMIT", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } },
         { "name": "API_LIMIT", "namespace_id": "1002", "simple": { "limit": 1200, "period": 60 } },

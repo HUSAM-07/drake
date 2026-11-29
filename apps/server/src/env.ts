@@ -11,6 +11,10 @@ export interface Env {
   RUN_WORKFLOW: Workflow<AgentRunParams>;
   ASSETS?: Fetcher;
   BROWSER?: Fetcher;
+  /** Cloudflare Email Sending (send_email binding): opt-in email updates. Absent → email is off. */
+  EMAIL?: SendEmail;
+  /** The From address for email updates, e.g. `shipwith <updates@shipwith.si>`. Its domain must be onboarded. */
+  EMAIL_FROM?: string;
 
   PUBLIC_URL: string;
   /** Server key: only a fallback for accounts whose email is in SHARED_KEY_EMAILS. Everyone else brings their own. */
@@ -97,6 +101,13 @@ export interface AccountSettings {
   timezone?: string;
   quietHours?: { start: number; end: number } | null;
   proactive?: { telegram?: boolean; slack?: boolean };
+  /** Email updates (src/email.ts). Off unless set: `instant` emails each new notice in those categories; `digestHour` sends a daily summary at that local hour. */
+  email?: EmailPrefs;
+}
+
+export interface EmailPrefs {
+  instant: import("@shipwith/core").NotificationCategory[];
+  digestHour: number | null;
 }
 
 export interface BotRow {

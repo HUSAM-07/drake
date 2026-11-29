@@ -69,6 +69,7 @@ import { catalogPublic, connectionsApi } from "./connections/routes";
 import { botSelection, cleanSelection } from "./connections/resolve";
 import { mcpPublic } from "./mcp";
 import { listNotifications, markNotificationsRead, pruneNotifications } from "./notifications";
+import { cleanEmailPrefs, sendTestEmail, turnEmailOff, verifyUnsubscribe } from "./email";
 import { runMaintenance } from "./maintenance";
 import { previewApi } from "./preview/api";
 
@@ -293,6 +294,38 @@ async function setUpAccount(env: Env, a: { email: string; password: string | nul
   await createBot(env, acct.id, { name: "Primary", handle: "primary", role: PRIMARY_ROLE, emoji: "⛵", color: "#f97316", timezone: a.timezone || "UTC" });
   return acct;
 }
+
+// ---------------------------------------------------------------- email unsubscribe (signed link, no sign-in)
+
+/** A tiny standalone page for the unsubscribe link (it opens outside the app). */
+function emailPage(title: string, body: string, status: 200 | 400 = 200): Response {
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${title} · shipwith</title></head>
+<body style="margin:0;background:#f5f5f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#262626">
+<div style="max-width:420px;margin:15vh auto 0;padding:28px;background:#fff;border-radius:16px"><h1 style="font-size:18px;margin:0 0 10px">${title}</h1>${body}</div></body></html>`;
+  return new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+}
+
+const BAD_UNSUBSCRIBE = () => emailPage("This link doesn't work", `<p style="font-size:14px;line-height:1.55">Turn email updates off in shipwith under Settings → Notifications instead.</p>`, 400);
+
+// GET only shows a button: mail scanners open links, and that mustn't unsubscribe anyone.
+app.get("/api/email/unsubscribe", async (c) => {
+  const { a = "", s = "" } = c.req.query();
+  if (!(await verifyUnsubscribe(c.env, a, s))) return BAD_UNSUBSCRIBE();
+  const action = `/api/email/unsubscribe?${new URLSearchParams({ a, s })}`.replace(/&/g, "&amp;");
+  return emailPage(
+    "Stop email updates?",
+    `<p style="font-size:14px;line-height:1.55;margin:0 0 18px">Your agents will stop emailing you. Everything still lands in the app's notification center.</p>
+<form method="post" action="${action}"><input type="hidden" name="List-Unsubscribe" value="One-Click"><button style="background:#262626;color:#fff;border:0;border-radius:10px;padding:10px 16px;font-size:14px;cursor:pointer">Turn off email updates</button></form>`,
+  );
+});
+
+// The button above, and mail apps' one-click unsubscribe (RFC 8058: List-Unsubscribe-Post).
+app.post("/api/email/unsubscribe", async (c) => {
+  const { a = "", s = "" } = c.req.query();
+  if (!(await verifyUnsubscribe(c.env, a, s))) return BAD_UNSUBSCRIBE();
+  await turnEmailOff(c.env, a);
+  return emailPage("Email updates are off", `<p style="font-size:14px;line-height:1.55">You can turn them back on any time in shipwith under Settings → Notifications.</p>`);
+});
 
 app.post("/api/auth/signup", async (c) => {
   const b = await body<{ email: string; password: string; name: string; timezone: string }>(c);
@@ -581,9 +614,19 @@ api.post("/socket-ticket", async (c) => {
 api.get("/settings", (c) => c.json(JSON.parse(c.get("account").settings || "{}")));
 api.patch("/settings", async (c) => {
   const cur = JSON.parse(c.get("account").settings || "{}") as AccountSettings;
-  const next = { ...cur, ...(await body<AccountSettings>(c)) };
+  const patch = await body<AccountSettings>(c);
+  if ("email" in patch) patch.email = cleanEmailPrefs(patch.email);
+  const next = { ...cur, ...patch };
   await c.env.DB.prepare(`UPDATE accounts SET settings = ? WHERE id = ?`).bind(JSON.stringify(next), c.get("account").id).run();
   return c.json(next);
+});
+
+/** Send a test email to the account's own address (Settings → Notifications). */
+api.post("/email/test", async (c) => {
+  const r = await sendTestEmail(c.env, c.get("account"));
+  if (r.ok) return c.json({ ok: true, to: c.get("account").email });
+  const status = r.error === "email_unavailable" ? 503 : 502;
+  return c.json({ error: r.error, detail: r.error === "email_unavailable" ? "Email isn't set up on this server." : "The email couldn't be sent. Try again in a minute." }, status);
 });
 
 // ---------------------------------------------------------------- OpenRouter key (bring your own)

@@ -1,12 +1,17 @@
-// The maintenance cron (every 15 minutes): repairs state a lost message could leave behind, and
-// keeps tables that only grow from growing forever. Every step is bounded and safe to repeat.
+// The maintenance cron (every 15 minutes): sends due email digests, repairs state a lost message
+// could leave behind, and keeps tables that only grow from growing forever. Every step is bounded and safe to repeat.
+import { sendDigests } from "./email";
 import type { Env } from "./env";
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
 
-export async function runMaintenance(env: Env, now = Date.now()): Promise<{ reconciled: number; pruned: Record<string, number> }> {
+export async function runMaintenance(env: Env, now = Date.now()): Promise<{ reconciled: number; digests: number; pruned: Record<string, number> }> {
   const reconciled = await reconcileStuckTasks(env, now);
+  const digests = await sendDigests(env, now).catch((err) => {
+    console.error("email digests failed", err);
+    return 0;
+  });
   const pruned: Record<string, number> = {};
   const prune = async (name: string, sql: string, ...binds: unknown[]) => {
     const r = await env.DB.prepare(sql).bind(...binds).run();
@@ -19,7 +24,7 @@ export async function runMaintenance(env: Env, now = Date.now()): Promise<{ reco
   await prune("notifications", `DELETE FROM notifications WHERE read_at IS NOT NULL AND created_at < ?`, now - 30 * DAY);
   await prune("runner_credentials", `DELETE FROM runner_credentials WHERE revoked_at IS NOT NULL AND revoked_at < ?`, now - 30 * DAY);
   await prune("tokens", `DELETE FROM tokens WHERE expires_at IS NOT NULL AND expires_at < ?`, now);
-  return { reconciled, pruned };
+  return { reconciled, digests, pruned };
 }
 
 /**

@@ -1,7 +1,9 @@
 // Notification center: a persisted feed of what agents did while you weren't looking. Producers
 // call notify() (approvals, proactive messages, routine and background runs, board tasks, the
-// coding pipeline); each insert is pushed to open web clients as `notification.created`.
+// coding pipeline); each insert is pushed to open web clients as `notification.created`, and
+// emailed when the account turned email on for its category (email.ts).
 import { id as newId, type Notification, type NotificationCategory, type NotificationKind, type ServerEvent } from "@shipwith/core";
+import { emailNotice } from "./email";
 import type { Env } from "./env";
 
 export interface NotifyInput {
@@ -17,7 +19,7 @@ export interface NotifyInput {
   data?: Notification["data"];
 }
 
-interface NotificationRow {
+export interface NotificationRow {
   id: string;
   account_id: string;
   bot_id: string | null;
@@ -106,6 +108,8 @@ export async function notifyOrThrow(env: Env, accountId: string, n: NotifyInput,
     const notification = toNotification(row);
     // Live push is best effort: clients reload the feed when they reconnect.
     await publish({ type: "notification.created", notification }).catch(() => {});
+    // Only a fresh insert gets here, so a retried delivery never emails twice. Never throws.
+    await emailNotice(env, accountId, notification);
     return notification;
   }
 }
