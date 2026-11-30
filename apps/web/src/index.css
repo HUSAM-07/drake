@@ -143,13 +143,14 @@
   --tone-3: #ebebeb;
   --tone-4: #e5e5e5;
   --tone-warm: #f9f7f6;
+  /* Cloudflare orange, measured from cloudflare.com: the brand accent. */
   --orange: #ff5e1f;
   --orange-hover: #ff7038;
   --orange-deep: #d63c01;
-  /* Electric blue: the brand accent (preview). */
-  --blue: #0297de;
-  --blue-hover: #1ba1e1;
-  --blue-deep: #0277b0;
+  /* Cloudflare's amber (cloudflare.com's second accent): the sunrise flare. */
+  --amber: #f99c00;
+  /* Warnings: a darker amber, so "needs attention" never reads as the brand or "running". */
+  --amber-deep: #c26a00;
   --green: #1f8a65;
   --red: #cf2d56;
   --white: #ffffff;
@@ -198,16 +199,16 @@
   --primary: var(--ink);
   --primary-hover: var(--ink-hover);
   --primary-foreground: var(--paper);
-  --brand: var(--blue);
-  --brand-hover: var(--blue-hover);
-  /* Brand as text on light grounds: #0297de is 3.2:1 on white, the deep one 4.9:1 (AA). */
-  --brand-deep: var(--blue-deep);
-  /* Text on the brand: near-black (5.1:1). White is only 3.2:1 on #0297de. */
+  --brand: var(--orange);
+  --brand-hover: var(--orange-hover);
+  /* Brand as text on light grounds: #ff5e1f is 3:1 on white, the deep one 4.7:1 (AA). */
+  --brand-deep: var(--orange-deep);
+  /* Text on the brand: near-black (5.2:1). White is only 3.06:1 on #ff5e1f. */
   --brand-foreground: #1f1f1f;
   --brand-subtle: color-mix(in oklab, var(--brand) 14%, transparent);
-  /* The flare: the secondary accent, orange. The sunrise under the blue; never the one action. */
-  --flare: var(--orange);
-  --flare-subtle: color-mix(in oklab, var(--orange) 14%, transparent);
+  /* The flare: the secondary accent, amber. The sunrise under the orange; never the one action. */
+  --flare: var(--amber);
+  --flare-subtle: color-mix(in oklab, var(--amber) 14%, transparent);
   /* The night sky at the top of the hero blocks, the same in both themes. */
   --night: #05070d;
   /* The core of the rising sun in the hero's pixel dawn (components/marketing/PixelDawn.tsx). */
@@ -223,8 +224,8 @@
   --running-subtle: color-mix(in oklab, var(--brand) 12%, transparent);
   --success: var(--green);
   --success-subtle: color-mix(in oklab, var(--green) 12%, transparent);
-  --warning: var(--orange);
-  --warning-subtle: color-mix(in oklab, var(--orange) 15%, transparent);
+  --warning: var(--amber-deep);
+  --warning-subtle: color-mix(in oklab, var(--amber-deep) 15%, transparent);
   --destructive: var(--red);
   --destructive-foreground: var(--white);
   --destructive-subtle: color-mix(in oklab, var(--red) 12%, transparent);
@@ -1037,7 +1038,7 @@
     color: var(--cf-ink-on-brand);
   }
 
-  /* The hero blocks: dawn. Night at the top, the electric blue rising, the orange flare breaking at
+  /* The hero blocks: dawn. Night at the top, the orange rising, the amber flare breaking at
      the bottom, under a fine dot screen and light rays. Dark in both themes, so text on it is white. */
   .cf-flare {
     --cf-ink-on-brand: rgb(255 255 255 / 0.82);
@@ -1692,4 +1693,144 @@
       transform: none;
     }
   }
+}
+
+/* ---------------------------------------------------------------- agentsUI components
+   The *-clean components in components/ui (agentsUI / AffectUI, one file each) read --aui-* tokens
+   and fall back to their own light greys. Point them at ours so they follow the theme and the brand. */
+:root {
+  --aui-ink: var(--foreground);
+  --aui-muted: var(--muted-foreground);
+  --aui-placeholder: var(--text-tertiary);
+  --aui-surface: var(--popover);
+  --aui-overlay: var(--elevated);
+  --aui-border-strong: var(--border-strong);
+  --aui-shadow-popover: var(--shadow-flyout);
+  --aui-focus: var(--ring);
+  --aui-ease: var(--ease-out);
+  --aui-font: var(--font-sans);
+}
+/* Tree View: its row washes and level guides are hard-coded black; use the app's tones (:root wins over
+   the component's own injected .ui-tvc rule). */
+:root .ui-tvc {
+  --ui-tvc-wash: var(--muted);
+  --ui-tvc-fill: var(--secondary);
+  --ui-tvc-guide: var(--border);
+  --ui-tvc-guide-on: var(--border-strong);
+}
+
+/* The full agentsUI components (components/agents-ui: Approval Card, Agent Recap) speak a wider --aui-*
+   vocabulary than the *-clean ones above, and some names differ in meaning (--aui-muted is a wash there,
+   a text colour here). Their tokens.css isn't loaded; this block defines that vocabulary on their own root
+   (.aui-root), from our tokens, so the two families never see each other's values. */
+:root .aui-root {
+  --aui-font: var(--font-sans);
+  --aui-mono: var(--font-mono);
+  --aui-text-xs: 11px;
+  --aui-text-sm: 12px;
+  --aui-text: 13px;
+  --aui-text-md: 14px;
+  --aui-text-lg: 15px;
+  --aui-text-xl: 18px;
+  --aui-leading: 20px;
+  --aui-ease: var(--ease-out);
+  --aui-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --aui-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --aui-dur-fast: 0.12s;
+  --aui-dur: 0.18s;
+  --aui-dur-slow: 0.32s;
+
+  --aui-canvas: var(--background);
+  --aui-surface: var(--card);
+  --aui-surface-2: var(--muted);
+  --aui-surface-3: var(--secondary);
+  --aui-field: var(--background);
+  --aui-pop: var(--elevated);
+  --aui-muted: var(--muted);
+  --aui-hover: var(--accent);
+  --aui-active: var(--secondary-hover);
+  --aui-selected: var(--secondary);
+  --aui-tray: var(--muted);
+  --aui-tray-ring: 0 0 0 0 transparent;
+
+  --aui-fg-strong: var(--foreground);
+  --aui-fg: var(--foreground);
+  --aui-fg-muted: var(--muted-foreground);
+  --aui-fg-subtle: var(--text-tertiary);
+  --aui-fg-faint: var(--text-tertiary);
+  --aui-icon: var(--muted-foreground);
+
+  --aui-border: var(--border);
+  --aui-border-strong: var(--border-strong);
+  --aui-divider: var(--border-faint);
+  --aui-card-stroke: var(--border);
+
+  --aui-primary: var(--primary);
+  --aui-primary-hover: var(--primary-hover);
+  --aui-primary-fg: var(--primary-foreground);
+  --aui-accent: var(--brand);
+  --aui-accent-soft: var(--running-subtle);
+  --aui-accent-text: var(--brand-deep);
+  --aui-accent-fg: var(--brand-foreground);
+  --aui-orange: var(--brand);
+  --aui-violet: var(--brand);
+  --aui-violet-soft: var(--running-subtle);
+  --aui-danger: var(--destructive);
+  --aui-danger-text: var(--destructive);
+  --aui-danger-soft: var(--destructive-subtle);
+  --aui-danger-ring: color-mix(in oklab, var(--destructive) 50%, transparent);
+  --aui-success: var(--success);
+  --aui-success-text: var(--success);
+  --aui-success-soft: var(--success-subtle);
+  --aui-warning: var(--warning);
+  --aui-warning-text: var(--warning);
+  --aui-warning-soft: var(--warning-subtle);
+
+  --aui-shadow-card: var(--shadow-card);
+  --aui-shadow-field: var(--shadow-card);
+  --aui-shadow-pop: var(--shadow-flyout);
+  --aui-focus-ring: var(--ring);
+
+  --aui-radius-xs: 4px;
+  --aui-radius-sm: 5px;
+  --aui-radius: 7px;
+  --aui-radius-md: 8px;
+  --aui-radius-card: 10px;
+  --aui-radius-lg: 12px;
+  --aui-radius-xl: 16px;
+  --aui-radius-pill: 999px;
+  --aui-control-h: 32px;
+  --aui-control-h-sm: 28px;
+  --aui-control-h-lg: 36px;
+  --aui-control-px: 10px;
+  --aui-control-text: 13px;
+  --aui-card-pad: 20px;
+  --aui-stack: 18px;
+}
+/* Each component keeps a few greys of its own (light and dark). Three classes beat its dark rule. */
+:root .aui-root.aui-apc {
+  --_strong: var(--foreground);
+  --_text: var(--muted-foreground);
+  --_subtle: var(--text-tertiary);
+  --_line: var(--border);
+  --_card: var(--card);
+  --_quiet-hover: var(--accent);
+  --_btn: var(--brand);
+  --_btn-hover: var(--brand-hover);
+  --_btn-fg: var(--brand-foreground);
+  --_kbd: var(--muted);
+  --_kbd-on-btn: color-mix(in oklab, var(--brand-foreground) 12%, transparent);
+  --_kbd-on-btn-fg: color-mix(in oklab, var(--brand-foreground) 70%, transparent);
+  --_box: var(--card);
+  --_box-ring: var(--border-strong);
+  --_box-ring-hover: var(--text-tertiary);
+  --_ok: var(--success);
+  --_ok-soft: var(--success-subtle);
+  --_medium: var(--warning);
+  --_medium-soft: var(--warning-subtle);
+}
+:root .aui-root.aui-rcp {
+  --_needs: var(--brand);
+  --_failed: var(--destructive);
+  --_lane: var(--muted);
 }

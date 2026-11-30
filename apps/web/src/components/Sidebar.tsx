@@ -28,6 +28,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { HoverCard } from "@/components/ui/hover-card-clean";
 import { CharacterAvatar } from "./avatar/CharacterAvatar";
 import { Modal } from "./controls";
 import { NotificationBell } from "./NotificationCenter";
@@ -122,6 +123,44 @@ function BotRowMenu({ bot }: { bot: BotSummary }) {
   );
 }
 
+const STATUS_LABEL: Record<BotSummary["status"], string> = { idle: "Idle", working: "Working", waiting: "Waiting for you", error: "Stopped on an error" };
+
+/**
+ * What a bot is up to, on hover or keyboard focus of its row: its state, what it last said in full
+ * (the row cuts it to one line) and what's waiting. Reading it never leaves the chat you're in, so
+ * checking on five agents doesn't mean opening five threads.
+ */
+function BotPeek({ bot, detail }: { bot: BotSummary; detail?: string }) {
+  const state = bot.status === "working" && detail ? `Using ${detail}` : STATUS_LABEL[bot.status];
+  const waiting = [bot.attention > 0 && `${bot.attention} need${bot.attention === 1 ? "s" : ""} you`, bot.unread > 0 && `${bot.unread} unread`].filter(Boolean).join(" · ");
+  return (
+    <div className="flex w-[280px] flex-col gap-2.5 p-1">
+      <div className="flex items-center gap-2.5">
+        <Avatar bot={bot} size={32} status={bot.status} />
+        <div className="min-w-0">
+          <div className="truncate text-[14px] font-semibold">{bot.name}</div>
+          <div className={`truncate text-[12.5px] ${bot.status === "working" ? "text-running" : bot.status === "waiting" ? "text-warning" : "text-muted-foreground"}`}>{state}</div>
+        </div>
+      </div>
+      {bot.lastMessage?.text ? (
+        <div className="rounded-lg bg-muted px-2.5 py-2">
+          <p className="line-clamp-4 text-[13px] leading-snug whitespace-pre-line text-foreground-2">{bot.lastMessage.text}</p>
+          <div className="mt-1 text-[11.5px] text-muted-foreground">{timeAgo(bot.lastMessage.at)}</div>
+        </div>
+      ) : (
+        <div className="text-[13px] text-muted-foreground">
+          <p>No messages yet.</p>
+          <p className="line-clamp-2">{bot.role}</p>
+        </div>
+      )}
+      <div className="flex items-center gap-2 text-[12px] text-muted-foreground">
+        <span className="min-w-0 truncate font-mono">@{bot.handle}{bot.model ? ` · ${bot.model.split("/").pop()}` : ""}</span>
+        {waiting && <span className="ml-auto shrink-0 font-medium text-foreground">{waiting}</span>}
+      </div>
+    </div>
+  );
+}
+
 function BotRow({ bot }: { bot: BotSummary }) {
   const activity = useStore((s) => s.activity[bot.id]);
   const { pathname } = useLocation();
@@ -129,7 +168,9 @@ function BotRow({ bot }: { bot: BotSummary }) {
   const sub = botSub(bot, activity?.detail);
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton asChild size="lg" isActive={isAt(pathname, `/app/bot/${bot.id}`)} tooltip={`${bot.name} · ${sub}`}>
+      {/* The peek replaces the collapsed sidebar's name-only tooltip, so it works in both widths. */}
+      <HoverCard content={<BotPeek bot={bot} detail={activity?.detail} />} side="right" align="start" offset={12}>
+      <SidebarMenuButton asChild size="lg" isActive={isAt(pathname, `/app/bot/${bot.id}`)}>
         <NavLink
           to={`/app/bot/${bot.id}`}
           onClick={done}
@@ -149,6 +190,7 @@ function BotRow({ bot }: { bot: BotSummary }) {
           </span>
         </NavLink>
       </SidebarMenuButton>
+      </HoverCard>
       <BotCount bot={bot} />
       <BotRowMenu bot={bot} />
     </SidebarMenuItem>

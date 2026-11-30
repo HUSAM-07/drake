@@ -4,8 +4,8 @@ shipwith uses one visual language on every surface: the landing page, the app, d
 and the iPhone mockups. It looks like this:
 
 - white and neutral ink, after cloudflare.com;
-- one electric blue (`#0297de`), the brand, for the one action and used sparingly otherwise;
-- one orange flare (`#ff5e1f`), the secondary accent: the sunrise under the blue, never an action;
+- one Cloudflare orange (`#ff5e1f`), the brand, for the one action and used sparingly otherwise;
+- one amber flare (`#f99c00`), the secondary accent: the sunrise under the orange, never an action;
 - Hanken Grotesk for words and Fragment Mono for machines;
 - Phosphor icons;
 - flat surfaces stepped by tone, with hairlines instead of shadows.
@@ -27,16 +27,17 @@ and component from the real code, so check it after any change here.
 
 The palette is [Cloudflare's](https://www.cloudflare.com), measured from its live CSS: white and
 neutral near-black (`#262626`), grey surface tones stepped a few percent apart, hairlines mixed
-from the ink colour, and its orange `#ff5e1f`. The electric blue `#0297de` is ours: it took over the
-brand from the orange, which stays as the flare. The shipwith name, mark, voice and copy are our own.
+from the ink colour, its orange `#ff5e1f` (the brand) and its amber `#f99c00` (the flare). An
+electric blue held the brand for a while (Oct–Nov 2026); the orange took it back. The shipwith name,
+mark, voice and copy are our own.
 
-**Blue is the brand, orange is the flare.** The brand story is a night shift ending at dawn: agents
-work through the night (`--night`), the blue rises, and the orange flare breaks when one needs you.
-Blue carries every brand moment and action; the flare is rare on purpose, so it stays memorable.
+**Orange is the brand, amber is the flare.** The brand story is a night shift ending at dawn: agents
+work through the night (`--night`), the orange rises, and the amber flare breaks when one needs you.
+Orange carries every brand moment and action; the flare is rare on purpose, so it stays memorable.
 
 The tokens come in three layers, and **components only use the third**:
 
-1. **Primitives** (`--paper`, `--ink`, `--tone-1…4`, `--blue`, `--orange`, `--green`, `--red`). These are
+1. **Primitives** (`--paper`, `--ink`, `--tone-1…4`, `--orange`, `--amber`, `--green`, `--red`). These are
    values only, and are never referenced by components.
 2. **Semantic tokens.** These use shadcn's names, so library components work unmodified, plus
    a few of our own. Light and dark mode each set them.
@@ -55,13 +56,13 @@ The tokens come in three layers, and **components only use the third**:
 | `foreground-2` · `muted-foreground` · `text-tertiary` | ink at 80 / 66 / 40% (66% clears 4.5:1) | same | Secondary text and hints |
 | `border-faint` · `border` · `border-strong` | ink at 5 / 10 / 20% | same | Hairlines |
 | `primary` | ink | ink | Primary buttons and my chat bubbles (pills) |
-| `brand` | `#0297de` | `#0297de` | Brand moments, mentions, the "Ask" state, the one action. **Use sparingly.** |
-| `brand-deep` | `#0277b0` | | The brand as text on a light ground (4.9:1) |
-| `flare` | `#ff5e1f` | `#ff5e1f` | The secondary accent: the sunrise on the landing blocks. **Never an action, rarer than the brand.** |
+| `brand` | `#ff5e1f` | `#ff5e1f` | Brand moments, mentions, the "Ask" state, the one action. **Use sparingly.** |
+| `brand-deep` | `#d63c01` | | The brand as text on a light ground (4.7:1) |
+| `flare` | `#f99c00` | `#f99c00` | The secondary accent: the sunrise on the landing blocks. **Never an action, rarer than the brand.** |
 | `night` | `#05070d` | `#05070d` | The sky at the top of the landing blocks, in both themes |
-| `running` | brand blue | brand blue | Work in progress (running tasks, spinners) |
+| `running` | brand orange | brand orange | Work in progress (running tasks, spinners) |
 | `success` | `#1f8a65` | `#1f8a65` | Done, free, applied, allowed |
-| `warning` | orange | orange | Needs attention |
+| `warning` | amber `#c26a00` (4:1) | same | Needs attention. Darker than the flare and apart from the orange, so it never reads as the brand or as running |
 | `destructive` | `#cf2d56` | `#cf2d56` | Errors and destructive actions |
 | `info` | chart blue | chart blue | Neutral news (Kobra's info alert and toast); never a status |
 | `*-subtle` | the colour at 12–15% | same | Tinted backgrounds behind the colour |
@@ -71,7 +72,7 @@ The tokens come in three layers, and **components only use the third**:
 
 Rules:
 
-- **Status uses one meaning per colour.** Blue means in progress, orange means needs attention,
+- **Status uses one meaning per colour.** Orange means in progress, amber means needs attention,
   green means done, red means failed, and neutral means idle.
 - **Depth comes from tone, not shadow.** Cards are `bg-card` on `bg-background` with a hairline
   where needed. Only floating things (menus, dialogs, the composer, a dragged card) get
@@ -149,9 +150,10 @@ glyph. Swapping a glyph is a one-line change, and the guard rejects any other ic
 | --- | --- | --- |
 | **shadcn/ui** (radix-nova, Radix) | Primitives: button, input, input-group, textarea, select, switch, tabs, toggle-group (under `Segmented`), dialog, sheet, dropdown-menu, popover, tooltip (icon-only buttons are named in one, not `title`), badge, card, command (the ⌘K palette), sonner, label, separator, collapsible, skeleton, trace, and the Sidebar. Generated files are adapted like everything else: `cn` from `@/lib/utils` (not the `cn` package), icons from the registry, overlays on `bg-overlay`, and the Sidebar's widths as spacing tokens (`w-sidebar`, `w-sidebar-icon`…). `shadcn/tailwind.css` supplies the `data-open`/`data-closed` variants and the `shimmer` utility | MIT |
 | **Magic UI** | iphone (with live children), marquee, number-ticker, blur-fade, terminal | MIT |
-| **AffectUI** (free components only) | email-draft-clean (the Gmail approval card), thinking-loader (the "working" pill) | MIT |
+| **AffectUI** (free components only) | email-draft-clean (the Gmail approval card), thinking-loader (the "working" pill), hover-card-clean (the sidebar's bot peek), tree-view-clean (the Files tab). The last two read `--aui-*` tokens, which `index.css` maps onto ours | MIT |
+| **agentsUI** ([components.ihusam.tech](https://components.ihusam.tech)) | approval-card (every tool approval in chat) and agent-recap (the `/app` home when something needs you), in `components/agents-ui/` with the shared `base.css`. Their `tokens.css` isn't loaded: `index.css` defines their `--aui-*` vocabulary on `.aui-root` from our tokens, since some names mean something else to the AffectUI ones. Two local props: the card's `pauseOnHover` (off: the server owns the deadline) and the recap's `undoable` (off: nothing can be undone) | MIT |
 | **Spectrum UI** | Reference for agent blocks (approval card, status tracker, agent steps) | Apache-2.0 |
-| **BoardUI** | Mostly reference: its React Aria base would duplicate shadcn. The settings modal, Marketplace, notification center and multi-agent chat follow its structure, rebuilt with our primitives (its multi-agent chat template is Pro, so nothing is copied). One exception is installed: **Tree View** (`npx boardui add tree-view`, now `components/ui/tree-view.tsx`), for the chat panel's Files tab. It brings `react-aria-components` (Apache-2.0), loaded only with that tab. The Agent Limits Card, the composer's status tab and the attachment tiles follow BoardUI Pro components' public behaviour and are our own builds; nothing is copied | MIT |
+| **BoardUI** | Mostly reference: its React Aria base would duplicate shadcn. The settings modal, Marketplace, notification center and multi-agent chat follow its structure, rebuilt with our primitives (its multi-agent chat template is Pro, so nothing is copied). Its Tree View, once installed for the chat panel's Files tab, was replaced by AffectUI's tree-view-clean (above), which also dropped `react-aria-components`. The Agent Limits Card, the composer's status tab and the attachment tiles follow BoardUI Pro components' public behaviour and are our own builds; nothing is copied | MIT |
 | **Kobra** ([kobra.systems](https://kobra.systems/components)) | All 84 components, rebuilt in `components/kobra/` (one file per component, shared bits in `_shared.tsx`) and shown on /brand. The ten free ones were read for behaviour and rewritten; the paid ones are original implementations from their observed behaviour and public props, nothing copied | Free tier: Kobra's licence; Pro: not used |
 
 They install through the registries in `apps/web/components.json`:
@@ -221,7 +223,7 @@ context map, so ours stay our own designs.
 
 **Controls:**
 
-- **Buttons:** pills, as on cloudflare.com. `btn-primary` is the blue pill with near-black text,
+- **Buttons:** pills, as on cloudflare.com. `btn-primary` is the orange pill with near-black text,
   for the one main action on a screen (`btn-brand` is the same). There's also a tone
   `btn-secondary`, a hairline `btn-outline` on the page colour, and `btn-ghost`. `btn-ink` is for
   buttons another brand fixes in black ("Continue with Apple"). Inline action buttons that use
@@ -264,16 +266,16 @@ Settings → Notifications (Needs you is on by default).
   column (`.cf-col`) framed by hairlines over a dotted page, with square markers (`.cf-mark`)
   where the lines meet. Headlines are centred Hanken Grotesk 500. The hero and
   closing blocks are `.cf-flare`: dawn, the same in both themes. Night `#05070d` at the top, the
-  electric blue rising from the bottom, the orange flare breaking under it with a sunrise glow
+  orange rising from the bottom, the amber flare breaking under it with a sunrise glow
   (`.cf-sun`), a fine dot screen, and light rays (three hairline screens at different pitches).
-  Keep the orange low and tight: laid over the blue it turns grey. Text on these blocks is white.
+  Keep the amber low and tight. Text on these blocks is white.
   Buttons are `.cf-pill` (hairline), `-brand`, `-light` and `-glass`. Once you scroll, the nav
-  folds down to the mark and one blue pill.
-- **Contrast on the blue:** white on `#0297de` is 3.2:1. That's enough for display type (24px and
+  folds down to the mark and one orange pill.
+- **Contrast on the orange:** white on `#ff5e1f` is 3.06:1. That's enough for display type (24px and
   up) and icons, but not for reading. So body text, buttons, selected tabs and labels on a flat
-  blue use near-black `#1f1f1f` (`--brand-foreground`, 5.1:1). The blue as text on a light ground
-  uses `text-brand-ink`, the deep blue `#0277b0` (4.9:1). On the dawn blocks the text sits on
-  night and deep blue, so it is white (`--cf-ink-on-brand` is rescoped there).
+  orange use near-black `#1f1f1f` (`--brand-foreground`, 5.2:1). The orange as text on a light ground
+  uses `text-brand-ink`, the deep orange `#d63c01` (4.7:1). On the dawn blocks the text sits on
+  night and deep orange, so it is white (`--cf-ink-on-brand` is rescoped there).
 
 ## 6. Motion
 
@@ -304,8 +306,8 @@ accent.
 
 - **Colours (Night palette):**
   - in light mode, a Night tile `#14161c`, a paper mark `#f4f5f7` and a pennant in the brand
-    electric blue `#0297de`;
-  - in dark mode the tile inverts (paper tile, Night mark); the pennant stays blue, which holds
+    Cloudflare orange `#ff5e1f`;
+  - in dark mode the tile inverts (paper tile, Night mark); the pennant stays orange, which holds
     on both grounds;
   - these are the `--logo-tile`, `--logo-mark` and `--logo-accent` tokens, plus
     `--logo-accent-bare` for the bare mark; both accents point at `--brand`, so the pennant and
@@ -328,7 +330,7 @@ Rules:
   - `apps/web/src/components/logo-paths.ts`, the paths `<Logo />` draws.
 - Edit the geometry there and run `node scripts/brand-assets.mjs`; never hand-copy the paths.
 - **The link preview** (`og:image`, 1200×630) is `apps/web/public/og.jpg`: a working sheet with a
-  layout grid, the line in soft brand blue, the black mark and a dawn still from the launch film.
+  layout grid, the line in soft brand orange, the black mark and a dawn still from the launch film.
   Its source is `scripts/og/og.html`, which uses the generated mark; run `node scripts/og-image.mjs`
   after changing either.
 

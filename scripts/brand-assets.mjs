@@ -13,11 +13,11 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 
-// The Night palette: near-black tile, near-white mark, and the pennant in the brand electric blue,
-// the same accent the UI uses (--blue in apps/web/src/index.css). It holds on light and dark grounds.
+// The Night palette: near-black tile, near-white mark, and the pennant in the brand Cloudflare orange,
+// the same accent the UI uses (--orange in apps/web/src/index.css). It holds on light and dark grounds.
 const NIGHT = "#14161c";
 const PAPER = "#f4f5f7";
-const BRAND = "#0297de";
+const BRAND = "#ff5e1f";
 
 const R_OUT = 5;
 const R_IN = 3;

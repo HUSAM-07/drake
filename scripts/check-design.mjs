@@ -14,9 +14,11 @@ import { join, relative } from "node:path";
 const ROOT = new URL("../apps/web/src/", import.meta.url).pathname;
 const report = process.argv.includes("--report");
 
-// Files allowed to hold raw colours: third-party brand marks and illustrations, and the vendored
-// dithercn engine (lib/dither: fallbacks for missing tokens and export defaults, never page colour).
-const COLOR_OK = [/components\/brand-paths\.ts$/, /components\/Brand\.tsx$/, /components\/illustrations\//, /lib\/theme\.ts$/, /lib\/dither\//];
+// Files allowed to hold raw colours: third-party brand marks and illustrations, the vendored
+// dithercn engine (lib/dither: fallbacks for missing tokens and export defaults, never page colour),
+// and vendored agentsUI components (components/ui/*-clean.tsx: their colours are fallbacks behind
+// --aui-* tokens, which index.css points at ours).
+const COLOR_OK = [/components\/brand-paths\.ts$/, /components\/Brand\.tsx$/, /components\/illustrations\//, /lib\/theme\.ts$/, /lib\/dither\//, /components\/ui\/[\w-]+-clean\.tsx$/];
 const ICON_REGISTRY = /components\/icons(-kobra)?\.tsx$/;
 
 const PALETTE = "slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";

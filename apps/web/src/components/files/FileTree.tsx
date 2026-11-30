@@ -1,10 +1,10 @@
 // The computer's /workspace as a tree (chat side panel → Files). A folder lists its contents the
-// first time it opens; a file opens in the file preview. Loaded lazily with the tab, since React
-// Aria (the tree's keyboard and focus handling) is only needed here.
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import type { Key } from "react-aria-components";
-import { RefreshCw } from "@/components/icons";
-import { TreeView, TreeViewItem } from "@/components/ui/tree-view";
+// first time it opens; a file opens in the file preview. The tree is agentsUI's Tree View (clean):
+// one tab stop with arrow keys and type-ahead, level guides so a deep file shows where it sits, and
+// branches that grow open instead of jumping.
+import { useCallback, useEffect, useState } from "react";
+import { File, Folder, FolderOpen, RefreshCw } from "@/components/icons";
+import { TreeView, type TreeNode } from "@/components/ui/tree-view-clean";
 import { api } from "../../lib/api";
 import { FilePreviewModal } from "./FilePreview";
 
@@ -12,6 +12,7 @@ type Entry = { name: string; type: "file" | "dir"; size?: number };
 type Listing = Entry[] | "loading" | { error: string };
 
 const ROOT = "/workspace";
+const NOTE = "//note"; // `//` never occurs in a real path
 const join = (dir: string, name: string) => `${dir === "/" ? "" : dir}/${name}`;
 const formatSize = (n?: number) => (n == null ? undefined : n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 /** Folders first, then by name. */
@@ -19,7 +20,7 @@ const order = (a: Entry, b: Entry) => (a.type === b.type ? a.name.localeCompare(
 
 export default function FileTree() {
   const [listings, setListings] = useState<Record<string, Listing>>({});
-  const [expanded, setExpanded] = useState<Set<Key>>(new Set());
+  const [expanded, setExpanded] = useState<string[]>([]);
   const [open, setOpen] = useState<string | null>(null);
 
   const load = useCallback(async (dir: string) => {
@@ -33,38 +34,30 @@ export default function FileTree() {
   }, []);
   useEffect(() => void load(ROOT), [load]);
 
-  const toggle = (dir: string) => {
-    const next = new Set(expanded);
-    if (next.has(dir)) next.delete(dir);
-    else {
-      next.add(dir);
-      if (!listings[dir]) void load(dir);
-    }
+  /** Opening a folder for the first time lists it. */
+  const setOpenBranches = (next: string[]) => {
+    for (const dir of next) if (!expanded.includes(dir) && !listings[dir]) void load(dir);
     setExpanded(next);
   };
 
   /** Reload the root and every open folder (an agent may have changed them). */
   const refresh = () => {
     void load(ROOT);
-    for (const dir of expanded) void load(String(dir));
+    for (const dir of expanded) void load(dir);
   };
 
-  /** A folder's rows. Until it has loaded, one placeholder row keeps its chevron (`//` never occurs in a real path). */
-  const rows = (dir: string): ReactNode => {
+  /** A folder's rows. Until it has loaded, one disabled note keeps it a branch and says why it's empty. */
+  const nodes = (dir: string): TreeNode[] => {
     const listing = listings[dir];
-    const note = (label: string) => <TreeViewItem id={`${dir}//note`} label={label} icon={null} isDisabled />;
+    const note = (label: string): TreeNode[] => [{ id: dir + NOTE, label, disabled: true }];
     if (!listing || listing === "loading") return note("Loading…");
     if ("error" in listing) return note(listing.error);
     if (listing.length === 0) return dir === ROOT ? [] : note("Empty");
-    return listing.map((e) => {
+    return listing.map((e): TreeNode => {
       const path = join(dir, e.name);
-      return e.type === "dir" ? (
-        <TreeViewItem key={path} id={path} label={e.name}>
-          {rows(path)}
-        </TreeViewItem>
-      ) : (
-        <TreeViewItem key={path} id={path} label={e.name} trailingContent={formatSize(e.size)} className={open === path ? "bg-muted" : undefined} />
-      );
+      return e.type === "dir"
+        ? { id: path, label: e.name, icon: <Folder size={16} />, openIcon: <FolderOpen size={16} />, children: nodes(path) }
+        : { id: path, label: e.name, icon: <File size={16} />, meta: formatSize(e.size) };
     });
   };
 
@@ -81,28 +74,20 @@ export default function FileTree() {
         <div className="px-1 py-6 text-center text-[13px] text-muted-foreground">Loading files…</div>
       ) : "error" in root ? (
         <div className="px-1 py-6 text-center text-[13px] text-muted-foreground">{root.error}</div>
+      ) : root.length === 0 ? (
+        <div className="px-1 py-6 text-center text-[13px] text-muted-foreground">Empty. Ask a bot to make something.</div>
       ) : (
         <TreeView
           aria-label="Files on the computer"
-          size="sm"
-          selectionMode="none"
-          expandedKeys={expanded}
-          onExpandedChange={(keys) => {
-            for (const k of keys) if (!expanded.has(k) && !listings[String(k)]) void load(String(k));
-            setExpanded(new Set(keys));
+          items={nodes(ROOT)}
+          expanded={expanded}
+          onExpandedChange={setOpenBranches}
+          selected={open}
+          // A folder's row opens and closes it (the tree does that itself); a file's opens the preview.
+          onSelect={(id, node) => {
+            if (!node.children && !id.endsWith(NOTE)) setOpen(id);
           }}
-          onAction={(key) => {
-            const path = String(key);
-            if (path.endsWith("//note")) return;
-            const parent = path.slice(0, path.lastIndexOf("/")) || "/";
-            const entry = (listings[parent] as Entry[] | undefined)?.find?.((e) => join(parent, e.name) === path);
-            if (entry?.type === "dir") toggle(path);
-            else setOpen(path);
-          }}
-          renderEmptyState={() => "Empty. Ask a bot to make something."}
-        >
-          {rows(ROOT)}
-        </TreeView>
+        />
       )}
       <FilePreviewModal path={open} onClose={() => setOpen(null)} />
     </div>
