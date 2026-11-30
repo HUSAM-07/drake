@@ -2,6 +2,7 @@ import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { Toasts } from "./components/ui";
+import "./components/agents-ui/styles/base.css";
 import "./index.css";
 import { initDesktop } from "./lib/desktop";
 import { initTheme } from "./lib/theme";

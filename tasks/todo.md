@@ -20,12 +20,17 @@ and bring the brand back to Cloudflare orange.
       check-design allows `components/ui/*-clean.tsx` raw colours, since they're only fallbacks.
 
 ## Next: no server work needed
-- [ ] **Approval Card** (`r/approval-card.json`) replaces `ApprovalCard` in `Chat.tsx:199`. Arguments show as
+- [x] **Approval Card** (`r/approval-card.json`) replaces `ApprovalCard` in `Chat.tsx:199`. Arguments show as
       key/value rows instead of raw JSON, ⌘↵ approves and Esc denies, there's a live expiry countdown, and the
       card folds once decided. Turn off "allow always" (there's no per-bot allowlist).
-- [ ] **Agent Recap** (`r/agent-recap.json`) on `/app`, which today redirects to the first bot. After a night
+- [x] **Agent Recap** (`r/agent-recap.json`) on `/app`, which today redirects to the first bot. After a night
       away, the first screen shows what needs you, what failed and what's done across all agents, with approvals
       decided on the card. The data is all in `/api/notifications`.
+- Review (both): the card counts down to the server's expiry without pausing; a timeout sends nothing (the
+  server expires it). The recap shows only when there's a pending approval or an unread failure or result,
+  so a quiet morning still opens the first chat; Undo is hidden (done cards get View, failures get Open).
+  Verified in dark and light against wrangler dev with mocked approvals and notices: Allow from the recap,
+  Review/Open navigate and mark read, Esc rejects in chat.
 
 ## Later: needs server data
 - [ ] **Review Center** on the Inbox: one queue of approvals sorted by risk, decided one at a time with single

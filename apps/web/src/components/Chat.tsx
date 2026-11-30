@@ -31,6 +31,7 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { ApprovalCard as AgentsApprovalCard } from "@/components/agents-ui/components/approval-card/approval-card";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ConnectionBanner } from "./chat/ConnectionBanner";
 import { useConnections, useThisRunnerId } from "../lib/connections";
@@ -96,6 +97,8 @@ const TOOL: Record<string, { label: string; verb: string; icon: ReactNode }> = {
   preview_console: { label: "Read a preview's console", verb: "read a preview's console", icon: <Monitor size={13} /> },
 };
 const toolMeta = (name: string) => TOOL[name] ?? { label: name, verb: `use ${name}`, icon: <Wrench size={13} /> };
+/** "run a command", "read a web page": what a tool call does, for a sentence. */
+export const toolVerb = (name: string) => toolMeta(name).verb;
 
 function toolSummary(c: ToolCall): string {
   const a = args(c);
@@ -196,54 +199,50 @@ function ToolStep({ call, result }: { call: ToolCall; result?: Entry }) {
   );
 }
 
+/** An argument's value as one line of text (objects as JSON). */
+const argText = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
+
+/**
+ * A tool call waiting for the person: agentsUI's Approval Card. The arguments read as labelled rows
+ * instead of a JSON dump, ⌘↵ allows and Esc denies once the card has focus, and an unattended request
+ * counts down to the moment the server expires it.
+ */
 export function ApprovalCard({ approval, compact }: { approval: Approval; compact?: boolean }) {
-  const [busy, setBusy] = useState<"approve" | "reject" | null>(null);
   const bot = useStore((s) => s.bots[approval.botId]);
-  const remaining = Math.max(0, approval.expiresAt - Date.now());
-  const decide = async (d: "approve" | "reject") => {
-    setBusy(d);
-    try {
-      await actions.decide(approval, d);
-    } finally {
-      setBusy(null);
-    }
-  };
   const meta = toolMeta(approval.tool);
+  // The server expires unattended requests on its own clock, so the card counts to that moment and never pauses.
+  const [expiresIn] = useState(() => (approval.unattended ? Math.max(0, Math.ceil((approval.expiresAt - Date.now()) / 1000)) : 0));
+  const shell = approval.tool === "shell";
+  const details = Object.entries(approval.args)
+    .filter(([k]) => !(shell && k === "command"))
+    .map(([k, v]) => {
+      const text = argText(v);
+      return { label: k, value: <span title={text}>{text}</span> };
+    });
   return (
-    <motion.div layout initial={{ opacity: 0, scale: 0.97, y: 6 }} animate={{ opacity: 1, scale: 1, y: 0 }} transition={spring} className="overflow-hidden rounded-xl bg-card ring-1 ring-border">
-      <div className="flex items-start gap-3 p-4 pb-3">
-        {compact || !bot ? (
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
-            <Bell size={17} strokeWidth={2.4} />
-          </span>
-        ) : (
-          <Avatar bot={bot} size={36} />
-        )}
-        <div className="min-w-0 flex-1">
-          <div className="text-[16px] leading-tight font-semibold tracking-[-0.02em]">{compact ? `Allow ${bot?.name ?? "this bot"} to ${meta.verb}?` : `${bot?.name ?? "A bot"} wants to ${meta.verb}`}</div>
-          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[13px] text-muted-foreground">
-            <span className="chip h-5 font-mono text-[11px]">{approval.tool}</span>
-            {approval.unattended && <span>Expires in {Math.ceil(remaining / 60000)} min</span>}
+    <motion.div layout initial={{ opacity: 0, scale: 0.97, y: 6 }} animate={{ opacity: 1, scale: 1, y: 0 }} transition={spring}>
+      <AgentsApprovalCard
+        title={compact ? `Allow ${bot?.name ?? "this bot"} to ${meta.verb}?` : `${bot?.name ?? "A bot"} wants to ${meta.verb}`}
+        description={`${approvalLabel(approval)} · ${approval.tool}`}
+        icon={compact || !bot ? meta.icon : <Avatar bot={bot} size={20} />}
+        preview={
+          <div className="space-y-2">
+            {shell && <pre className="max-h-40 overflow-auto rounded-lg bg-muted p-3 font-mono text-[12.5px] whitespace-pre-wrap text-foreground">{String(approval.args.command)}</pre>}
+            <p className="text-[13px] text-muted-foreground">{approval.reason}</p>
           </div>
-          <pre className="mt-3 max-h-40 overflow-auto rounded-xl bg-muted p-3 font-mono text-[12.5px] whitespace-pre-wrap">
-            {approval.tool === "shell" ? String(approval.args.command) : JSON.stringify(approval.args, null, 2)}
-          </pre>
-          <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-muted-foreground">
-            <Sparkles size={13} className="mt-0.5 shrink-0 text-foreground-2" />
-            <span>
-              <span className="font-semibold text-foreground-2">{approvalLabel(approval)}</span> · {approval.reason}
-            </span>
-          </p>
-        </div>
-      </div>
-      <div className="grid grid-cols-2 gap-2 px-4 pb-4">
-        <button className="btn btn-outline h-10" disabled={!!busy} onClick={() => decide("reject")}>
-          <X size={16} strokeWidth={2.5} /> Don't Allow
-        </button>
-        <button className="btn btn-primary h-10" disabled={!!busy} onClick={() => decide("approve")}>
-          <Check size={16} strokeWidth={2.5} /> {busy === "approve" ? "Allowing…" : "Allow"}
-        </button>
-      </div>
+        }
+        details={details}
+        expiresIn={expiresIn || undefined}
+        pauseOnHover={false}
+        allowAlways={false}
+        approveLabel="Allow"
+        denyLabel="Don't Allow"
+        onApprove={() => actions.decide(approval, "approve")}
+        onDeny={({ reason }) => {
+          // On timeout the server has already expired it; only a person's "no" is sent.
+          if (reason === "user") actions.decide(approval, "reject").catch((e: Error) => toast(e.message, "err"));
+        }}
+      />
     </motion.div>
   );
 }

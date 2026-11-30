@@ -4,6 +4,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSPrope
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams, type Location } from "react-router-dom";
 import { BotPanel } from "../components/BotPanel";
 import { ChatView } from "../components/Chat";
+import { RecapHome, useRecap } from "../components/RecapHome";
 import { CommandPalette, NewBotDialog, NewGroupDialog } from "../components/Dialogs";
 import { DesktopRunnerPrompt } from "../components/DesktopRunnerPrompt";
 import { MachineSetupSheet } from "../components/MachineSetup";
@@ -72,9 +73,22 @@ function BotRoute({ panelOpen, setPanelOpen, onStartGroup }: { panelOpen: boolea
   );
 }
 
+/** /app: the recap when something needs you or happened while you were away, otherwise the first chat. */
 function Home() {
   const bots = useStore((s) => Object.values(s.bots));
   const first = bots.filter((b) => !b.hidden).sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.createdAt - b.createdAt)[0];
+  const loaded = useStore((s) => s.notifications.loaded);
+  const recap = useRecap();
+  // Notices load after boot; give them a moment, then decide once (acting on the recap mustn't send you away).
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setWaited(true), 1500);
+    return () => clearTimeout(t);
+  }, []);
+  const decided = useRef<boolean | null>(null);
+  if (decided.current === null && (loaded || waited)) decided.current = recap.events.length > 0;
+  if (decided.current === null) return null;
+  if (decided.current) return <RecapHome {...recap} />;
   return first ? <Navigate to={`/app/bot/${first.id}`} replace /> : <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Create your first bot with the + button.</div>;
 }
 

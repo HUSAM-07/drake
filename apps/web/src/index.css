@@ -1718,3 +1718,119 @@
   --ui-tvc-guide: var(--border);
   --ui-tvc-guide-on: var(--border-strong);
 }
+
+/* The full agentsUI components (components/agents-ui: Approval Card, Agent Recap) speak a wider --aui-*
+   vocabulary than the *-clean ones above, and some names differ in meaning (--aui-muted is a wash there,
+   a text colour here). Their tokens.css isn't loaded; this block defines that vocabulary on their own root
+   (.aui-root), from our tokens, so the two families never see each other's values. */
+:root .aui-root {
+  --aui-font: var(--font-sans);
+  --aui-mono: var(--font-mono);
+  --aui-text-xs: 11px;
+  --aui-text-sm: 12px;
+  --aui-text: 13px;
+  --aui-text-md: 14px;
+  --aui-text-lg: 15px;
+  --aui-text-xl: 18px;
+  --aui-leading: 20px;
+  --aui-ease: var(--ease-out);
+  --aui-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --aui-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --aui-dur-fast: 0.12s;
+  --aui-dur: 0.18s;
+  --aui-dur-slow: 0.32s;
+
+  --aui-canvas: var(--background);
+  --aui-surface: var(--card);
+  --aui-surface-2: var(--muted);
+  --aui-surface-3: var(--secondary);
+  --aui-field: var(--background);
+  --aui-pop: var(--elevated);
+  --aui-muted: var(--muted);
+  --aui-hover: var(--accent);
+  --aui-active: var(--secondary-hover);
+  --aui-selected: var(--secondary);
+  --aui-tray: var(--muted);
+  --aui-tray-ring: 0 0 0 0 transparent;
+
+  --aui-fg-strong: var(--foreground);
+  --aui-fg: var(--foreground);
+  --aui-fg-muted: var(--muted-foreground);
+  --aui-fg-subtle: var(--text-tertiary);
+  --aui-fg-faint: var(--text-tertiary);
+  --aui-icon: var(--muted-foreground);
+
+  --aui-border: var(--border);
+  --aui-border-strong: var(--border-strong);
+  --aui-divider: var(--border-faint);
+  --aui-card-stroke: var(--border);
+
+  --aui-primary: var(--primary);
+  --aui-primary-hover: var(--primary-hover);
+  --aui-primary-fg: var(--primary-foreground);
+  --aui-accent: var(--brand);
+  --aui-accent-soft: var(--running-subtle);
+  --aui-accent-text: var(--brand-deep);
+  --aui-accent-fg: var(--brand-foreground);
+  --aui-orange: var(--brand);
+  --aui-violet: var(--brand);
+  --aui-violet-soft: var(--running-subtle);
+  --aui-danger: var(--destructive);
+  --aui-danger-text: var(--destructive);
+  --aui-danger-soft: var(--destructive-subtle);
+  --aui-danger-ring: color-mix(in oklab, var(--destructive) 50%, transparent);
+  --aui-success: var(--success);
+  --aui-success-text: var(--success);
+  --aui-success-soft: var(--success-subtle);
+  --aui-warning: var(--warning);
+  --aui-warning-text: var(--warning);
+  --aui-warning-soft: var(--warning-subtle);
+
+  --aui-shadow-card: var(--shadow-card);
+  --aui-shadow-field: var(--shadow-card);
+  --aui-shadow-pop: var(--shadow-flyout);
+  --aui-focus-ring: var(--ring);
+
+  --aui-radius-xs: 4px;
+  --aui-radius-sm: 5px;
+  --aui-radius: 7px;
+  --aui-radius-md: 8px;
+  --aui-radius-card: 10px;
+  --aui-radius-lg: 12px;
+  --aui-radius-xl: 16px;
+  --aui-radius-pill: 999px;
+  --aui-control-h: 32px;
+  --aui-control-h-sm: 28px;
+  --aui-control-h-lg: 36px;
+  --aui-control-px: 10px;
+  --aui-control-text: 13px;
+  --aui-card-pad: 20px;
+  --aui-stack: 18px;
+}
+/* Each component keeps a few greys of its own (light and dark). Three classes beat its dark rule. */
+:root .aui-root.aui-apc {
+  --_strong: var(--foreground);
+  --_text: var(--muted-foreground);
+  --_subtle: var(--text-tertiary);
+  --_line: var(--border);
+  --_card: var(--card);
+  --_quiet-hover: var(--accent);
+  --_btn: var(--brand);
+  --_btn-hover: var(--brand-hover);
+  --_btn-fg: var(--brand-foreground);
+  --_kbd: var(--muted);
+  --_kbd-on-btn: color-mix(in oklab, var(--brand-foreground) 12%, transparent);
+  --_kbd-on-btn-fg: color-mix(in oklab, var(--brand-foreground) 70%, transparent);
+  --_box: var(--card);
+  --_box-ring: var(--border-strong);
+  --_box-ring-hover: var(--text-tertiary);
+  --_ok: var(--success);
+  --_ok-soft: var(--success-subtle);
+  --_medium: var(--warning);
+  --_medium-soft: var(--warning-subtle);
+}
+:root .aui-root.aui-rcp {
+  --_needs: var(--brand);
+  --_failed: var(--destructive);
+  --_lane: var(--muted);
+}
