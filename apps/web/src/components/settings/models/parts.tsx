@@ -2,10 +2,9 @@
 // rows stay quiet), usage bars (brand blue; the attention colour from 90%), a copyable command,
 // and a titled section.
 import type { ReactNode } from "react";
-import { Copy, Terminal } from "@/components/icons";
+import { CodeBlock } from "@/components/ui/code-block";
 import { cn } from "@/lib/utils";
 import { shortTime, type StatusTone, type UsageBar } from "../../../lib/connections.logic";
-import { toast } from "../../../lib/store";
 
 export function StatusDot({ tone, className }: { tone: StatusTone; className?: string }) {
   if (tone !== "warn" && tone !== "error") return null;
@@ -35,19 +34,9 @@ export function UsageBars({ bars, now, detailed = false }: { bars: UsageBar[]; n
   );
 }
 
+/** A command to run in a terminal, with a copy button (cult-ui's Code Block, small). */
 export function CommandChip({ command }: { command: string }) {
-  return (
-    <button
-      type="button"
-      onClick={() => void navigator.clipboard?.writeText(command).then(() => toast("Copied"), () => {})}
-      aria-label={`Copy ${command}`}
-      className="flex max-w-full items-center gap-2 rounded-lg bg-muted px-2.5 py-1.5 text-left font-mono text-[12px] transition-colors hover:bg-accent"
-    >
-      <Terminal size={13} className="shrink-0 text-muted-foreground" />
-      <span className="min-w-0 truncate">{command}</span>
-      <Copy size={13} className="shrink-0 text-muted-foreground" />
-    </button>
-  );
+  return <CodeBlock code={command} size="sm" className="max-w-full min-w-0" />;
 }
 
 export function Section({ title, aside, children, className }: { title: string; aside?: ReactNode; children: ReactNode; className?: string }) {

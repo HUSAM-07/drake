@@ -6,8 +6,9 @@
 // vendor's CLI keeps them.
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import type { AuthFlow } from "@shipwith/core";
-import { Check, Copy, ExternalLink, Eye, EyeOff, Terminal } from "@/components/icons";
+import { Check, Copy, ExternalLink, Eye, EyeOff } from "@/components/icons";
 import { Button } from "@/components/ui/button";
+import { CodeBlock } from "@/components/ui/code-block";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
@@ -263,11 +264,7 @@ function TerminalStep({ connection, command, busy, onDone }: { connection: Conne
       <p className="text-[13px] text-foreground-2">
         In a terminal on <span className="font-medium text-foreground">{where === "Any of my machines" ? "the machine your runner is on" : where}</span>, run:
       </p>
-      <button type="button" onClick={() => copy(command)} aria-label={`Copy ${command}`} className="flex w-full items-center gap-2 rounded-xl bg-background px-3 py-2.5 text-left font-mono text-[13px] ring-1 ring-border transition-colors hover:bg-accent">
-        <Terminal size={14} className="shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate">{command}</span>
-        <Copy size={14} className="shrink-0 text-muted-foreground" />
-      </button>
+      <CodeBlock code={command} size="sm" />
       <div className="flex items-center gap-2">
         <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onDone}>
           I've signed in

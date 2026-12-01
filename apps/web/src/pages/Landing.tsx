@@ -1,7 +1,8 @@
 // The marketing page, laid out like cloudflare.com (the .cf layer in index.css): a white page with a
 // dotted gutter, one framed 1200px column with square markers where its hairlines meet, centred
 // headlines, orange hero and closing blocks, pill buttons. Its live demos are the product's own
-// components: the iPhone scenes (components/marketing/PhoneScenes.tsx) and the CLI terminal.
+// components: the iPhone scenes (components/marketing/PhoneScenes.tsx) and the CLI terminals
+// (components/marketing/CliTerminal.tsx, Terminal Animation from cult-ui).
 import { ArrowRight, ArrowUpRight, Bell, Bot, Brain, Check, Clock, Copy, Cpu, Download, Globe, Loader2, MessageCircle, Moon, Repeat, Send, ShieldCheck, Sun, Terminal as TerminalIcon, TriangleAlert, Users, Webhook, Zap } from "@/components/icons";
 import { MotionConfig } from "motion/react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -12,7 +13,8 @@ import { PixelDawn } from "@/components/marketing/PixelDawn";
 import { BlurFade } from "@/components/ui/blur-fade";
 import { Marquee } from "@/components/ui/marquee";
 import { NumberTicker } from "@/components/ui/number-ticker";
-import { AnimatedSpan, Terminal, TypingAnimation } from "@/components/ui/terminal";
+import { CliTerminal, ComputerTerminal } from "@/components/marketing/CliTerminal";
+import { CodeBlock } from "@/components/ui/code-block";
 import { getToken } from "../lib/api";
 import { desktop, MAC_DOWNLOAD, useMacDownload } from "../lib/desktop";
 import { useTheme } from "../lib/theme";
@@ -123,6 +125,13 @@ const WAKES: [ReactNode, string][] = [
 ];
 
 const ARCH = ["Web", "CLI", "Telegram", "Slack"];
+
+const INSTALL = [
+  { label: "npm", code: "npm i -g shipwith\nshipwith login" },
+  { label: "pnpm", code: "pnpm add -g shipwith\nshipwith login" },
+  { label: "bun", code: "bun add -g shipwith\nshipwith login" },
+  { label: "yarn", code: "yarn global add shipwith\nshipwith login" },
+];
 
 type Tier = { name: string; sub: string; value: ReactNode; unit?: string; tags: string[] };
 type Tab = { id: string; label: string; icon: ReactNode; title: string; body: string; visual: ReactNode; tiers: Tier[] };
@@ -369,9 +378,7 @@ function Features() {
           <TerminalIcon size={22} />
           <h3 className="cf-h3 mt-2">A computer to work on</h3>
           <p>A persistent Linux machine per account, shared by your bots: terminal, files and browser. It sleeps when idle and wakes on the next task, right where it left off.</p>
-          <pre className="mt-auto overflow-x-auto rounded-md border bg-glass-on-brand p-4 font-mono text-[12.5px] leading-relaxed">
-            $ git clone github.com/acme/api{"\n"}$ npm test{"\n"}  ✓ 214 passed (3.1s)
-          </pre>
+          <ComputerTerminal className="mt-auto pt-2" />
         </div>
       </div>
       <div className="grid border-t border-border lg:grid-cols-3">
@@ -584,23 +591,16 @@ export function Landing() {
                   </div>
                   <div className="p-4 sm:p-10 lg:px-24 lg:py-14">
                     <BlurFade inView className="grid grid-cols-1 items-center gap-10 rounded-xl border border-border bg-card p-6 sm:p-10 lg:grid-cols-[1.1fr_1fr]">
-                      <div>
+                      <div className="min-w-0">
                         <p className="text-[24px] leading-[1.2] font-medium tracking-[-0.02em] sm:text-[30px]">
                           <span className="text-brand-ink">“Triage my inbox every weekday at 9.”</span> One sentence, and Primary writes its own routine, then reports back only when something needs you.
                         </p>
                         <p className="mt-6 text-[14px] text-muted-foreground">
-                          <span className="font-medium text-foreground">Primary</span>, your first bot, waiting the moment you sign up
+                          <span className="font-medium text-foreground">Primary</span>, your first bot, waiting the moment you sign up. Or start from your terminal:
                         </p>
+                        <CodeBlock className="mt-3" tabs={INSTALL} />
                       </div>
-                      <Terminal className="w-full max-w-none min-w-0 border-border bg-background font-mono text-[12.5px]" startOnView>
-                        <TypingAnimation>{"$ shipwith login"}</TypingAnimation>
-                        <AnimatedSpan className="text-success">✓ Signed in as you@acme.io</AnimatedSpan>
-                        <TypingAnimation>{'$ shipwith send @primary "triage my inbox every weekday at 9"'}</TypingAnimation>
-                        <AnimatedSpan className="text-muted-foreground">↳ Primary scheduled a routine: 0 9 * * 1-5</AnimatedSpan>
-                        <TypingAnimation>{'$ shipwith send @builder "add workspaces to the db"'}</TypingAnimation>
-                        <AnimatedSpan className="text-brand-ink">⚑ Builder needs your approval: supabase_apply_migration</AnimatedSpan>
-                        <AnimatedSpan className="text-success">✓ Applied in 9.9s · 4 tables</AnimatedSpan>
-                      </Terminal>
+                      <CliTerminal />
                     </BlurFade>
                   </div>
                 </Frame>
